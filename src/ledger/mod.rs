@@ -1,16 +1,19 @@
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+mod amount;
 mod date;
 mod heading;
 mod money;
+mod totals;
 
-pub use date::{Date, DateError, When};
-pub use heading::Heading;
+pub use amount::{Amount, Miles};
+pub use date::{Date, DateError};
+pub use heading::{Colour, Drawing, Heading};
 pub use money::{Money, MoneyError};
+pub use totals::{Subtotal, Totals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -18,157 +21,228 @@ pub struct HouseId(u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct LineId(u64);
+pub struct HeadingId(u64);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Line {
-    pub heading: Heading,
-    pub amount: Money,
-    pub payee: String,
-    pub when: When,
-    pub note: String,
-}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LineId(u64);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct House {
     pub name: String,
     pub town: String,
-    opened: u64,
-    pub lines: BTreeMap<LineId, Line>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Unchecked")]
+pub struct Line {
+    pub house: HouseId,
+    pub heading: HeadingId,
+    pub amount: Amount,
+    pub payee: String,
+    pub date: Option<Date>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
     next_id: u64,
+    headings: BTreeMap<HeadingId, Heading>,
     houses: BTreeMap<HouseId, House>,
+    lines: BTreeMap<LineId, Line>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    AddHouse { name: String, town: String },
+    AddHouse(House),
     OpenHouse(HouseId),
-    AddLine { house: HouseId, line: Line },
+    AddHeading(Heading),
+    EditHeading(HeadingId, Heading),
+    AddLine(Line),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     HouseAdded(HouseId),
     HouseOpened(HouseId),
+    HeadingAdded(HeadingId),
+    HeadingEdited(HeadingId),
     LineAdded(LineId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ActionError {
-    #[error("a house needs a name")]
-    BlankHouseName,
     #[error("{0} is not in the book")]
-    UnknownHouse(HouseId),
+    NoSuchHouse(HouseId),
+    #[error("{0} is not in the book")]
+    NoSuchHeading(HeadingId),
+    #[error(transparent)]
+    Breaks(#[from] CheckError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum LedgerError {
-    #[error("{0} has no name")]
+pub enum CheckError {
+    #[error("{0} needs a name")]
     BlankHouseName(HouseId),
+    #[error("{0} needs a name")]
+    BlankHeadingName(HeadingId),
+    #[error("{line} is for {house}, which is not in the book")]
+    LineWithoutHouse { line: LineId, house: HouseId },
+    #[error("{line} is under {heading}, which is not in the book")]
+    LineWithoutHeading { line: LineId, heading: HeadingId },
     #[error("id {id} is not below the next id {next}")]
     IdNotBelowNext { id: u64, next: u64 },
-    #[error("{0} appears more than once")]
-    DuplicateLineId(LineId),
-    #[error("two houses were opened at the same moment {0}")]
-    DuplicateOpened(u64),
+    #[error("id {0} is used more than once")]
+    IdUsedTwice(u64),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     pub house: Option<HouseId>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Totals {
-    by_heading: [Money; Heading::ALL.len()],
+    pub payee: Option<String>,
 }
 
 impl Ledger {
     pub fn apply(&mut self, action: Action) -> Result<Applied, ActionError> {
-        match action {
-            Action::AddHouse { name, town } => {
-                let name = name.trim();
-                if name.is_empty() {
-                    return Err(ActionError::BlankHouseName);
-                }
-                let id = HouseId(self.take_id());
-                let house = House {
-                    name: name.to_owned(),
-                    town: town.trim().to_owned(),
-                    opened: self.next_opened(),
-                    lines: BTreeMap::new(),
-                };
-                self.houses.insert(id, house);
-                Ok(Applied::HouseAdded(id))
-            }
-            Action::OpenHouse(id) => {
-                let opened = self.next_opened();
-                let house = self
-                    .houses
-                    .get_mut(&id)
-                    .ok_or(ActionError::UnknownHouse(id))?;
-                house.opened = opened;
-                Ok(Applied::HouseOpened(id))
-            }
-            Action::AddLine { house, line } => {
-                let id = LineId(self.next_id);
-                self.houses
-                    .get_mut(&house)
-                    .ok_or(ActionError::UnknownHouse(house))?
-                    .lines
-                    .insert(id, line);
-                self.next_id += 1;
-                Ok(Applied::LineAdded(id))
-            }
-        }
+        let mut next = self.clone();
+        let applied = next.change(action)?;
+        next.check()?;
+        *self = next;
+        Ok(applied)
     }
 
-    pub fn houses_by_recency(&self) -> Vec<(HouseId, &House)> {
-        let mut houses: Vec<(HouseId, &House)> =
-            self.houses.iter().map(|(id, house)| (*id, house)).collect();
-        houses.sort_by_key(|(_, house)| Reverse(house.opened));
-        houses
+    pub fn check(&self) -> Result<(), CheckError> {
+        let mut seen = BTreeSet::new();
+        let ids = (self.houses.keys().map(|id| id.0))
+            .chain(self.headings.keys().map(|id| id.0))
+            .chain(self.lines.keys().map(|id| id.0));
+        for id in ids {
+            if id >= self.next_id {
+                return Err(CheckError::IdNotBelowNext {
+                    id,
+                    next: self.next_id,
+                });
+            }
+            if !seen.insert(id) {
+                return Err(CheckError::IdUsedTwice(id));
+            }
+        }
+        if let Some(id) = self
+            .houses
+            .iter()
+            .find_map(|(id, h)| blank(&h.name).then_some(*id))
+        {
+            return Err(CheckError::BlankHouseName(id));
+        }
+        if let Some(id) = (self.headings.iter()).find_map(|(id, h)| blank(&h.name).then_some(*id)) {
+            return Err(CheckError::BlankHeadingName(id));
+        }
+        for (id, line) in &self.lines {
+            if !self.houses.contains_key(&line.house) {
+                return Err(CheckError::LineWithoutHouse {
+                    line: *id,
+                    house: line.house,
+                });
+            }
+            if !self.headings.contains_key(&line.heading) {
+                return Err(CheckError::LineWithoutHeading {
+                    line: *id,
+                    heading: line.heading,
+                });
+            }
+        }
+        Ok(())
     }
 
     pub fn house(&self, id: HouseId) -> Option<&House> {
         self.houses.get(&id)
     }
 
+    pub fn houses(&self) -> impl Iterator<Item = (HouseId, &House)> {
+        self.houses.iter().map(|(id, house)| (*id, house))
+    }
+
+    pub fn heading(&self, id: HeadingId) -> Option<&Heading> {
+        self.headings.get(&id)
+    }
+
+    pub fn headings(&self) -> impl Iterator<Item = (HeadingId, &Heading)> {
+        self.headings.iter().map(|(id, heading)| (*id, heading))
+    }
+
     pub fn lines<'a>(
         &'a self,
-        filter: &'a Filter,
-    ) -> impl Iterator<Item = (HouseId, LineId, &'a Line)> + 'a {
-        self.houses
+        filter: &Filter,
+    ) -> impl Iterator<Item = (LineId, &'a Line)> + use<'a> {
+        let house = filter.house;
+        let payee = filter.payee.as_deref().map(person);
+        self.lines
             .iter()
-            .filter(|(id, _)| filter.house.is_none_or(|wanted| wanted == **id))
-            .flat_map(|(house, h)| h.lines.iter().map(|(id, line)| (*house, *id, line)))
+            .filter(move |(_, line)| {
+                house.is_none_or(|house| house == line.house)
+                    && payee.as_ref().is_none_or(|who| *who == person(&line.payee))
+            })
+            .map(|(id, line)| (*id, line))
     }
 
     pub fn totals(&self, filter: &Filter) -> Totals {
         let mut totals = Totals::default();
-        for (_, _, line) in self.lines(filter) {
-            let slot = &mut totals.by_heading[line.heading.index()];
-            *slot = *slot + line.amount;
+        for (_, line) in self.lines(filter) {
+            totals.add(line.heading, line.amount);
         }
         totals
+    }
+
+    pub fn payees(&self) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        self.lines
+            .values()
+            .rev()
+            .map(|line| line.payee.trim())
+            .filter(|payee| !payee.is_empty() && seen.insert(person(payee)))
+            .collect()
+    }
+
+    fn change(&mut self, action: Action) -> Result<Applied, ActionError> {
+        match action {
+            Action::AddHouse(house) => {
+                let id = HouseId(self.take_id());
+                let house = House {
+                    name: house.name.trim().to_owned(),
+                    town: house.town.trim().to_owned(),
+                };
+                self.houses.insert(id, house);
+                Ok(Applied::HouseAdded(id))
+            }
+            Action::OpenHouse(id) => {
+                if !self.houses.contains_key(&id) {
+                    return Err(ActionError::NoSuchHouse(id));
+                }
+                Ok(Applied::HouseOpened(id))
+            }
+            Action::AddHeading(heading) => {
+                let id = HeadingId(self.take_id());
+                self.headings.insert(id, trimmed(heading));
+                Ok(Applied::HeadingAdded(id))
+            }
+            Action::EditHeading(id, heading) => {
+                let slot = self
+                    .headings
+                    .get_mut(&id)
+                    .ok_or(ActionError::NoSuchHeading(id))?;
+                *slot = trimmed(heading);
+                Ok(Applied::HeadingEdited(id))
+            }
+            Action::AddLine(line) => {
+                let id = LineId(self.take_id());
+                self.lines.insert(id, line);
+                Ok(Applied::LineAdded(id))
+            }
+        }
     }
 
     fn take_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id - 1
-    }
-
-    fn next_opened(&self) -> u64 {
-        self.houses
-            .values()
-            .map(|house| house.opened)
-            .max()
-            .map_or(1, |latest| latest + 1)
     }
 }
 
@@ -176,71 +250,56 @@ impl Default for Ledger {
     fn default() -> Ledger {
         Ledger {
             next_id: 1,
+            headings: BTreeMap::new(),
             houses: BTreeMap::new(),
+            lines: BTreeMap::new(),
         }
     }
 }
 
 impl Filter {
     pub fn house(id: HouseId) -> Filter {
-        Filter { house: Some(id) }
-    }
-}
-
-impl Totals {
-    pub fn heading(&self, heading: Heading) -> Money {
-        self.by_heading[heading.index()]
-    }
-
-    pub fn basis(&self) -> Money {
-        self.by_heading.iter().copied().sum()
-    }
-}
-
-#[derive(Deserialize)]
-struct Unchecked {
-    next_id: u64,
-    houses: BTreeMap<HouseId, House>,
-}
-
-impl TryFrom<Unchecked> for Ledger {
-    type Error = LedgerError;
-
-    fn try_from(raw: Unchecked) -> Result<Ledger, LedgerError> {
-        let next = raw.next_id;
-        let below_next = |id: u64| {
-            if id >= next {
-                return Err(LedgerError::IdNotBelowNext { id, next });
-            }
-            Ok(())
-        };
-        let mut lines = BTreeSet::new();
-        let mut opened = BTreeSet::new();
-        for (id, house) in &raw.houses {
-            below_next(id.0)?;
-            if house.name.trim().is_empty() {
-                return Err(LedgerError::BlankHouseName(*id));
-            }
-            if !opened.insert(house.opened) {
-                return Err(LedgerError::DuplicateOpened(house.opened));
-            }
-            for line in house.lines.keys() {
-                below_next(line.0)?;
-                if !lines.insert(*line) {
-                    return Err(LedgerError::DuplicateLineId(*line));
-                }
-            }
+        Filter {
+            house: Some(id),
+            payee: None,
         }
-        Ok(Ledger {
-            next_id: raw.next_id,
-            houses: raw.houses,
-        })
     }
+
+    pub fn payee(name: &str) -> Filter {
+        Filter {
+            house: None,
+            payee: Some(name.to_owned()),
+        }
+    }
+}
+
+fn blank(name: &str) -> bool {
+    name.trim().is_empty()
+}
+
+fn trimmed(heading: Heading) -> Heading {
+    Heading {
+        name: heading.name.trim().to_owned(),
+        ..heading
+    }
+}
+
+fn person(name: &str) -> String {
+    name.split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl fmt::Display for HouseId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "house {}", self.0)
+    }
+}
+
+impl fmt::Display for HeadingId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "heading {}", self.0)
     }
 }
 

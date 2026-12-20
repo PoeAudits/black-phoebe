@@ -1,9 +1,10 @@
 use std::fs;
-use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use black_phoebe::format::DecodeError;
 use black_phoebe::ledger::{
-    Action, ActionError, Applied, Date, Filter, Heading, HouseId, Ledger, Line, Money, When,
+    Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money,
 };
 use black_phoebe::store::{ApplyError, OpenError, SaveError, Store};
 
@@ -11,88 +12,136 @@ const VERSION_1_BOOK: &str = r#"{
   "app": "black-phoebe",
   "version": 1,
   "ledger": {
-    "next_id": 4,
-    "houses": {
+    "next_id": 7,
+    "headings": {
       "1": {
+        "name": "Labor",
+        "colour": "red",
+        "drawing": "hammer"
+      },
+      "2": {
+        "name": "Materials",
+        "colour": "orange",
+        "drawing": "lumber"
+      }
+    },
+    "houses": {
+      "3": {
         "name": "15 Willow Lane",
-        "town": "Springfield",
-        "opened": 1,
-        "lines": {
-          "2": {
-            "heading": "labor",
-            "amount": 4795200,
-            "payee": "Marco",
-            "when": {
-              "thru": "2025-11-27"
-            },
-            "note": ""
-          },
-          "3": {
-            "heading": "materials",
-            "amount": -2550,
-            "payee": "Home Depot",
-            "when": "undated",
-            "note": "returned tile"
-          }
-        }
+        "town": "Springfield"
+      }
+    },
+    "lines": {
+      "4": {
+        "house": 3,
+        "heading": 1,
+        "amount": {
+          "cents": 4795200
+        },
+        "payee": "Marco",
+        "date": "2025-11-27",
+        "note": "thru 11/27"
+      },
+      "5": {
+        "house": 3,
+        "heading": 2,
+        "amount": {
+          "cents": -2550
+        },
+        "payee": "Home Depot",
+        "date": null,
+        "note": "returned tile"
+      },
+      "6": {
+        "house": 3,
+        "heading": 2,
+        "amount": {
+          "tenth_miles": 125
+        },
+        "payee": "Home Depot",
+        "date": null,
+        "note": ""
       }
     }
   }
 }
 "#;
 
-fn book_file(dir: &Path) -> std::path::PathBuf {
+fn book_file(dir: &Path) -> PathBuf {
     dir.join("ledger.json")
 }
 
-fn open_with(text: &str) -> io::Result<Result<Store, OpenError>> {
-    let dir = tempfile::tempdir()?;
-    fs::write(book_file(dir.path()), text)?;
-    Ok(Store::open(dir.path().to_owned()))
-}
-
-fn add_house(store: &mut Store, name: &str, town: &str) -> HouseId {
-    let action = Action::AddHouse {
+fn add_house(store: &mut Store, name: &str) -> HouseId {
+    let house = House {
         name: name.to_owned(),
-        town: town.to_owned(),
+        town: "Springfield".to_owned(),
     };
-    match store.apply(action) {
+    match store.apply(Action::AddHouse(house)) {
         Ok(Applied::HouseAdded(id)) => id,
         other => panic!("expected a new house, got {other:?}"),
     }
 }
 
+fn add_heading(store: &mut Store, name: &str, colour: Colour, drawing: Drawing) -> HeadingId {
+    let heading = Heading {
+        name: name.to_owned(),
+        colour,
+        drawing,
+    };
+    match store.apply(Action::AddHeading(heading)) {
+        Ok(Applied::HeadingAdded(id)) => id,
+        other => panic!("expected a new heading, got {other:?}"),
+    }
+}
+
 #[test]
-fn with_no_file_the_book_starts_empty_and_nothing_is_written() {
+fn a_new_book_starts_empty_and_writes_no_book_file() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("black-phoebe");
     let store = Store::open(folder.clone()).unwrap();
     assert_eq!(store.ledger(), &Ledger::default());
-    assert!(!folder.exists());
+    assert!(!book_file(&folder).exists());
 }
 
 #[test]
 fn every_change_is_written_in_the_version_1_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
-    let house = add_house(&mut store, "15 Willow Lane", "Springfield");
-    for line in [
-        Line {
-            heading: Heading::Labor,
-            amount: Money::parse("47,952").unwrap(),
-            payee: "Marco".to_owned(),
-            when: When::Through(Date::new(2025, 11, 27).unwrap()),
-            note: String::new(),
-        },
-        Line {
-            heading: Heading::Materials,
-            amount: Money::parse("Credit $25.50").unwrap(),
-            payee: "Home Depot".to_owned(),
-            when: When::Undated,
-            note: "returned tile".to_owned(),
-        },
+    let labor = add_heading(&mut store, "Labor", Colour::Red, Drawing::Hammer);
+    let materials = add_heading(&mut store, "Materials", Colour::Orange, Drawing::Lumber);
+    let house = add_house(&mut store, "15 Willow Lane");
+    for (heading, amount, payee, date, note) in [
+        (
+            labor,
+            Amount::Money(Money::parse("47,952").unwrap()),
+            "Marco",
+            Some(Date::new(2025, 11, 27).unwrap()),
+            "thru 11/27",
+        ),
+        (
+            materials,
+            Amount::Money(Money::parse("Credit $25.50").unwrap()),
+            "Home Depot",
+            None,
+            "returned tile",
+        ),
+        (
+            materials,
+            Amount::Miles(Miles::from_tenths(125)),
+            "Home Depot",
+            None,
+            "",
+        ),
     ] {
-        store.apply(Action::AddLine { house, line }).unwrap();
+        let line = Line {
+            house,
+            heading,
+            amount,
+            payee: payee.to_owned(),
+            date,
+            note: note.to_owned(),
+        };
+        store.apply(Action::AddLine(line)).unwrap();
     }
     assert_eq!(
         fs::read_to_string(book_file(dir.path())).unwrap(),
@@ -103,30 +152,37 @@ fn every_change_is_written_in_the_version_1_form() {
 
 #[test]
 fn a_version_1_book_loads_with_its_totals() {
-    let store = open_with(VERSION_1_BOOK).unwrap().unwrap();
-    let houses = store.ledger().houses_by_recency();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(book_file(dir.path()), VERSION_1_BOOK).unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    let houses = store.houses_by_recency();
     assert_eq!(houses.len(), 1);
     let (id, house) = houses[0];
     assert_eq!(house.name, "15 Willow Lane");
     let totals = store.ledger().totals(&Filter::house(id));
     assert_eq!(totals.basis().to_string(), "$47,926.50");
-    assert_eq!(
-        totals.heading(Heading::Materials).to_string(),
-        "Credit $25.50"
-    );
+    assert_eq!(totals.miles().to_string(), "12.5 mi");
+    let (materials, _) = store
+        .ledger()
+        .headings()
+        .find(|(_, heading)| heading.name == "Materials")
+        .unwrap();
+    assert_eq!(totals.heading(materials).money.to_string(), "Credit $25.50");
 }
 
 #[test]
 fn a_rejected_change_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
-    let blank = Action::AddHouse {
+    let blank = House {
         name: " ".to_owned(),
         town: String::new(),
     };
     assert!(matches!(
-        store.apply(blank),
-        Err(ApplyError::Rejected(ActionError::BlankHouseName))
+        store.apply(Action::AddHouse(blank)),
+        Err(ApplyError::Rejected(ActionError::Breaks(
+            CheckError::BlankHouseName(_)
+        )))
     ));
     assert!(!book_file(dir.path()).exists());
 }
@@ -134,18 +190,83 @@ fn a_rejected_change_writes_nothing() {
 #[test]
 fn a_change_that_cannot_be_saved_is_not_made() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("black-phoebe");
-    let mut store = Store::open(folder.clone()).unwrap();
-    fs::write(&folder, "in the way").unwrap();
-    let action = Action::AddHouse {
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    fs::create_dir(dir.path().join("ledger.json.tmp")).unwrap();
+    let house = House {
         name: "15 Willow Lane".to_owned(),
         town: "Springfield".to_owned(),
     };
     assert!(matches!(
-        store.apply(action),
-        Err(ApplyError::NotSaved(SaveError::CreateDir { .. }))
+        store.apply(Action::AddHouse(house)),
+        Err(ApplyError::NotSaved(SaveError::WriteTemp { .. }))
     ));
     assert_eq!(store.ledger(), &Ledger::default());
+}
+
+#[test]
+fn opening_a_house_does_not_write_the_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    let first = add_house(&mut store, "15 Willow Lane");
+    let second = add_house(&mut store, "8 Elm");
+    fs::remove_file(book_file(dir.path())).unwrap();
+    fs::create_dir(book_file(dir.path())).unwrap();
+    assert!(matches!(
+        store.apply(Action::OpenHouse(first)),
+        Ok(Applied::HouseOpened(id)) if id == first
+    ));
+    let order: Vec<HouseId> = store
+        .houses_by_recency()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(order, vec![first, second]);
+    assert!(book_file(dir.path()).is_dir());
+}
+
+#[test]
+fn the_opening_order_is_kept_outside_the_book_and_survives_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = {
+        let mut store = Store::open(dir.path().to_owned()).unwrap();
+        let first = add_house(&mut store, "15 Willow Lane");
+        let second = add_house(&mut store, "8 Elm");
+        store.apply(Action::OpenHouse(first)).unwrap();
+        (first, second)
+    };
+    let book = fs::read_to_string(book_file(dir.path())).unwrap();
+    assert!(!book.contains("recent"));
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    let order: Vec<HouseId> = store
+        .houses_by_recency()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(order, vec![first, second]);
+}
+
+#[test]
+fn a_damaged_settings_file_never_blocks_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    fs::remove_file(dir.path().join("settings.json")).unwrap();
+    fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
+    let house = add_house(&mut store, "15 Willow Lane");
+    assert!(store.apply(Action::OpenHouse(house)).is_ok());
+    assert!(book_file(dir.path()).exists());
+}
+
+#[test]
+fn a_second_copy_cannot_open_the_book_until_the_first_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = Store::open(dir.path().to_owned()).unwrap();
+    assert!(matches!(
+        Store::open(dir.path().to_owned()),
+        Err(OpenError::AlreadyOpen(_))
+    ));
+    drop(first);
+    assert!(Store::open(dir.path().to_owned()).is_ok());
 }
 
 #[test]
@@ -155,54 +276,15 @@ fn a_book_from_a_newer_app_is_refused_and_left_alone() {
     fs::write(book_file(dir.path()), &newer).unwrap();
     assert!(matches!(
         Store::open(dir.path().to_owned()),
-        Err(OpenError::NewerVersion {
-            found: 2,
-            supported: 1
+        Err(OpenError::BadBook {
+            source: DecodeError::NewerVersion {
+                found: 2,
+                supported: 1
+            },
+            ..
         })
     ));
     assert_eq!(fs::read_to_string(book_file(dir.path())).unwrap(), newer);
-}
-
-#[test]
-fn each_kind_of_bad_file_has_its_own_error() -> io::Result<()> {
-    assert!(matches!(
-        open_with("{ not json")?,
-        Err(OpenError::NotJson(_))
-    ));
-    assert!(matches!(
-        open_with(r#"{"app": "other", "version": 1, "ledger": {}}"#)?,
-        Err(OpenError::NotABook)
-    ));
-    assert!(matches!(
-        open_with(r#"{"app": "black-phoebe", "ledger": {}}"#)?,
-        Err(OpenError::NoVersion)
-    ));
-    assert!(matches!(
-        open_with(r#"{"app": "black-phoebe", "version": 0, "ledger": {}}"#)?,
-        Err(OpenError::UnknownVersion(0))
-    ));
-    assert!(matches!(
-        open_with(r#"{"app": "black-phoebe", "version": 1}"#)?,
-        Err(OpenError::NoLedger)
-    ));
-    assert!(matches!(
-        open_with(&VERSION_1_BOOK.replace("\"next_id\": 4", "\"next_id\": 3"))?,
-        Err(OpenError::BadLedger(_))
-    ));
-    assert!(matches!(
-        open_with(
-            r#"{"app": "black-phoebe", "version": 1, "ledger": {"next_id": 9, "houses": {
-                "1": {"name": "a", "town": "", "opened": 1, "lines": {"3": {"heading": "labor", "amount": 1, "payee": "", "when": "undated", "note": ""}}},
-                "2": {"name": "b", "town": "", "opened": 2, "lines": {"3": {"heading": "labor", "amount": 1, "payee": "", "when": "undated", "note": ""}}}
-            }}}"#
-        )?,
-        Err(OpenError::BadLedger(_))
-    ));
-    assert!(matches!(
-        open_with(&VERSION_1_BOOK.replace("4795200", "100000000000001"))?,
-        Err(OpenError::BadLedger(_))
-    ));
-    Ok(())
 }
 
 #[test]

@@ -1,41 +1,54 @@
-use black_phoebe::ledger::{Action, Date, Heading, HouseId, Ledger, Line, Money, When};
+use std::fmt::Debug;
+
+use black_phoebe::ledger::{
+    Action, Amount, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Ledger, Line, Miles,
+    Money,
+};
 use proptest::arbitrary::any;
 use proptest::collection::vec;
+use proptest::option;
 use proptest::prop_oneof;
 use proptest::sample::select;
-use proptest::strategy::{Just, Strategy};
+use proptest::strategy::Strategy;
+use serde::de::DeserializeOwned;
 
 #[derive(Debug, Clone)]
-pub enum Target {
-    Existing(usize, HouseId),
-    Stranger(HouseId),
+pub enum Pick<T> {
+    Existing(usize, T),
+    Stranger(T),
 }
 
 #[derive(Debug, Clone)]
 pub enum Step {
-    AddHouse { name: String, town: String },
-    Open(Target),
-    AddLine(Target, Line),
+    AddHouse(House),
+    Open(Pick<HouseId>),
+    AddHeading(Heading),
+    EditHeading(Pick<HeadingId>, Heading),
+    AddLine(Pick<HouseId>, Pick<HeadingId>, Line),
 }
 
 impl Step {
     pub fn action(&self, ledger: &Ledger) -> Action {
+        let houses = || ledger.houses().map(|(id, _)| id).collect::<Vec<_>>();
+        let headings = || ledger.headings().map(|(id, _)| id).collect::<Vec<_>>();
         match self {
-            Step::AddHouse { name, town } => Action::AddHouse {
-                name: name.clone(),
-                town: town.clone(),
-            },
-            Step::Open(target) => Action::OpenHouse(resolve(target, ledger)),
-            Step::AddLine(target, line) => Action::AddLine {
-                house: resolve(target, ledger),
-                line: line.clone(),
-            },
+            Step::AddHouse(house) => Action::AddHouse(house.clone()),
+            Step::Open(house) => Action::OpenHouse(resolve(house, &houses())),
+            Step::AddHeading(heading) => Action::AddHeading(heading.clone()),
+            Step::EditHeading(id, heading) => {
+                Action::EditHeading(resolve(id, &headings()), heading.clone())
+            }
+            Step::AddLine(house, heading, line) => Action::AddLine(Line {
+                house: resolve(house, &houses()),
+                heading: resolve(heading, &headings()),
+                ..line.clone()
+            }),
         }
     }
 }
 
 pub fn steps() -> impl Strategy<Value = Vec<Step>> {
-    vec(step(), 0..30)
+    vec(step(), 0..40)
 }
 
 pub fn play(steps: &[Step]) -> Ledger {
@@ -46,63 +59,100 @@ pub fn play(steps: &[Step]) -> Ledger {
     ledger
 }
 
-fn resolve(target: &Target, ledger: &Ledger) -> HouseId {
-    let houses = ledger.houses_by_recency();
-    match target {
-        Target::Existing(i, _) if !houses.is_empty() => houses[i % houses.len()].0,
-        Target::Existing(_, stranger) | Target::Stranger(stranger) => *stranger,
+fn resolve<T: Copy>(pick: &Pick<T>, existing: &[T]) -> T {
+    match pick {
+        Pick::Existing(i, _) if !existing.is_empty() => existing[i % existing.len()],
+        Pick::Existing(_, stranger) | Pick::Stranger(stranger) => *stranger,
     }
-}
-
-fn stranger() -> impl Strategy<Value = HouseId> {
-    (1_000_000u64..2_000_000).prop_filter_map("a house id", |n| {
-        serde_json::from_value(serde_json::Value::from(n)).ok()
-    })
 }
 
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
-        2 => ("[ a-zA-Z0-9]{0,12}", "\\PC{0,10}")
-            .prop_map(|(name, town)| Step::AddHouse { name, town }),
-        1 => target().prop_map(Step::Open),
-        4 => (target(), line()).prop_map(|(target, line)| Step::AddLine(target, line)),
+        2 => house().prop_map(Step::AddHouse),
+        1 => pick().prop_map(Step::Open),
+        2 => heading().prop_map(Step::AddHeading),
+        1 => (pick(), heading()).prop_map(|(id, heading)| Step::EditHeading(id, heading)),
+        6 => (pick(), pick(), line()).prop_map(|(house, heading, line)| Step::AddLine(house, heading, line)),
     ]
 }
 
-fn target() -> impl Strategy<Value = Target> {
+fn stranger<T: DeserializeOwned + Debug>() -> impl Strategy<Value = T> {
+    (1_000_000u64..2_000_000).prop_filter_map("an id", |n| {
+        serde_json::from_value(serde_json::Value::from(n)).ok()
+    })
+}
+
+fn pick<T: DeserializeOwned + Debug + Clone>() -> impl Strategy<Value = Pick<T>> {
     prop_oneof![
-        9 => (any::<usize>(), stranger()).prop_map(|(i, fallback)| Target::Existing(i, fallback)),
-        1 => stranger().prop_map(Target::Stranger),
+        9 => (any::<usize>(), stranger()).prop_map(|(i, fallback)| Pick::Existing(i, fallback)),
+        1 => stranger().prop_map(Pick::Stranger),
     ]
+}
+
+fn name() -> impl Strategy<Value = String> {
+    "[ a-zA-Z0-9]{0,12}"
+}
+
+fn house() -> impl Strategy<Value = House> {
+    (name(), "\\PC{0,10}").prop_map(|(name, town)| House { name, town })
+}
+
+fn heading() -> impl Strategy<Value = Heading> {
+    (
+        name(),
+        select(Colour::ALL.to_vec()),
+        select(Drawing::ALL.to_vec()),
+    )
+        .prop_map(|(name, colour, drawing)| Heading {
+            name,
+            colour,
+            drawing,
+        })
 }
 
 fn line() -> impl Strategy<Value = Line> {
-    let amount = prop_oneof![
-        -100_000i64..=100_000,
-        -Money::LIMIT_CENTS..=Money::LIMIT_CENTS,
-    ]
-    .prop_filter_map("an amount in range", |cents| Money::from_cents(cents).ok());
     (
-        select(Heading::ALL.to_vec()),
-        amount,
-        "\\PC{0,12}",
-        when(),
+        stranger(),
+        stranger(),
+        amount(),
+        payee(),
+        option::of(date()),
         "\\PC{0,20}",
     )
-        .prop_map(|(heading, amount, payee, when, note)| Line {
+        .prop_map(|(house, heading, amount, payee, date, note)| Line {
+            house,
             heading,
             amount,
             payee,
-            when,
+            date,
             note,
         })
 }
 
-fn when() -> impl Strategy<Value = When> {
+fn amount() -> impl Strategy<Value = Amount> {
+    let money = prop_oneof![
+        -100_000i64..=100_000,
+        -Money::LIMIT_CENTS..=Money::LIMIT_CENTS,
+    ]
+    .prop_filter_map("an amount in range", |cents| Money::from_cents(cents).ok());
     prop_oneof![
-        Just(When::Undated),
-        date().prop_map(When::On),
-        date().prop_map(When::Through),
+        4 => money.prop_map(Amount::Money),
+        1 => any::<u32>().prop_map(|tenths| Amount::Miles(Miles::from_tenths(tenths))),
+    ]
+}
+
+fn payee() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "\\PC{0,12}",
+        select(vec![
+            "Marco",
+            " marco",
+            "MARCO  ",
+            "Home Depot",
+            "home  depot",
+            ""
+        ])
+        .prop_map(str::to_owned),
     ]
 }
 

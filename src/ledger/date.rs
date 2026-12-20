@@ -22,16 +22,6 @@ pub enum DateError {
     NotIsoDate(String),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum When {
-    #[default]
-    Undated,
-    On(Date),
-    #[serde(rename = "thru")]
-    Through(Date),
-}
-
 impl Date {
     pub fn new(year: u16, month: u8, day: u8) -> Result<Date, DateError> {
         if !(1..=9999).contains(&year) {
@@ -94,15 +84,5 @@ impl From<Date> for String {
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}/{}", self.month, self.day, self.year)
-    }
-}
-
-impl fmt::Display for When {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            When::Undated => Ok(()),
-            When::On(date) => write!(f, "{date}"),
-            When::Through(date) => write!(f, "thru {date}"),
-        }
     }
 }

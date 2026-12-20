@@ -1,46 +1,45 @@
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::ledger::{Action, ActionError, Applied, Ledger};
+use serde::{Deserialize, Serialize};
 
-mod format;
+use crate::format::{self, DecodeError};
+use crate::ledger::{Action, ActionError, Applied, House, HouseId, Ledger};
+use crate::recent::Recent;
 
-const FILE_NAME: &str = "ledger.json";
-const TEMP_NAME: &str = "ledger.json.tmp";
+const BOOK: &str = "ledger.json";
+const SETTINGS: &str = "settings.json";
+const LOCK: &str = "ledger.lock";
 
 #[derive(Debug)]
 pub struct Store {
     dir: PathBuf,
     ledger: Ledger,
+    recent: Recent,
+    _lock: File,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
+    #[error("could not create the folder {path}: {source}")]
+    CreateDir { path: PathBuf, source: io::Error },
+    #[error("could not open the lock file {path}: {source}")]
+    OpenLock { path: PathBuf, source: io::Error },
+    #[error("could not lock {path}: {source}")]
+    Lock { path: PathBuf, source: io::Error },
+    #[error("the book in {0} is already open in another copy of the app")]
+    AlreadyOpen(PathBuf),
     #[error("could not read {path}: {source}")]
     Read { path: PathBuf, source: io::Error },
-    #[error("the book file is not valid JSON: {0}")]
-    NotJson(serde_json::Error),
-    #[error("the file is not a Black Phoebe book")]
-    NotABook,
-    #[error("the book file does not say which version it is")]
-    NoVersion,
-    #[error("the book file is version {found}, newer than this app's {supported}: update the app")]
-    NewerVersion { found: u64, supported: u64 },
-    #[error("the book file is version {0}, which this app does not know")]
-    UnknownVersion(u64),
-    #[error("the book file holds no ledger")]
-    NoLedger,
-    #[error("the book file's ledger is damaged: {0}")]
-    BadLedger(serde_json::Error),
+    #[error("{path} cannot be opened: {source}")]
+    BadBook { path: PathBuf, source: DecodeError },
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
     #[error("could not write the book as JSON: {0}")]
     Encode(serde_json::Error),
-    #[error("could not create the folder {path}: {source}")]
-    CreateDir { path: PathBuf, source: io::Error },
     #[error("could not write {path}: {source}")]
     WriteTemp { path: PathBuf, source: io::Error },
     #[error("could not flush {path} to disk: {source}")]
@@ -59,37 +58,89 @@ pub enum ApplyError {
     NotSaved(#[from] SaveError),
 }
 
+#[derive(Default, Serialize, Deserialize)]
+struct Settings {
+    recent: Recent,
+}
+
 impl Store {
     pub fn open(dir: PathBuf) -> Result<Store, OpenError> {
-        let path = dir.join(FILE_NAME);
+        fs::create_dir_all(&dir).map_err(|source| OpenError::CreateDir {
+            path: dir.clone(),
+            source,
+        })?;
+        let lock_path = dir.join(LOCK);
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|source| OpenError::OpenLock {
+                path: lock_path.clone(),
+                source,
+            })?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(OpenError::AlreadyOpen(dir)),
+            Err(TryLockError::Error(source)) => {
+                return Err(OpenError::Lock {
+                    path: lock_path,
+                    source,
+                });
+            }
+        }
+        let path = dir.join(BOOK);
         let ledger = match fs::read_to_string(&path) {
-            Ok(text) => format::decode(&text)?,
+            Ok(text) => format::decode(&text).map_err(|source| OpenError::BadBook {
+                path: path.clone(),
+                source,
+            })?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ledger::default(),
             Err(source) => return Err(OpenError::Read { path, source }),
         };
-        Ok(Store { dir, ledger })
+        let recent = fs::read_to_string(dir.join(SETTINGS))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
+            .unwrap_or_default()
+            .recent;
+        Ok(Store {
+            dir,
+            ledger,
+            recent,
+            _lock: lock,
+        })
     }
 
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
     }
 
+    pub fn houses_by_recency(&self) -> Vec<(HouseId, &House)> {
+        self.recent.houses(&self.ledger)
+    }
+
     pub fn apply(&mut self, action: Action) -> Result<Applied, ApplyError> {
         let mut next = self.ledger.clone();
         let applied = next.apply(action)?;
-        save(&self.dir, &next)?;
-        self.ledger = next;
+        if next != self.ledger {
+            let text = format::encode(&next).map_err(SaveError::Encode)?;
+            write(&self.dir, BOOK, &text)?;
+            self.ledger = next;
+        }
+        if self.recent.note(applied) {
+            let settings = Settings {
+                recent: self.recent.clone(),
+            };
+            if let Ok(text) = serde_json::to_string(&settings) {
+                let _ = write(&self.dir, SETTINGS, &text);
+            }
+        }
         Ok(applied)
     }
 }
 
-fn save(dir: &Path, ledger: &Ledger) -> Result<(), SaveError> {
-    let text = format::encode(ledger).map_err(SaveError::Encode)?;
-    fs::create_dir_all(dir).map_err(|source| SaveError::CreateDir {
-        path: dir.to_owned(),
-        source,
-    })?;
-    let temp = dir.join(TEMP_NAME);
+fn write(dir: &Path, name: &str, text: &str) -> Result<(), SaveError> {
+    let temp = dir.join(format!("{name}.tmp"));
     let mut file = File::create(&temp)
         .and_then(|mut file| file.write_all(text.as_bytes()).map(|()| file))
         .map_err(|source| SaveError::WriteTemp {
@@ -103,7 +154,7 @@ fn save(dir: &Path, ledger: &Ledger) -> Result<(), SaveError> {
             source,
         })?;
     drop(file);
-    let path = dir.join(FILE_NAME);
+    let path = dir.join(name);
     fs::rename(&temp, &path).map_err(|source| SaveError::Replace { path, source })?;
     sync_dir(dir)
 }

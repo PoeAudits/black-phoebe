@@ -2,120 +2,215 @@ use proptest::prop_assert_eq;
 use proptest::proptest;
 
 use super::{
-    Action, ActionError, Applied, Date, DateError, Filter, Heading, HouseId, Ledger, Line, Money,
-    MoneyError, When,
+    Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError,
 };
 
 fn money(cents: i64) -> Money {
     Money::from_cents(cents).unwrap()
 }
 
-fn line(heading: Heading, cents: i64) -> Line {
+fn heading(name: &str) -> Heading {
+    Heading {
+        name: name.to_owned(),
+        colour: Colour::Blue,
+        drawing: Drawing::Hammer,
+    }
+}
+
+fn line(house: HouseId, heading: HeadingId, amount: Amount, payee: &str) -> Line {
     Line {
+        house,
         heading,
-        amount: money(cents),
-        payee: "Marco".to_owned(),
-        when: When::Undated,
+        amount,
+        payee: payee.to_owned(),
+        date: None,
         note: String::new(),
     }
 }
 
 fn add_house(ledger: &mut Ledger, name: &str) -> HouseId {
-    let action = Action::AddHouse {
+    let house = House {
         name: name.to_owned(),
-        town: "Springfield".to_owned(),
+        town: " Springfield ".to_owned(),
     };
-    match ledger.apply(action) {
+    match ledger.apply(Action::AddHouse(house)) {
         Ok(Applied::HouseAdded(id)) => id,
         other => panic!("expected a new house, got {other:?}"),
     }
 }
 
-fn names(ledger: &Ledger) -> Vec<String> {
-    ledger
-        .houses_by_recency()
-        .into_iter()
-        .map(|(_, house)| house.name.clone())
-        .collect()
+fn add_heading(ledger: &mut Ledger, name: &str) -> HeadingId {
+    match ledger.apply(Action::AddHeading(heading(name))) {
+        Ok(Applied::HeadingAdded(id)) => id,
+        other => panic!("expected a new heading, got {other:?}"),
+    }
+}
+
+fn add_line(ledger: &mut Ledger, line: Line) {
+    let added = ledger.apply(Action::AddLine(line));
+    assert!(matches!(added, Ok(Applied::LineAdded(_))), "{added:?}");
 }
 
 #[test]
 fn a_new_ledger_is_empty() {
     let ledger = Ledger::default();
-    assert!(ledger.houses_by_recency().is_empty());
+    assert_eq!(ledger.houses().count(), 0);
+    assert_eq!(ledger.headings().count(), 0);
     assert_eq!(ledger.totals(&Filter::default()).basis(), Money::default());
+    assert_eq!(ledger.check(), Ok(()));
 }
 
 #[test]
-fn a_new_house_is_trimmed_and_comes_first() {
+fn a_new_house_is_trimmed() {
     let mut ledger = Ledger::default();
-    add_house(&mut ledger, "15 Willow Lane");
     let id = add_house(&mut ledger, "  Maple Ridge ");
-    assert_eq!(names(&ledger), ["Maple Ridge", "15 Willow Lane"]);
-    assert_eq!(ledger.house(id).map(|h| h.town.as_str()), Some("Springfield"));
+    let house = ledger.house(id).unwrap();
+    assert_eq!(house.name, "Maple Ridge");
+    assert_eq!(house.town, "Springfield");
 }
 
 #[test]
 fn a_house_needs_a_name() {
     let mut ledger = Ledger::default();
-    let action = Action::AddHouse {
+    let house = House {
         name: "   ".to_owned(),
         town: "Springfield".to_owned(),
     };
-    assert_eq!(ledger.apply(action), Err(ActionError::BlankHouseName));
+    let refused = ledger.apply(Action::AddHouse(house));
+    assert!(matches!(
+        refused,
+        Err(ActionError::Breaks(CheckError::BlankHouseName(_)))
+    ));
     assert_eq!(ledger, Ledger::default());
 }
 
 #[test]
-fn opening_a_house_puts_it_first() {
+fn opening_a_house_changes_nothing_in_the_ledger() {
     let mut ledger = Ledger::default();
-    let willow = add_house(&mut ledger, "15 Willow Lane");
-    add_house(&mut ledger, "Maple Ridge");
-    assert_eq!(
-        ledger.apply(Action::OpenHouse(willow)),
-        Ok(Applied::HouseOpened(willow))
-    );
-    assert_eq!(names(&ledger), ["15 Willow Lane", "Maple Ridge"]);
-}
-
-#[test]
-fn a_line_for_a_missing_house_changes_nothing() {
-    let mut ledger = Ledger::default();
-    let mut other = Ledger::default();
-    add_house(&mut other, "elsewhere");
-    let stranger = add_house(&mut other, "stranger");
+    let id = add_house(&mut ledger, "15 Willow Lane");
     let before = ledger.clone();
-    let action = Action::AddLine {
-        house: stranger,
-        line: line(Heading::Labor, 100),
-    };
     assert_eq!(
-        ledger.apply(action),
-        Err(ActionError::UnknownHouse(stranger))
+        ledger.apply(Action::OpenHouse(id)),
+        Ok(Applied::HouseOpened(id))
     );
     assert_eq!(ledger, before);
 }
 
 #[test]
-fn a_credit_subtracts_from_its_heading_and_the_basis() {
+fn opening_a_missing_house_is_refused() {
+    let mut other = Ledger::default();
+    let stranger = add_house(&mut other, "stranger");
+    let mut ledger = Ledger::default();
+    assert_eq!(
+        ledger.apply(Action::OpenHouse(stranger)),
+        Err(ActionError::NoSuchHouse(stranger))
+    );
+}
+
+#[test]
+fn editing_a_heading_shows_on_every_line_under_it() {
     let mut ledger = Ledger::default();
     let house = add_house(&mut ledger, "15 Willow Lane");
-    for (heading, cents) in [
-        (Heading::Labor, 4_795_200),
-        (Heading::Materials, 10_000),
-        (Heading::Materials, -2_550),
+    let labor = add_heading(&mut ledger, "Labor");
+    let amount = Amount::Money(money(100));
+    add_line(&mut ledger, line(house, labor, amount, "Marco"));
+    add_line(&mut ledger, line(house, labor, amount, "Ray"));
+    let renamed = Heading {
+        name: " Labour ".to_owned(),
+        colour: Colour::Green,
+        drawing: Drawing::Handshake,
+    };
+    assert_eq!(
+        ledger.apply(Action::EditHeading(labor, renamed)),
+        Ok(Applied::HeadingEdited(labor))
+    );
+    let shown: Vec<&Heading> = ledger
+        .lines(&Filter::default())
+        .filter_map(|(_, line)| ledger.heading(line.heading))
+        .collect();
+    let expected = Heading {
+        name: "Labour".to_owned(),
+        colour: Colour::Green,
+        drawing: Drawing::Handshake,
+    };
+    assert_eq!(shown, [&expected, &expected]);
+}
+
+#[test]
+fn a_heading_needs_a_name_when_added_or_edited() {
+    let mut ledger = Ledger::default();
+    assert!(matches!(
+        ledger.apply(Action::AddHeading(heading(" "))),
+        Err(ActionError::Breaks(CheckError::BlankHeadingName(_)))
+    ));
+    let labor = add_heading(&mut ledger, "Labor");
+    let before = ledger.clone();
+    assert_eq!(
+        ledger.apply(Action::EditHeading(labor, heading(""))),
+        Err(ActionError::Breaks(CheckError::BlankHeadingName(labor)))
+    );
+    assert_eq!(ledger, before);
+}
+
+#[test]
+fn editing_a_missing_heading_is_refused() {
+    let mut other = Ledger::default();
+    let stranger = add_heading(&mut other, "stranger");
+    let mut ledger = Ledger::default();
+    assert_eq!(
+        ledger.apply(Action::EditHeading(stranger, heading("Labor"))),
+        Err(ActionError::NoSuchHeading(stranger))
+    );
+    assert_eq!(ledger, Ledger::default());
+}
+
+#[test]
+fn a_line_needs_its_house_and_heading() {
+    let mut other = Ledger::default();
+    add_house(&mut other, "padding");
+    add_heading(&mut other, "padding");
+    let stranger_house = add_house(&mut other, "elsewhere");
+    let stranger_heading = add_heading(&mut other, "elsewhere");
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    let before = ledger.clone();
+    let amount = Amount::Money(money(100));
+    assert!(matches!(
+        ledger.apply(Action::AddLine(line(stranger_house, labor, amount, ""))),
+        Err(ActionError::Breaks(CheckError::LineWithoutHouse { house, .. })) if house == stranger_house
+    ));
+    assert!(matches!(
+        ledger.apply(Action::AddLine(line(house, stranger_heading, amount, ""))),
+        Err(ActionError::Breaks(CheckError::LineWithoutHeading { heading, .. })) if heading == stranger_heading
+    ));
+    assert_eq!(ledger, before);
+}
+
+#[test]
+fn a_credit_subtracts_and_miles_never_count_in_the_basis() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    let materials = add_heading(&mut ledger, "Materials");
+    let trips = add_heading(&mut ledger, "Trips");
+    for (heading, amount) in [
+        (labor, Amount::Money(money(4_795_200))),
+        (materials, Amount::Money(money(10_000))),
+        (materials, Amount::Money(money(-2_550))),
+        (trips, Amount::Miles(Miles::from_tenths(125))),
+        (trips, Amount::Miles(Miles::from_tenths(40))),
     ] {
-        let added = ledger.apply(Action::AddLine {
-            house,
-            line: line(heading, cents),
-        });
-        assert!(matches!(added, Ok(Applied::LineAdded(_))));
+        add_line(&mut ledger, line(house, heading, amount, "Marco"));
     }
     let totals = ledger.totals(&Filter::house(house));
-    assert_eq!(totals.heading(Heading::Labor), money(4_795_200));
-    assert_eq!(totals.heading(Heading::Materials), money(7_450));
-    assert_eq!(totals.heading(Heading::Utilities), Money::default());
+    assert_eq!(totals.heading(labor).money, money(4_795_200));
+    assert_eq!(totals.heading(materials).money, money(7_450));
+    assert_eq!(totals.heading(trips).money, Money::default());
+    assert_eq!(totals.heading(trips).miles, Miles::from_tenths(165));
     assert_eq!(totals.basis(), money(4_802_650));
+    assert_eq!(totals.miles().to_string(), "16.5 mi");
 }
 
 #[test]
@@ -123,16 +218,69 @@ fn totals_for_one_house_leave_out_the_others() {
     let mut ledger = Ledger::default();
     let a = add_house(&mut ledger, "a");
     let b = add_house(&mut ledger, "b");
+    let acquisition = add_heading(&mut ledger, "Acquisition");
     for (house, cents) in [(a, 100), (b, 900)] {
-        ledger
-            .apply(Action::AddLine {
-                house,
-                line: line(Heading::Acquisition, cents),
-            })
-            .unwrap();
+        add_line(
+            &mut ledger,
+            line(house, acquisition, Amount::Money(money(cents)), ""),
+        );
     }
     assert_eq!(ledger.totals(&Filter::house(a)).basis(), money(100));
     assert_eq!(ledger.totals(&Filter::default()).basis(), money(1_000));
+}
+
+#[test]
+fn a_running_total_for_a_person_is_added_up_from_their_lines() {
+    let mut ledger = Ledger::default();
+    let a = add_house(&mut ledger, "a");
+    let b = add_house(&mut ledger, "b");
+    let labor = add_heading(&mut ledger, "Labor");
+    for (house, cents, payee) in [
+        (a, 100, "Marco"),
+        (b, 200, "  marco "),
+        (a, 400, "Ray"),
+        (b, 800, "MARCO"),
+    ] {
+        add_line(
+            &mut ledger,
+            line(house, labor, Amount::Money(money(cents)), payee),
+        );
+    }
+    assert_eq!(
+        ledger.totals(&Filter::payee("marco")).basis(),
+        money(1_100)
+    );
+    let marco_at_b = Filter {
+        house: Some(b),
+        payee: Some("Marco".to_owned()),
+    };
+    assert_eq!(ledger.totals(&marco_at_b).basis(), money(1_000));
+}
+
+#[test]
+fn payees_are_suggested_once_each_most_recent_first_in_his_wording() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    for payee in [
+        "Home  Depot",
+        "Marco",
+        " ",
+        "home depot",
+        "Lowe's",
+        "MARCO",
+    ] {
+        add_line(
+            &mut ledger,
+            line(house, labor, Amount::Money(money(1)), payee),
+        );
+    }
+    assert_eq!(ledger.payees(), ["MARCO", "Lowe's", "home depot"]);
+    let kept: Vec<&str> = ledger
+        .lines(&Filter::default())
+        .map(|(_, line)| line.payee.as_str())
+        .collect();
+    assert_eq!(kept[0], "Home  Depot");
 }
 
 #[test]
@@ -182,6 +330,12 @@ fn money_names_each_way_it_cannot_read() {
 }
 
 #[test]
+fn miles_show_tenths() {
+    assert_eq!(Miles::from_tenths(0).to_string(), "0.0 mi");
+    assert_eq!(Miles::from_tenths(1_234).to_string(), "123.4 mi");
+}
+
+#[test]
 fn dates_know_their_months() {
     assert!(Date::new(2024, 2, 29).is_ok());
     assert_eq!(
@@ -194,22 +348,7 @@ fn dates_know_their_months() {
     );
     assert_eq!(Date::new(2025, 13, 1), Err(DateError::MonthOutOfRange(13)));
     assert_eq!(Date::new(0, 1, 1), Err(DateError::YearOutOfRange(0)));
-}
-
-#[test]
-fn a_running_total_reads_thru_its_date() {
-    let date = Date::new(2025, 11, 27).unwrap();
-    assert_eq!(When::Through(date).to_string(), "thru 11/27/2025");
-    assert_eq!(When::On(date).to_string(), "11/27/2025");
-    assert_eq!(When::Undated.to_string(), "");
-}
-
-#[test]
-fn every_heading_has_its_own_label() {
-    let mut labels: Vec<&str> = Heading::ALL.iter().map(|h| h.label()).collect();
-    labels.sort_unstable();
-    labels.dedup();
-    assert_eq!(labels.len(), Heading::ALL.len());
+    assert_eq!(Date::new(2025, 11, 27).unwrap().to_string(), "11/27/2025");
 }
 
 proptest! {
