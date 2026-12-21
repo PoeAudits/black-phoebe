@@ -1,0 +1,85 @@
+use proptest::strategy::Strategy;
+use proptest::{prop_assert, prop_assert_eq, proptest};
+
+use super::{Date, DateTextError, Money, parse_date, percent, split_cents, whole};
+
+fn money() -> impl Strategy<Value = Money> {
+    (-99_999_999_999i64..99_999_999_999).prop_map(|cents| Money::from_cents(cents).unwrap())
+}
+
+fn credit() -> impl Strategy<Value = Money> {
+    (-99_999_999_999i64..=-50).prop_map(|cents| Money::from_cents(cents).unwrap())
+}
+
+fn four_digit_year_date() -> impl Strategy<Value = Date> {
+    (1000u16..=9999, 1u8..=12, 1u8..=28).prop_map(|(y, m, d)| Date::new(y, m, d).unwrap())
+}
+
+proptest! {
+    #[test]
+    fn money_is_never_shown_with_a_minus_sign(money in money()) {
+        prop_assert!(!whole(money).contains('-'));
+        let (dollars, cents) = split_cents(money);
+        prop_assert!(!dollars.contains('-') && !cents.contains('-'));
+    }
+
+    #[test]
+    fn credits_say_credit(money in credit()) {
+        prop_assert!(whole(money).starts_with("Credit $"));
+        prop_assert!(split_cents(money).0.starts_with("Credit $"));
+    }
+
+    #[test]
+    fn whole_dollars_round_to_the_nearest_dollar(money in money()) {
+        let shown: String = whole(money).chars().filter(char::is_ascii_digit).collect();
+        let dollars: u64 = shown.parse().unwrap();
+        prop_assert_eq!(dollars, (money.cents().unsigned_abs() + 50) / 100);
+    }
+
+    #[test]
+    fn split_cents_puts_the_amount_back_together(money in money()) {
+        let (dollars, cents) = split_cents(money);
+        prop_assert_eq!(format!("{dollars}{cents}"), money.to_string());
+    }
+
+    #[test]
+    fn a_shown_date_reads_back_as_itself(date in four_digit_year_date()) {
+        prop_assert_eq!(parse_date(&date.to_string()), Ok(Some(date)));
+    }
+
+    #[test]
+    fn a_percent_is_between_0_and_100(part in 0i64..1_000_000, extra in 0i64..1_000_000) {
+        let shown = percent(part, part + extra);
+        let number: String = shown.chars().filter(char::is_ascii_digit).collect();
+        if let Ok(value) = number.parse::<u32>() {
+            prop_assert!(value <= 100);
+        }
+    }
+}
+
+#[test]
+fn a_blank_date_is_no_date() {
+    assert_eq!(parse_date("   "), Ok(None));
+}
+
+#[test]
+fn short_years_are_this_century() {
+    assert_eq!(
+        parse_date("3/4/26"),
+        Ok(Some(Date::new(2026, 3, 4).unwrap()))
+    );
+}
+
+#[test]
+fn bad_dates_say_why() {
+    assert_eq!(parse_date("soon"), Err(DateTextError::NotADate));
+    assert_eq!(parse_date("2/30/2026"), Err(DateTextError::NoSuchDay));
+    assert_eq!(parse_date("13/1/2026"), Err(DateTextError::NoSuchDay));
+}
+
+#[test]
+fn tiny_shares_are_not_rounded_to_nothing() {
+    assert_eq!(percent(1, 1000), "<1%");
+    assert_eq!(percent(0, 1000), "0%");
+    assert_eq!(percent(500, 1000), "50%");
+}

@@ -1,0 +1,148 @@
+use std::path::PathBuf;
+
+use super::fixture::{self, Fill};
+use super::state::{Book, Opened, Page, State};
+use super::words::{self, Trouble};
+use crate::ledger::{HeadingId, HouseId};
+use crate::store::{OpenError, Store};
+
+pub(super) type Scene = (&'static str, fn(&mut State));
+
+pub(super) const ALL: &[Scene] = &[
+    ("houses-empty", |s| {
+        load(s, Fill::Empty);
+    }),
+    ("houses-few", |s| {
+        load(s, Fill::Few);
+    }),
+    ("houses-many", |s| {
+        load(s, Fill::Many);
+    }),
+    ("add-house", |s| {
+        load(s, Fill::Empty);
+        s.start_house();
+    }),
+    ("add-house-filled", |s| {
+        load(s, Fill::Few);
+        s.start_house();
+        s.house.name.replace_text("88 Juniper Way");
+        s.house.town.replace_text("Brookfield");
+    }),
+    ("book-empty", |s| {
+        let houses = load(s, Fill::Bare);
+        book(s, &houses, None);
+    }),
+    ("book-few", |s| {
+        let houses = load(s, Fill::Few);
+        book(s, &houses, None);
+    }),
+    ("book-many", |s| {
+        let houses = load(s, Fill::Many);
+        book(s, &houses, None);
+    }),
+    ("book-many-materials", |s| {
+        let houses = load(s, Fill::Many);
+        let materials = heading_named(s, "Materials");
+        book(s, &houses, materials);
+    }),
+    ("add-empty", |s| {
+        let houses = load(s, Fill::Bare);
+        add(s, &houses);
+    }),
+    ("add-few", |s| {
+        let houses = load(s, Fill::Few);
+        add(s, &houses);
+    }),
+    ("add-many", |s| {
+        let houses = load(s, Fill::Many);
+        add(s, &houses);
+    }),
+    ("add-filled", |s| {
+        let houses = load(s, Fill::Many);
+        add(s, &houses);
+        fill_line(s);
+    }),
+    ("add-credit", |s| {
+        let houses = load(s, Fill::Many);
+        add(s, &houses);
+        fill_line(s);
+        s.line.credit = true;
+        s.line.note.replace_text("Returned two doors");
+    }),
+    ("add-problem", |s| {
+        let houses = load(s, Fill::Few);
+        add(s, &houses);
+        s.line.amount.replace_text("12.345");
+        s.line.tried = true;
+    }),
+    ("heading-empty", |s| {
+        let houses = load(s, Fill::Bare);
+        if let Some(house) = houses.first() {
+            s.start_heading(*house);
+        }
+    }),
+    ("heading-many", |s| {
+        let houses = load(s, Fill::Many);
+        if let Some(house) = houses.first() {
+            s.start_heading(*house);
+            s.heading.name.replace_text("Insurance");
+        }
+    }),
+    ("open-failed", |s| {
+        s.book = Opened::Failed(words::open_problem(&OpenError::AlreadyOpen(PathBuf::from(
+            "/home/someone/.local/share/black-phoebe",
+        ))));
+    }),
+];
+
+pub(super) fn practice(fill: Fill) -> (State, Vec<HouseId>) {
+    match fixture::make(fill) {
+        Ok(made) => (
+            State::new(Opened::Ready(Book::new(made.store, Some(made.scratch)))),
+            made.houses,
+        ),
+        Err(error) => (
+            State::new(Opened::Failed(Trouble {
+                words: "The practice book could not be made.",
+                hint: error.to_string(),
+            })),
+            Vec::new(),
+        ),
+    }
+}
+
+fn load(state: &mut State, fill: Fill) -> Vec<HouseId> {
+    let (fresh, houses) = practice(fill);
+    *state = fresh;
+    houses
+}
+
+fn book(state: &mut State, houses: &[HouseId], open: Option<HeadingId>) {
+    if let Some(house) = houses.first() {
+        state.page = Page::Book {
+            house: *house,
+            open,
+        };
+    }
+}
+
+fn add(state: &mut State, houses: &[HouseId]) {
+    if let Some(house) = houses.first() {
+        state.start_line(*house);
+        state.line.amount.focused = false;
+    }
+}
+
+fn heading_named(state: &State, name: &str) -> Option<HeadingId> {
+    state
+        .store()
+        .and_then(|store: &Store| store.ledger().headings().find(|(_, h)| h.name == name))
+        .map(|(id, _)| id)
+}
+
+fn fill_line(state: &mut State) {
+    state.line.amount.replace_text("1,284.50");
+    state.line.payee.replace_text("Hilltop");
+    state.line.date.replace_text("5/12/2026");
+    state.line.heading = heading_named(state, "Materials");
+}

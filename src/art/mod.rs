@@ -1,0 +1,89 @@
+use rune::{Color, El, el};
+
+use crate::ledger::{Colour, Drawing};
+use crate::look::Srgb;
+
+mod headings;
+mod houses;
+mod pen;
+
+use pen::{Affine, Pen};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HouseLook {
+    Craftsman,
+    Ranch,
+    Mission,
+    AFrame,
+}
+
+impl HouseLook {
+    pub fn nth(n: usize) -> HouseLook {
+        match n % 4 {
+            0 => HouseLook::Craftsman,
+            1 => HouseLook::Ranch,
+            2 => HouseLook::Mission,
+            _ => HouseLook::AFrame,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    Wide,
+    Narrow,
+    Thumb,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Go,
+    Back,
+    Plus,
+    Check,
+    Calendar,
+    Car,
+    Close,
+}
+
+pub const SKY: Srgb = houses::SKY;
+
+pub fn house(look: HouseLook, frame: Frame) -> El {
+    el().fill(SKY.color())
+        .shape_with(move |size, _| houses::draw(look, frame, size))
+}
+
+pub fn heading(drawing: Drawing, colour: Colour) -> El {
+    el().shape(headings::draw(drawing, colour))
+}
+
+pub fn icon(icon: Icon, color: Color) -> El {
+    let d = match icon {
+        Icon::Go => "M5 12 H19 M13 6 L19 12 L13 18",
+        Icon::Back => "M19 12 H5 M11 6 L5 12 L11 18",
+        Icon::Plus => "M12 5 V19 M5 12 H19",
+        Icon::Check => "M5 12.5 L10 17.5 L19 7",
+        Icon::Calendar => "M5 7 H19 V19 H5 Z M5 11 H19 M9 4 V8 M15 4 V8",
+        Icon::Car => "M4 16 V12 L6.5 7.5 H17.5 L20 12 V16 Z M7 16 V18.5 M17 16 V18.5 M4 12 H20",
+        Icon::Close => "M7 7 L17 17 M17 7 L7 17",
+    };
+    let mut pen = Pen::new(Affine::IDENTITY);
+    pen.stroke(d, 2.2, color);
+    el().shape(pen.finish().view_box(24.0, 24.0))
+}
+
+pub fn receipt() -> El {
+    let mut pen = Pen::new(Affine::IDENTITY);
+    houses::receipt(&mut pen);
+    el().shape(pen.finish().view_box(64.0, 64.0))
+}
+
+pub fn bird(body: Color, eye: Color) -> El {
+    let mut pen = Pen::new(Affine::IDENTITY);
+    pen.fill(
+        "M4 20 C 8 12 14 8 21 8 C 25 8 28 10 29 13 L 25 14 C 24 20 18 25 10 25 L 6 30 L 7 24 C 5 23 4 22 4 20 Z",
+        body,
+    );
+    pen.circle([23.5, 11.5], 1.2, eye);
+    el().shape(pen.finish().view_box(32.0, 32.0))
+}

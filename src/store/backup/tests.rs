@@ -3,10 +3,9 @@ use std::fs;
 use std::path::Path;
 
 use proptest::collection::vec;
-use proptest::prelude::*;
+use proptest::{prop_assert_eq, proptest};
 
-use super::{Kept, copies, keep};
-use crate::ledger::Date;
+use super::{Date, Kept, copies, keep};
 
 const BOOK: &str = "ledger.json";
 

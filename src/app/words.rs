@@ -1,0 +1,168 @@
+use std::path::Path;
+
+use crate::ledger::{ActionError, CheckError, Date, Money, MoneyError};
+use crate::location::LocationError;
+use crate::store::{ApplyError, OpenError};
+
+pub fn whole(money: Money) -> String {
+    let dollars = (money.cents().unsigned_abs() + 50) / 100;
+    if money.is_credit() && dollars > 0 {
+        return format!("Credit ${}", commas(dollars));
+    }
+    format!("${}", commas(dollars))
+}
+
+pub fn split_cents(money: Money) -> (String, String) {
+    let shown = money.to_string();
+    match shown.rsplit_once('.') {
+        Some((dollars, cents)) => (dollars.to_owned(), format!(".{cents}")),
+        None => (shown, String::new()),
+    }
+}
+
+fn commas(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn percent(part: i64, whole: i64) -> String {
+    if whole <= 0 || part <= 0 {
+        return "0%".to_owned();
+    }
+    let tenths = part.saturating_mul(1000) / whole;
+    if tenths < 10 {
+        return "<1%".to_owned();
+    }
+    format!("{}%", (tenths + 5) / 10)
+}
+
+pub fn lines(count: usize) -> String {
+    match count {
+        1 => "1 line".to_owned(),
+        n => format!("{n} lines"),
+    }
+}
+
+pub fn day_name(date: Date) -> Option<String> {
+    let year = i16::try_from(date.year()).ok()?;
+    let month = i8::try_from(date.month()).ok()?;
+    let day = i8::try_from(date.day()).ok()?;
+    let civil = jiff::civil::Date::new(year, month, day).ok()?;
+    Some(civil.strftime("%A, %B %-d").to_string())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DateTextError {
+    #[error("Write the date like 12/20/2026.")]
+    NotADate,
+    #[error("That day is not on the calendar.")]
+    NoSuchDay,
+}
+
+pub fn parse_date(text: &str) -> Result<Option<Date>, DateTextError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let parts: Vec<&str> = text.split(['/', '-', '.']).map(str::trim).collect();
+    let [month, day, year] = parts[..] else {
+        return Err(DateTextError::NotADate);
+    };
+    let number = |part: &str| part.parse::<u16>().map_err(|_| DateTextError::NotADate);
+    let year = match (year.len(), number(year)?) {
+        (2, short) => 2000 + short,
+        (4, full) => full,
+        _ => return Err(DateTextError::NotADate),
+    };
+    let month = u8::try_from(number(month)?).map_err(|_| DateTextError::NoSuchDay)?;
+    let day = u8::try_from(number(day)?).map_err(|_| DateTextError::NoSuchDay)?;
+    Date::new(year, month, day)
+        .map(Some)
+        .map_err(|_| DateTextError::NoSuchDay)
+}
+
+pub fn money_problem(error: &MoneyError) -> &'static str {
+    match error {
+        MoneyError::Empty => "Type how much it was.",
+        MoneyError::NotAnAmount(_) => "Type the amount as a number, like 125.50.",
+        MoneyError::TooManyCentsDigits(_) => "Use at most two numbers after the dot.",
+        MoneyError::OutOfRange => "That amount is too big.",
+    }
+}
+
+pub fn apply_problem(error: &ApplyError) -> String {
+    match error {
+        ApplyError::Rejected(ActionError::NoSuchHouse(_)) => {
+            "That house is not in the book any more, so nothing was saved.".to_owned()
+        }
+        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => {
+            "That heading is not in the book any more, so nothing was saved.".to_owned()
+        }
+        ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
+        ApplyError::NotSaved(save) => format!(
+            "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
+        ),
+    }
+}
+
+fn check_problem(error: &CheckError) -> &'static str {
+    match error {
+        CheckError::BlankHouseName(_) => "The house needs a name.",
+        CheckError::BlankHeadingName(_) => "The heading needs a name.",
+        CheckError::LineWithoutHouse { .. }
+        | CheckError::LineWithoutHeading { .. }
+        | CheckError::IdNotBelowNext { .. }
+        | CheckError::IdUsedTwice(_) => {
+            "Something in the book did not add up, so nothing was saved."
+        }
+    }
+}
+
+pub struct Trouble {
+    pub words: &'static str,
+    pub hint: String,
+}
+
+pub fn open_problem(error: &OpenError) -> Trouble {
+    match error {
+        OpenError::AlreadyOpen(_) => Trouble {
+            words: "The book is already open in another window.",
+            hint: "Close the other window, then press Try again.".to_owned(),
+        },
+        OpenError::BadBook { path, .. } => Trouble {
+            words: "The book could not be read.",
+            hint: format!(
+                "Nothing was changed. Copies from the last few days are kept beside it, in {}.",
+                folder(path)
+            ),
+        },
+        OpenError::CreateDir { .. }
+        | OpenError::OpenLock { .. }
+        | OpenError::Lock { .. }
+        | OpenError::Read { .. } => Trouble {
+            words: "The book's folder could not be opened.",
+            hint: error.to_string(),
+        },
+    }
+}
+
+pub fn location_problem(error: &LocationError) -> Trouble {
+    Trouble {
+        words: "There is nowhere to keep the book on this computer.",
+        hint: error.to_string(),
+    }
+}
+
+fn folder(path: &Path) -> String {
+    path.parent().unwrap_or(path).display().to_string()
+}
+
+#[cfg(test)]
+mod tests;
