@@ -2,8 +2,11 @@ use rune::{Color, TextStyle};
 
 use crate::ledger::Colour;
 
+#[cfg(test)]
+mod tests;
+
 pub const FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/bricolage.ttf")];
-pub const FAMILY: &str = "Bricolage Grotesque";
+pub const FAMILY: &str = "Bricolage Grotesque 96pt ExtraBold";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Srgb {
