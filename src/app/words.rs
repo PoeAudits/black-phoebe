@@ -160,6 +160,25 @@ pub fn location_problem(error: &LocationError) -> Trouble {
     }
 }
 
+pub fn agent_location_problem(error: &LocationError) -> Trouble {
+    match error {
+        LocationError::NoHome | LocationError::HomeNotAbsolute(_) => Trouble {
+            words: "A scripted run needs its own folder for the book.",
+            hint: "Set XDG_DATA_HOME to an absolute path, such as a new temporary folder, so the run never opens the real book.".to_owned(),
+        },
+    }
+}
+
+pub fn key(kind: &str, id: impl std::fmt::Display) -> String {
+    let shown = id.to_string();
+    let number = shown.rsplit(' ').next().unwrap_or(&shown);
+    format!("{kind}/{number}")
+}
+
+pub fn page_of(page: usize, pages: usize) -> String {
+    format!("Page {} of {}", page + 1, pages.max(1))
+}
+
 fn folder(path: &Path) -> String {
     path.parent().unwrap_or(path).display().to_string()
 }

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use super::fixture::{self, Fill};
 use super::state::{Book, Opened, Page, State};
 use super::words::{self, Trouble};
-use crate::ledger::{HeadingId, HouseId};
+use crate::ledger::{Filter, HeadingId, HouseId, LineId};
 use crate::store::{OpenError, Store};
 
 pub(super) type Scene = (&'static str, fn(&mut State));
@@ -45,6 +45,42 @@ pub(super) const ALL: &[Scene] = &[
         let materials = heading_named(s, "Materials");
         book(s, &houses, materials);
     }),
+    ("book-long", |s| {
+        let houses = load(s, Fill::Long);
+        book(s, &houses, None);
+    }),
+    ("book-long-note", |s| {
+        let houses = load(s, Fill::Long);
+        book(s, &houses, None);
+        s.unfolded = long_note(s);
+    }),
+    ("book-long-last-page", |s| {
+        let houses = load(s, Fill::Long);
+        let deck = heading_named(s, "Deck");
+        book(s, &houses, deck);
+        s.sheet = usize::MAX;
+    }),
+    ("lines-empty", |s| {
+        let houses = load(s, Fill::Bare);
+        lines(s, &houses);
+    }),
+    ("lines-few", |s| {
+        let houses = load(s, Fill::Few);
+        lines(s, &houses);
+    }),
+    ("lines-many", |s| {
+        let houses = load(s, Fill::Many);
+        lines(s, &houses);
+    }),
+    ("lines-long", |s| {
+        let houses = load(s, Fill::Long);
+        lines(s, &houses);
+    }),
+    ("lines-long-note", |s| {
+        let houses = load(s, Fill::Long);
+        lines(s, &houses);
+        s.unfolded = long_note(s);
+    }),
     ("add-empty", |s| {
         let houses = load(s, Fill::Bare);
         add(s, &houses);
@@ -68,6 +104,12 @@ pub(super) const ALL: &[Scene] = &[
         fill_line(s);
         s.line.credit = true;
         s.line.note.replace_text("Returned two doors");
+    }),
+    ("add-long-note", |s| {
+        let houses = load(s, Fill::Few);
+        add(s, &houses);
+        fill_line(s);
+        s.line.note.replace_text(fixture::LONG_NOTE);
     }),
     ("add-problem", |s| {
         let houses = load(s, Fill::Few);
@@ -124,6 +166,22 @@ fn book(state: &mut State, houses: &[HouseId], open: Option<HeadingId>) {
             open,
         };
     }
+}
+
+fn lines(state: &mut State, houses: &[HouseId]) {
+    if let Some(house) = houses.first() {
+        state.show_lines(*house);
+    }
+}
+
+fn long_note(state: &State) -> Option<LineId> {
+    state.store().and_then(|store| {
+        store
+            .ledger()
+            .lines(&Filter::default())
+            .find(|(_, line)| line.note == fixture::LONG_NOTE)
+            .map(|(id, _)| id)
+    })
 }
 
 fn add(state: &mut State, houses: &[HouseId]) {

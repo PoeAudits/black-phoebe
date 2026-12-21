@@ -4,7 +4,7 @@ use super::fixture::Scratch;
 use super::words::{self, DateTextError, Trouble};
 use crate::ledger::{
     Action, Amount, Applied, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Line,
-    Money, MoneyError,
+    LineId, Money, MoneyError,
 };
 use crate::location;
 use crate::store::Store;
@@ -17,6 +17,8 @@ pub struct State {
     pub(super) house: HouseDraft,
     pub(super) notice: Option<String>,
     pub(super) today: Option<Date>,
+    pub(super) sheet: usize,
+    pub(super) unfolded: Option<LineId>,
 }
 
 pub(super) enum Opened {
@@ -50,6 +52,9 @@ pub(super) enum Page {
         house: HouseId,
     },
     AddHeading {
+        house: HouseId,
+    },
+    Lines {
         house: HouseId,
     },
 }
@@ -131,10 +136,26 @@ impl LineDraft {
 pub(super) fn open() -> Opened {
     match location::data_dir(std::env::var_os) {
         Err(error) => Opened::Failed(words::location_problem(&error)),
-        Ok(dir) => match Store::open(dir) {
-            Ok(store) => Opened::Ready(Book::new(store, None)),
-            Err(error) => Opened::Failed(words::open_problem(&error)),
-        },
+        Ok(dir) => open_in(dir),
+    }
+}
+
+pub(super) fn open_for_agent() -> Opened {
+    let only_xdg = |name: &'static str| {
+        (name == "XDG_DATA_HOME")
+            .then(|| std::env::var_os(name))
+            .flatten()
+    };
+    match location::data_dir(only_xdg) {
+        Err(error) => Opened::Failed(words::agent_location_problem(&error)),
+        Ok(dir) => open_in(dir),
+    }
+}
+
+fn open_in(dir: std::path::PathBuf) -> Opened {
+    match Store::open(dir) {
+        Ok(store) => Opened::Ready(Book::new(store, None)),
+        Err(error) => Opened::Failed(words::open_problem(&error)),
     }
 }
 
@@ -158,6 +179,8 @@ impl State {
             house: HouseDraft::default(),
             notice: None,
             today: today(),
+            sheet: 0,
+            unfolded: None,
         }
     }
 
@@ -196,13 +219,39 @@ impl State {
 
     pub(super) fn open_house(&mut self, house: HouseId) {
         if self.apply(Action::OpenHouse(house)).is_some() {
-            self.page = Page::Book { house, open: None };
+            self.show_book(house, None);
         }
     }
 
     pub(super) fn show_book(&mut self, house: HouseId, open: Option<HeadingId>) {
         self.notice = None;
+        self.sheet = 0;
+        self.unfolded = None;
         self.page = Page::Book { house, open };
+    }
+
+    pub(super) fn pick_heading(&mut self, house: HouseId, heading: HeadingId) {
+        let picked = matches!(self.page, Page::Book { open: Some(open), .. } if open == heading);
+        self.show_book(house, (!picked).then_some(heading));
+    }
+
+    pub(super) fn show_lines(&mut self, house: HouseId) {
+        self.notice = None;
+        self.unfolded = None;
+        self.page = Page::Lines { house };
+    }
+
+    pub(super) fn turn_sheet(&mut self, forward: bool, sheets: usize) {
+        self.unfolded = None;
+        let last = sheets.saturating_sub(1);
+        self.sheet = match forward {
+            true => (self.sheet + 1).min(last),
+            false => self.sheet.saturating_sub(1).min(last),
+        };
+    }
+
+    pub(super) fn unfold(&mut self, line: LineId) {
+        self.unfolded = (self.unfolded != Some(line)).then_some(line);
     }
 
     pub(super) fn start_house(&mut self) {
@@ -247,10 +296,7 @@ impl State {
         let heading = line.heading;
         if self.apply(Action::AddLine(line)).is_some() {
             self.line = LineDraft::default();
-            self.page = Page::Book {
-                house,
-                open: Some(heading),
-            };
+            self.show_book(house, Some(heading));
         }
     }
 

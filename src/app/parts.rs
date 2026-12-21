@@ -117,6 +117,49 @@ pub(super) fn save_button(
         .child(text(words).font(style_button_big()).color(ink))
 }
 
+pub(super) fn light_button(
+    key: &str,
+    words: &str,
+    icon: Icon,
+    go: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(words)
+        .focusable(true)
+        .h(60.0)
+        .pl(28.0)
+        .pr(10.0)
+        .radius(30.0)
+        .gap(14.0)
+        .center_y()
+        .fill(PAPER.color())
+        .border(1.5, INK.alpha(0.16))
+        .hover_fill(WHITE.color())
+        .press_scale(0.98)
+        .on_press(go)
+        .child(text(words).font(look::BUTTON).color(INK.color()))
+        .child(
+            el().size(40.0, 40.0)
+                .radius(20.0)
+                .fill(INK.color())
+                .center()
+                .child(art::icon(icon, CREAM.color()).size(22.0, 22.0)),
+        )
+}
+
+pub(super) fn list_screen(state: &State, header: El, list: El) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gradient(Srgb::hex(0xf7eadb).color(), CREAM.color())
+        .child(header)
+        .children(notice(state))
+        .child(list.w_full().grow(1.0).min_h(0.0))
+}
+
 const fn style_button_big() -> TextStyle {
     look::style(22.0, 650.0)
 }

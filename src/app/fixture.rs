@@ -25,7 +25,16 @@ pub(super) enum Fill {
     Bare,
     Few,
     Many,
+    Long,
 }
+
+pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
+    batch came warped from the yard, then waited almost an hour while they cut the posts to \
+    length and found the right carriage bolts, washers and joist hangers for the back steps. \
+    The clerk said the stain we wanted is on back order until next month, so I bought the \
+    cedar tone instead and kept the receipt in the glove box in case it looks wrong on the \
+    rails. Also grabbed two tubes of caulk, a box of screws and a new blade for the saw \
+    before closing time.";
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum FixtureError {
@@ -65,6 +74,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::Bare => bare(&mut store)?,
         Fill::Few => few(&mut store)?,
         Fill::Many => many(&mut store)?,
+        Fill::Long => long(&mut store)?,
     };
     Ok(Made {
         store,
@@ -168,6 +178,58 @@ fn few(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     store.apply(Action::OpenHouse(cedar))?;
     store.apply(Action::OpenHouse(wren))?;
     Ok(vec![wren, cedar])
+}
+
+fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
+    let houses = few(store)?;
+    let Some(&wren) = houses.first() else {
+        return Err(FixtureError::Unexpected);
+    };
+    let wood = heading(store, "Deck", Colour::Teal, Drawing::Lumber)?;
+    let fix = heading(store, "Plumbing", Colour::Green, Drawing::Hammer)?;
+    let payees = ["Hilltop Supply", "Corner Hardware", "Oak & Iron Lumber"];
+    let notes = ["Deck boards", "", "Screws and hangers", "Posts"];
+    for n in 0..170_u16 {
+        let i = usize::from(n);
+        add(
+            store,
+            wren,
+            Entry {
+                heading: wood,
+                amount: dollars(1_250 + i64::from(n) * 731 % 40_000)?,
+                payee: payees[i % payees.len()],
+                date: Some((
+                    2026,
+                    u8::try_from(1 + i % 12).unwrap_or(1),
+                    u8::try_from(1 + i % 28).unwrap_or(1),
+                )),
+                note: notes[i % notes.len()],
+            },
+        )?;
+    }
+    add(
+        store,
+        wren,
+        Entry {
+            heading: fix,
+            amount: dollars(-32_500)?,
+            payee: "Valley Plumbing",
+            date: Some((2026, 10, 3)),
+            note: "Returned the spare water heater",
+        },
+    )?;
+    add(
+        store,
+        wren,
+        Entry {
+            heading: wood,
+            amount: dollars(84_310)?,
+            payee: "Oak & Iron Lumber",
+            date: Some((2026, 10, 4)),
+            note: LONG_NOTE,
+        },
+    )?;
+    Ok(houses)
 }
 
 fn many(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {

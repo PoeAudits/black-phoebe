@@ -1,7 +1,7 @@
 use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
-use super::{Date, DateTextError, Money, parse_date, percent, split_cents, whole};
+use super::{Date, DateTextError, Money, key, page_of, parse_date, percent, split_cents, whole};
 
 fn money() -> impl Strategy<Value = Money> {
     (-99_999_999_999i64..99_999_999_999).prop_map(|cents| Money::from_cents(cents).unwrap())
@@ -82,4 +82,17 @@ fn tiny_shares_are_not_rounded_to_nothing() {
     assert_eq!(percent(1, 1000), "<1%");
     assert_eq!(percent(0, 1000), "0%");
     assert_eq!(percent(500, 1000), "50%");
+}
+
+proptest! {
+    #[test]
+    fn a_key_is_its_kind_and_the_id_number(kind in "[a-z-]{1,12}", number in 0u64..u64::MAX) {
+        prop_assert_eq!(key(&kind, format!("line {number}")), format!("{kind}/{number}"));
+    }
+
+    #[test]
+    fn pages_count_from_one(page in 0usize..500, extra in 0usize..500) {
+        let pages = page + extra + 1;
+        prop_assert_eq!(page_of(page, pages), format!("Page {} of {pages}", page + 1));
+    }
 }

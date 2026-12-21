@@ -134,3 +134,5 @@ pub const STRONG: TextStyle = style(20.0, 600.0);
 pub const BUTTON: TextStyle = style(20.0, 600.0);
 pub const SMALL: TextStyle = style(17.0, 450.0);
 pub const EYEBROW: TextStyle = style(14.0, 650.0).tracking(2.2);
+pub const NOTE: TextStyle = style(18.0, 450.0);
+pub const LINE_AMOUNT: TextStyle = style(21.0, 650.0).tracking(-0.3);

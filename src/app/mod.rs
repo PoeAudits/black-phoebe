@@ -4,6 +4,7 @@ mod add_heading;
 mod add_house;
 mod add_line;
 mod book;
+mod every_line;
 mod fixture;
 mod houses;
 mod parts;
@@ -17,13 +18,16 @@ use fixture::Fill;
 use state::{Opened, Page};
 
 #[cfg(test)]
-use crate::ledger::{Amount, Filter, HouseId, Line, Money};
+use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, Money};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
         return State::new(state::open());
     }
-    scenes::practice(Fill::Few).0
+    if rune::tooling::Args::parse().scene.is_some() {
+        return scenes::practice(Fill::Empty).0;
+    }
+    State::new(state::open_for_agent())
 }
 
 fn view(state: &State, _: &mut Cx<State>) -> El {
@@ -38,6 +42,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
         Page::Book { house, open } => book::view(state, store, house, open),
         Page::AddLine { house } => add_line::view(state, store, house),
         Page::AddHeading { house } => add_heading::view(state, house),
+        Page::Lines { house } => every_line::view(state, store, house),
     }
 }
 

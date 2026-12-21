@@ -5,7 +5,7 @@ use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId};
-use crate::look::{self, ACCENT, INK, INK_2, INK_3, PAPER, SAND, WHITE};
+use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
 
 const SUGGESTIONS: usize = 6;
@@ -74,7 +74,7 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                         .on_edit(|s: &mut State| &mut s.line.amount),
                 ),
         )
-        .child(credit_switch(draft.credit));
+        .child(kind_choice(draft.credit));
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
@@ -124,12 +124,26 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                 .child(parts::label("Note"))
                 .child(text("optional").font(look::SMALL).color(INK_3.color())),
         )
-        .child(parts::field(
-            "note",
-            &draft.note,
-            "What it was for",
-            |s: &mut State| &mut s.line.note,
-        ));
+        .child(
+            col()
+                .w_full()
+                .px(20.0)
+                .py(16.0)
+                .radius(16.0)
+                .fill(WHITE.color())
+                .border(1.5, INK.alpha(0.14))
+                .child(rune::auto_grow(
+                    text_input(&draft.note, look::BODY)
+                        .key("note")
+                        .label("What it was for")
+                        .w_full()
+                        .color(INK.color())
+                        .placeholder("What it was for", INK_3.color())
+                        .on_edit(|s: &mut State| &mut s.line.note),
+                    1,
+                    5,
+                )),
+        );
     let result = draft.line(house);
     let heading = draft
         .heading
@@ -145,6 +159,7 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
             )
             .child(
                 text(if draft.credit { "Takes off" } else { "Adds to" })
+                    .key("status-verb")
                     .font(look::BODY)
                     .color(INK_2.color()),
             )
@@ -199,42 +214,53 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
         )
 }
 
-fn credit_switch(on: bool) -> El {
-    let knob = el()
-        .size(26.0, 26.0)
-        .radius(13.0)
-        .fill(WHITE.color())
-        .absolute(if on { 25.0 } else { 3.0 }, 3.0);
+fn kind_choice(credit: bool) -> El {
     row()
-        .key("credit")
-        .role("switch")
-        .label("Credit or refund")
-        .checked(on)
-        .focusable(true)
+        .key("kind")
+        .role("radiogroup")
+        .label("Expense or credit")
         .self_start()
-        .h(52.0)
-        .pl(14.0)
-        .pr(22.0)
-        .gap(14.0)
-        .radius(26.0)
+        .padding(5.0)
+        .gap(4.0)
+        .radius(32.0)
+        .fill(SAND.color())
+        .border(1.5, INK.alpha(0.1))
+        .child(kind_option("expense", "Expense", !credit, false))
+        .child(kind_option("credit", "Credit / refund", credit, true))
+}
+
+fn kind_option(key: &str, words: &str, chosen: bool, credit: bool) -> El {
+    let (fill, ink) = match chosen {
+        true => (INK.color(), CREAM.color()),
+        false => (INK.alpha(0.0), INK_2.color()),
+    };
+    row()
+        .key(key)
+        .role("radio")
+        .label(words)
+        .checked(chosen)
+        .focusable(true)
+        .h(56.0)
+        .pl(16.0)
+        .pr(26.0)
+        .gap(10.0)
+        .radius(28.0)
         .center_y()
-        .fill(if on {
-            ACCENT.tint(0.18).color()
-        } else {
-            SAND.color()
+        .fill(fill)
+        .hover_fill(match chosen {
+            true => INK.color(),
+            false => WHITE.alpha(0.7),
         })
-        .on_press(|s: &mut State| s.line.credit = !s.line.credit)
+        .press_scale(0.97)
+        .on_press(move |s: &mut State| s.line.credit = credit)
         .child(
-            el().size(54.0, 32.0)
-                .radius(16.0)
-                .fill(if on { ACCENT.color() } else { INK.alpha(0.22) })
-                .child(knob),
+            el().size(30.0, 30.0)
+                .radius(15.0)
+                .border(2.0, ink)
+                .center()
+                .children(chosen.then(|| art::icon(Icon::Check, ink).size(18.0, 18.0))),
         )
-        .child(text("Credit or refund").font(look::BUTTON).color(if on {
-            ACCENT.color()
-        } else {
-            INK_2.color()
-        }))
+        .child(text(words).font(look::BUTTON).color(ink))
 }
 
 fn chips(store: &Store, typed: &str) -> Option<El> {
@@ -258,7 +284,7 @@ fn chips(store: &Store, typed: &str) -> Option<El> {
             .children(names.into_iter().enumerate().map(|(i, name)| {
                 let chosen = name.to_lowercase() == wanted;
                 let owned = name.to_owned();
-                chip(&format!("payee-{i}"), name, chosen, move |s: &mut State| {
+                chip(&format!("payee/{i}"), name, chosen, move |s: &mut State| {
                     s.line.payee.replace_text(&owned)
                 })
             })),
@@ -321,7 +347,7 @@ fn picker(state: &State, store: &Store, house: HouseId) -> El {
         let picked = chosen == Some(id);
         let so_far = totals.heading(id).money;
         let mut card = col()
-            .key(format!("pick-{id}"))
+            .key(words::key("pick", id))
             .role("button")
             .label(heading.name.clone())
             .checked(picked)

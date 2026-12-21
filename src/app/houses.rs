@@ -99,7 +99,7 @@ fn continue_pill(id: HouseId, name: &str) -> El {
 
 fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledger::Money) -> El {
     col()
-        .key(format!("house-{id}"))
+        .key(super::words::key("house", id))
         .role("button")
         .label(format!("Open {name}"))
         .focusable(true)

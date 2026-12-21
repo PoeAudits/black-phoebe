@@ -17,7 +17,7 @@ pub(super) fn view(state: &State, house: HouseId) -> El {
     let swatches = Colour::ALL.iter().map(|&colour| {
         let picked = colour == draft.colour;
         let shade = look::heading(colour);
-        el().key(format!("colour-{colour:?}").to_lowercase())
+        el().key(format!("colour/{colour:?}").to_lowercase())
             .role("button")
             .label(format!("{colour:?}"))
             .checked(picked)
@@ -46,7 +46,7 @@ pub(super) fn view(state: &State, house: HouseId) -> El {
     });
     let tiles = Drawing::ALL.iter().map(|&drawing| {
         let picked = drawing == draft.drawing;
-        el().key(format!("drawing-{drawing:?}").to_lowercase())
+        el().key(format!("drawing/{drawing:?}").to_lowercase())
             .role("button")
             .label(format!("{drawing:?}"))
             .checked(picked)
