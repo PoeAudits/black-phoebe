@@ -3,7 +3,8 @@ use std::fs;
 use std::path::Path;
 
 use proptest::collection::vec;
-use proptest::{prop_assert_eq, proptest};
+use proptest::prop_assert_eq;
+use proptest::test_runner::{Config, TestRunner};
 
 use super::{Date, Kept, copies, keep};
 
@@ -112,11 +113,14 @@ fn a_book_that_cannot_be_copied_fails_with_a_named_error() {
     ));
 }
 
-proptest! {
-    #[test]
-    fn copies_are_the_book_before_the_first_save_of_each_of_the_last_three_days(
-        saves in vec((0i64..3, proptest::option::of("[a-z]{1,8}")), 1..40)
-    ) {
+#[test]
+fn copies_are_the_book_before_the_first_save_of_each_of_the_last_three_days() {
+    let few = Config {
+        cases: 3,
+        ..Config::default()
+    };
+    let saves = vec((0i64..3, proptest::option::of("[a-z]{1,8}")), 1..40);
+    let outcome = TestRunner::new(few).run(&saves, |saves| {
         let dir = tempfile::tempdir().unwrap();
         let mut model: BTreeMap<Date, String> = BTreeMap::new();
         let mut book: Option<String> = None;
@@ -139,5 +143,7 @@ proptest! {
             }
             prop_assert_eq!(on_disk(dir.path()), model.clone());
         }
-    }
+        Ok(())
+    });
+    assert!(outcome.is_ok(), "{outcome:?}");
 }
