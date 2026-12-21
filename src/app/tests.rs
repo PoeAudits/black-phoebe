@@ -1,16 +1,40 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
-    Amount, Colour, Date, Drawing, Fill, Filter, HeadingId, HouseId, Ledger, Line, Money, Page,
-    State, Store, open_in, scenes, spec, words,
+    Amount, Colour, Date, Drawing, Fill, Filter, HeadingId, HouseId, LONG_NOTE, Ledger, Line,
+    Money, Page, State, Store, open_in, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
+    runtime_at(fill, 900.0)
+}
+
+fn runtime_at(fill: Fill, height: f32) -> (Runtime<State>, Vec<HouseId>) {
     let (state, houses) = scenes::practice(fill);
     let app = App::new(spec()).init(move || state);
-    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    let mut rt = app.headless_runtime((1440.0, height), Env::new(false, 1.0));
     rt.frame(0.0);
     (rt, houses)
+}
+
+fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    let Some(found) = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+    else {
+        panic!("nothing on screen is keyed {key}");
+    };
+    found.rect
+}
+
+fn panel_rows(rt: &Runtime<State>) -> usize {
+    let [_, top, _, h] = rect(rt, "lines");
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("line/")))
+        .filter(|e| e.rect[1] >= top && e.rect[1] < top + h)
+        .count()
 }
 
 fn settle(rt: &mut Runtime<State>) {
@@ -177,19 +201,66 @@ fn the_pages_of_lines_turn_and_stop_at_both_ends() {
     tap(&mut rt, &words::key("house", houses[0]));
     assert_eq!(
         shown_text(&rt, "lines-page").as_deref(),
-        Some("Page 1 of 4")
+        Some("Page 1 of 3")
     );
     tap(&mut rt, "lines-previous");
     assert_eq!(rt.state.sheet, 0);
-    for _ in 0..5 {
+    for _ in 0..4 {
         tap(&mut rt, "lines-next");
     }
     assert_eq!(
         shown_text(&rt, "lines-page").as_deref(),
-        Some("Page 4 of 4")
+        Some("Page 3 of 3")
     );
     tap(&mut rt, "every-line");
     assert!(matches!(rt.state.page, Page::Lines { .. }));
+}
+
+#[test]
+fn a_page_of_lines_holds_at_least_twelve_and_more_in_a_taller_window() {
+    let (mut short, houses) = runtime_at(Fill::Long, 760.0);
+    tap(&mut short, &words::key("house", houses[0]));
+    let (mut tall, houses) = runtime_at(Fill::Long, 1500.0);
+    tap(&mut tall, &words::key("house", houses[0]));
+    assert_eq!(panel_rows(&short), 12);
+    assert!(panel_rows(&tall) > 12);
+}
+
+#[test]
+fn the_end_of_the_master_list_shows_its_last_line_and_padding() {
+    let (mut rt, houses) = runtime(Fill::Long);
+    tap(&mut rt, &words::key("house", houses[0]));
+    let Some(open) = rt.state.store().and_then(|s| {
+        s.ledger()
+            .lines(&Filter::default())
+            .find(|(_, l)| l.note == LONG_NOTE)
+            .map(|(id, _)| id)
+    }) else {
+        panic!("the long practice book has no long note");
+    };
+    tap(&mut rt, "every-line");
+    rt.state.unfold(open);
+    settle(&mut rt);
+    let [x, y, w, h] = rect(&rt, "every-line");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
+    settle(&mut rt);
+    let [_, top, _, tall] = rect(&rt, "rows");
+    assert!((top + tall - (y + h)).abs() < 1.0);
+}
+
+#[test]
+fn every_text_on_the_book_and_master_list_is_set_in_the_bundled_face() {
+    let (mut rt, houses) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", houses[0]));
+    let book: Vec<_> = rt.elements();
+    tap(&mut rt, "every-line");
+    let families: Vec<_> = book
+        .into_iter()
+        .chain(rt.elements())
+        .filter_map(|e| e.text_style.and_then(|s| s.family))
+        .collect();
+    assert!(families.len() > 40);
+    assert!(families.iter().all(|f| f == spec().families.0));
 }
 
 struct Played {
@@ -324,7 +395,7 @@ fn the_unselect_heading_script_shows_the_latest_lines() {
 fn the_page_lines_script_turns_to_the_second_page() {
     let played = play("page-lines");
     assert_eq!(played.text("lines-page").as_deref(), Some("Page 2 of 2"));
-    assert_eq!(money_lines(&played.saved()).len(), 9);
+    assert_eq!(money_lines(&played.saved()).len(), 13);
 }
 
 #[test]

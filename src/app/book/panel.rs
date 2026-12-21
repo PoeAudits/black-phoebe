@@ -1,15 +1,28 @@
 use rune::{El, col, el, row, text};
 
+use super::super::entry::{self, Entry, Width};
 use super::super::state::State;
 use super::super::words;
-use super::entry::{self, Entry};
 use super::{Share, disc};
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, HouseId, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
 use crate::store::Store;
 
-const PER_SHEET: usize = 8;
+pub(super) const FEWEST: usize = 12;
+const STRIDE: f32 = entry::HEIGHT + 1.0;
+const BELOW: f32 = 56.0 + 2.5 + 8.0;
+
+pub(super) fn per_sheet(page: Option<[f32; 4]>, lines: Option<[f32; 4]>) -> usize {
+    let room = match (page, lines) {
+        (Some(page), Some(lines)) => page[1] + page[3] - lines[1] - 8.0 - BELOW,
+        _ => 0.0,
+    };
+    (FEWEST..)
+        .take_while(|n| *n as f32 * STRIDE <= room + 1.0)
+        .last()
+        .unwrap_or(FEWEST)
+}
 
 pub(super) fn view(
     state: &State,
@@ -17,6 +30,7 @@ pub(super) fn view(
     house: HouseId,
     open: Option<&Share>,
     basis: i64,
+    per_sheet: usize,
 ) -> El {
     let ledger = store.ledger();
     let mut lines: Vec<(LineId, &Line)> = ledger
@@ -24,23 +38,29 @@ pub(super) fn view(
         .filter(|(_, l)| open.is_none_or(|s| l.heading == s.id))
         .collect();
     lines.reverse();
-    let sheets = lines.len().div_ceil(PER_SHEET).max(1);
+    let sheets = lines.len().div_ceil(per_sheet).max(1);
     let sheet = state.sheet.min(sheets - 1);
     let shown = lines
         .iter()
-        .skip(sheet * PER_SHEET)
-        .take(PER_SHEET)
+        .skip(sheet * per_sheet)
+        .take(per_sheet)
         .enumerate()
-        .map(|(i, (id, line))| {
-            entry::view(Entry {
+        .flat_map(|(i, (id, line))| {
+            let row = entry::view(Entry {
                 id: *id,
                 line,
                 heading: ledger.heading(line.heading),
                 with_disc: open.is_none(),
                 unfolded: state.unfolded == Some(*id),
-                rule: i > 0,
-            })
-        });
+                width: Width::Panel,
+            });
+            [(i > 0).then(entry::rule), Some(row)]
+        })
+        .flatten();
+    let floor = match sheets > 1 {
+        true => per_sheet as f32 * STRIDE - 1.0,
+        false => 0.0,
+    };
     let (edge, band) = match open {
         Some(share) => {
             let tones = look::tones(share.heading.colour);
@@ -55,11 +75,18 @@ pub(super) fn view(
         .fill(PAPER.color())
         .child(top(open, lines.len(), basis, ledger_total(store, house)).fill(band.color()))
         .children((sheets > 1).then(|| pager(sheet, sheets)))
-        .child(col().key("lines").w_full().px(12.0).py(8.0).children(shown));
+        .child(
+            col()
+                .key("lines")
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .child(col().w_full().min_h(floor).children(shown)),
+        );
     col()
         .key("panel")
         .grow(1.0)
-        .min_w(0.0)
+        .min_w(560.0)
         .radius(28.0)
         .padding(2.5)
         .fill(edge.color())

@@ -1,6 +1,6 @@
-use rune::{El, col, el, row, text};
+use rune::{Cx, El, col, el, row, text};
 
-use super::parts;
+use super::parts::{self, disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
@@ -10,7 +10,6 @@ use crate::store::Store;
 
 mod bar;
 mod cards;
-mod entry;
 mod panel;
 
 struct Share<'a> {
@@ -49,7 +48,13 @@ fn shares(store: &Store, house: HouseId) -> Vec<Share<'_>> {
     found
 }
 
-pub(super) fn view(state: &State, store: &Store, house: HouseId, open: Option<HeadingId>) -> El {
+pub(super) fn view(
+    state: &State,
+    cx: &Cx<State>,
+    store: &Store,
+    house: HouseId,
+    open: Option<HeadingId>,
+) -> El {
     let header = parts::header(
         parts::back("back", "All houses", |s: &mut State| s.show_houses()),
         parts::house_title(store, house),
@@ -80,7 +85,14 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, open: Option<He
                 .gap(28.0)
                 .items_start()
                 .child(cards::view(house, &shares, basis_cents, open.map(|s| s.id)))
-                .child(panel::view(state, store, house, open, basis_cents)),
+                .child(panel::view(
+                    state,
+                    store,
+                    house,
+                    open,
+                    basis_cents,
+                    panel::per_sheet(cx.layout("page"), cx.layout("lines")),
+                )),
         );
     parts::screen(state, header, body)
 }
@@ -132,19 +144,6 @@ fn basis(money: Money, miles: Miles, every_line: Option<HouseId>) -> El {
                 s.show_lines(house);
             })
         }))
-}
-
-fn disc(heading: &Heading, size: f32, on_tint: bool) -> El {
-    let tones = look::tones(heading.colour);
-    el().size(size, size)
-        .radius(size / 2.0)
-        .fill(if on_tint {
-            PAPER.color()
-        } else {
-            tones.tint.color()
-        })
-        .center()
-        .child(art::heading(heading.drawing, heading.colour).size(size * 0.72, size * 0.72))
 }
 
 fn empty(house: HouseId) -> El {

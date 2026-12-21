@@ -4,7 +4,7 @@ use super::super::state::State;
 use super::super::words;
 use super::{Share, disc};
 use crate::ledger::{HeadingId, HouseId};
-use crate::look::{self, INK, INK_2, PAPER};
+use crate::look::{self, INK, PAPER};
 
 const NAMED: f32 = 0.14;
 const DRAWN: f32 = 0.06;
@@ -25,41 +25,24 @@ pub(super) fn view(
     let segments = parts
         .iter()
         .map(|share| segment(house, share, portion(share), of, open));
-    let thin: Vec<El> = parts
-        .iter()
-        .filter(|share| portion(share) < NAMED)
-        .map(|share| label(house, share, of, open))
-        .collect();
-    let mut tray = col()
-        .key("bar")
-        .w_full()
-        .padding(12.0)
-        .gap(14.0)
-        .radius(34.0)
-        .fill(PAPER.color())
-        .border(1.5, look::line())
-        .shadow(6.0, 22.0, INK.alpha(0.07))
-        .child(
-            row()
-                .key("bar-track")
-                .w_full()
-                .h(96.0)
-                .gap(6.0)
-                .children(segments),
-        );
-    if !thin.is_empty() {
-        tray = tray.child(
-            row()
-                .key("bar-labels")
-                .w_full()
-                .px(4.0)
-                .pb(2.0)
-                .gaps(10.0, 10.0)
-                .flex_wrap()
-                .children(thin),
-        );
-    }
-    Some(tray)
+    Some(
+        col()
+            .key("bar")
+            .w_full()
+            .padding(12.0)
+            .radius(34.0)
+            .fill(PAPER.color())
+            .border(1.5, look::line())
+            .shadow(6.0, 22.0, INK.alpha(0.07))
+            .child(
+                row()
+                    .key("bar-track")
+                    .w_full()
+                    .h(96.0)
+                    .gap(6.0)
+                    .children(segments),
+            ),
+    )
 }
 
 fn segment(house: HouseId, share: &Share, portion: f32, of: i64, open: Option<HeadingId>) -> El {
@@ -114,48 +97,4 @@ fn segment(house: HouseId, share: &Share, portion: f32, of: i64, open: Option<He
                 .group_opacity(0.0, 1.0),
         )
         .child(inner)
-}
-
-fn label(house: HouseId, share: &Share, of: i64, open: Option<HeadingId>) -> El {
-    let tones = look::tones(share.heading.colour);
-    let id = share.id;
-    let chosen = open == Some(id);
-    row()
-        .key(words::key("bar-label", id))
-        .role("button")
-        .label(share.heading.name.clone())
-        .focusable(true)
-        .hover_group_shared(words::key("heading", id))
-        .h(48.0)
-        .pl(6.0)
-        .pr(18.0)
-        .gap(10.0)
-        .radius(24.0)
-        .center_y()
-        .fill(match chosen {
-            true => tones.full.tint(0.6).color(),
-            false => tones.tint.color(),
-        })
-        .border(1.5, tones.soft.color())
-        .press_scale(0.97)
-        .on_press(move |s: &mut State| s.pick_heading(house, id))
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(24.0)
-                .border(2.5, tones.full.color())
-                .group_opacity(0.0, 1.0),
-        )
-        .child(el().size(14.0, 14.0).radius(7.0).fill(tones.full.color()))
-        .child(disc(share.heading, 36.0, true))
-        .child(
-            text(share.heading.name.clone())
-                .font(look::STRONG)
-                .color(INK.color())
-                .max_lines(1),
-        )
-        .child(
-            text(words::percent(share.money.cents(), of))
-                .font(look::BODY)
-                .color(INK_2.color()),
-        )
 }

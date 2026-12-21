@@ -97,6 +97,7 @@ pub(super) fn view(house: HouseId, shares: &[Share], basis: i64, open: Option<He
     });
     el().key("heading-cards")
         .w(640.0)
+        .shrink()
         .equal_columns(2)
         .gaps(18.0, 18.0)
         .children(cards)

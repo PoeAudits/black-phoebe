@@ -4,6 +4,7 @@ mod add_heading;
 mod add_house;
 mod add_line;
 mod book;
+mod entry;
 mod every_line;
 mod fixture;
 mod houses;
@@ -24,6 +25,8 @@ use crate::ledger::{
 #[cfg(test)]
 use crate::store::Store;
 #[cfg(test)]
+use fixture::LONG_NOTE;
+#[cfg(test)]
 use state::open_in;
 
 fn init() -> State {
@@ -36,7 +39,7 @@ fn init() -> State {
     State::new(state::open_for_agent())
 }
 
-fn view(state: &State, _: &mut Cx<State>) -> El {
+fn view(state: &State, cx: &mut Cx<State>) -> El {
     let book = match &state.book {
         Opened::Failed(trouble) => return parts::trouble(trouble),
         Opened::Ready(book) => book,
@@ -45,7 +48,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     match state.page {
         Page::Houses => houses::view(state, store),
         Page::AddHouse => add_house::view(state, store),
-        Page::Book { house, open } => book::view(state, store, house, open),
+        Page::Book { house, open } => book::view(state, cx, store, house, open),
         Page::AddLine { house } => add_line::view(state, store, house),
         Page::AddHeading { house } => add_heading::view(state, house),
         Page::Lines { house } => every_line::view(state, store, house),

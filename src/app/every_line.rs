@@ -1,15 +1,15 @@
-use std::borrow::Cow;
-use std::rc::Rc;
+use rune::{El, ScrollSpec, col, el, row, text};
 
-use rune::{El, GrowthSpec, ScrollSpec, col, el, row, text};
-
+use super::entry::{self, Entry, Width};
 use super::parts::{self, SIDE};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Amount, Filter, Heading, HeadingId, HouseId, Line, LineId};
-use crate::look::{self, INK, INK_2, INK_3, PAPER};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line, LineId};
+use crate::look::{self, INK, INK_2, PAPER};
 use crate::store::Store;
+
+const EDGE: f32 = 1.5;
 
 enum Row {
     Band {
@@ -27,16 +27,6 @@ enum Row {
     Gap(HeadingId),
 }
 
-impl Row {
-    fn key(&self) -> String {
-        match self {
-            Row::Band { id, .. } => words::key("band", id),
-            Row::Entry { id, .. } => words::key("line", id),
-            Row::Gap(id) => words::key("gap", id),
-        }
-    }
-}
-
 pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
     let header = parts::header(
         parts::back("back", "Back to the book", move |s: &mut State| {
@@ -50,24 +40,18 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
             move |s: &mut State| s.start_line(house),
         ),
     );
-    let rows = Rc::new(rows(store, house));
+    let rows = rows(store, house);
     if rows.is_empty() {
         return parts::list_screen(state, header, empty());
     }
-    let keys = Rc::clone(&rows);
     let list = col().key("every-line").scroll(ScrollSpec::default()).child(
         col()
             .key("rows")
             .w_full()
             .px(SIDE)
+            .pt(12.0)
             .pb(56.0)
-            .growth(GrowthSpec::default())
-            .virtual_rows(
-                rows.len(),
-                64.0,
-                move |_: &State, i| Cow::Owned(keys.get(i).map_or_else(String::new, Row::key)),
-                move |s: &State, i| rows.get(i).map_or_else(el, |r| shown(s, r)),
-            ),
+            .children(rows.iter().map(|r| shown(state, r))),
     );
     parts::list_screen(state, header, list)
 }
@@ -128,8 +112,8 @@ fn shown(state: &State, row_data: &Row) -> El {
             line,
             heading,
             last,
-        } => entry(*id, line, heading, *last, state.unfolded == Some(*id)),
-        Row::Gap(id) => el().key(words::key("gap", id)).w_full().h(36.0),
+        } => line_row(state, *id, line, heading, *last),
+        Row::Gap(id) => el().key(words::key("gap", id)).w_full().h(28.0),
     }
 }
 
@@ -138,120 +122,74 @@ fn band(id: HeadingId, heading: &Heading, total: &str, count: usize) -> El {
     row()
         .key(words::key("band", id))
         .w_full()
-        .px(24.0)
-        .py(16.0)
-        .gap(18.0)
+        .h(80.0)
+        .pr(24.0)
+        .gap(16.0)
         .center_y()
-        .corners([24.0, 24.0, 0.0, 0.0])
-        .gradient(tones.full.tint(0.12).color(), tones.full.color())
+        .corners([20.0, 20.0, 0.0, 0.0])
+        .clip_rounded(20.0)
+        .fill(tones.full.tint(0.2).color())
+        .border_sides([EDGE, EDGE, 0.0, EDGE], tones.soft.color())
+        .child(el().w(8.0).h_full().fill(tones.full.color()))
         .child(
-            el().size(64.0, 64.0)
-                .radius(32.0)
+            el().size(52.0, 52.0)
+                .radius(26.0)
                 .fill(PAPER.color())
                 .center()
-                .child(art::heading(heading.drawing, heading.colour).size(46.0, 46.0)),
+                .child(art::heading(heading.drawing, heading.colour).size(38.0, 38.0)),
         )
         .child(
-            col()
+            row()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(2.0)
+                .gap(14.0)
+                .center_y()
                 .child(
                     text(heading.name.clone())
                         .key("name")
-                        .font(look::HEADING)
-                        .color(tones.on_full.color())
-                        .max_lines(1),
+                        .font(look::NAME)
+                        .color(INK.color())
+                        .truncate(),
                 )
                 .child(
                     text(words::lines(count))
+                        .key("count")
                         .font(look::SMALL)
-                        .color(tones.on_full.color()),
+                        .color(INK_2.color())
+                        .max_lines(1),
                 ),
         )
         .child(
             text(total.to_owned())
                 .key("total")
-                .font(look::HEADING)
-                .color(tones.on_full.color()),
+                .font(look::NAME)
+                .color(INK.color())
+                .max_lines(1),
         )
 }
 
-fn entry(id: LineId, line: &Line, heading: &Heading, last: bool, unfolded: bool) -> El {
-    let tones = look::tones(heading.colour);
-    let name = match line.payee.is_empty() {
-        true => "No name".to_owned(),
-        false => line.payee.clone(),
+fn line_row(state: &State, id: LineId, line: &Line, heading: &Heading, last: bool) -> El {
+    let bottom = match last {
+        true => 20.0,
+        false => 0.0,
     };
-    let note = text(line.note.clone())
-        .key("note")
-        .font(look::NOTE)
-        .color(INK_2.color())
-        .wrap()
-        .grow(1.0)
-        .min_w(0.0);
-    let (amount, ink) = match line.amount {
-        Amount::Money(money) if money.is_credit() => (money.to_string(), tones.ink),
-        Amount::Money(money) => (money.to_string(), INK),
-        Amount::Miles(miles) => (miles.to_string(), INK_3),
-    };
-    let inner = row()
-        .w_full()
-        .px(24.0)
-        .py(18.0)
-        .gap(24.0)
-        .items_start()
-        .fill(match unfolded {
-            true => tones.full.tint(0.1).color(),
-            false => PAPER.color(),
-        })
-        .hover_fill(tones.full.tint(0.07).color())
-        .child(
-            text(name.clone())
-                .key("payee")
-                .font(look::STRONG)
-                .color(match line.payee.is_empty() {
-                    true => INK_3.color(),
-                    false => INK.color(),
-                })
-                .max_lines(1)
-                .w(280.0),
-        )
-        .child(match unfolded {
-            true => note,
-            false => note.max_lines(2),
-        })
-        .child(
-            text(line.date.map_or(String::new(), |d| d.to_string()))
-                .key("date")
-                .font(look::BODY)
-                .color(INK_2.color())
-                .w(130.0),
-        )
-        .child(
-            row().w(200.0).justify_end().child(
-                text(amount)
-                    .key("amount")
-                    .font(look::LINE_AMOUNT)
-                    .color(ink.color()),
-            ),
-        );
-    let bottom = if last { 24.0 } else { 0.0 };
-    col()
-        .key(words::key("line", id))
-        .role("button")
-        .label(name)
-        .focusable(true)
-        .w_full()
-        .corners([0.0, 0.0, bottom, bottom])
-        .clip_rounded(bottom)
-        .border_sides(
-            [1.5, 0.0, 1.5, if last { 1.5 } else { 0.0 }],
-            tones.soft.color(),
-        )
-        .on_press(move |s: &mut State| s.unfold(id))
-        .child(inner)
-        .children((!last).then(|| el().mx(24.0).h(1.0).fill(look::line())))
+    entry::view(Entry {
+        id,
+        line,
+        heading: Some(heading),
+        with_disc: false,
+        unfolded: state.unfolded == Some(id),
+        width: Width::Page,
+    })
+    .px(24.0)
+    .radius(0.0)
+    .corners([0.0, 0.0, bottom, bottom])
+    .clip_rounded(bottom)
+    .border_sides(
+        [0.0, EDGE, if last { EDGE } else { 0.0 }, EDGE],
+        look::tones(heading.colour).soft.color(),
+    )
+    .children((!last).then(|| el().h(1.0).w_full().fill(look::line())))
 }
 
 fn empty() -> El {

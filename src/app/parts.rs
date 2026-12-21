@@ -3,7 +3,7 @@ use rune::{Align, El, ScrollSpec, TextEdit, TextStyle, col, el, row, text, text_
 use super::state::State;
 use super::words::Trouble;
 use crate::art::{self, Frame, HouseLook, Icon};
-use crate::ledger::HouseId;
+use crate::ledger::{Heading, HouseId};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, Srgb, WHITE};
 use crate::store::Store;
 
@@ -282,6 +282,18 @@ pub(super) fn thumb(store: &Store, house: HouseId, size: f32) -> El {
         .size(size, size)
         .radius(size / 2.0)
         .clip_rounded(size / 2.0)
+}
+
+pub(super) fn disc(heading: &Heading, size: f32, on_tint: bool) -> El {
+    let tones = look::tones(heading.colour);
+    el().size(size, size)
+        .radius(size / 2.0)
+        .fill(match on_tint {
+            true => PAPER.color(),
+            false => tones.tint.color(),
+        })
+        .center()
+        .child(art::heading(heading.drawing, heading.colour).size(size * 0.72, size * 0.72))
 }
 
 pub(super) fn house_title(store: &Store, house: HouseId) -> El {
