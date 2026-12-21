@@ -8,6 +8,10 @@ use crate::format::{self, DecodeError};
 use crate::ledger::{Action, ActionError, Applied, House, HouseId, Ledger};
 use crate::recent::Recent;
 
+mod backup;
+
+pub use backup::BackupError;
+
 const BOOK: &str = "ledger.json";
 const SETTINGS: &str = "settings.json";
 const LOCK: &str = "ledger.lock";
@@ -17,6 +21,7 @@ pub struct Store {
     dir: PathBuf,
     ledger: Ledger,
     recent: Recent,
+    backup: Option<BackupError>,
     _lock: File,
 }
 
@@ -107,12 +112,17 @@ impl Store {
             dir,
             ledger,
             recent,
+            backup: None,
             _lock: lock,
         })
     }
 
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
+    }
+
+    pub fn backup_problem(&self) -> Option<&BackupError> {
+        self.backup.as_ref()
     }
 
     pub fn houses_by_recency(&self) -> Vec<(HouseId, &House)> {
@@ -124,6 +134,9 @@ impl Store {
         let applied = next.apply(action)?;
         if next != self.ledger {
             let text = format::encode(&next).map_err(SaveError::Encode)?;
+            self.backup = backup::today()
+                .and_then(|today| backup::keep(&self.dir, BOOK, today))
+                .err();
             write(&self.dir, BOOK, &text)?;
             self.ledger = next;
         }

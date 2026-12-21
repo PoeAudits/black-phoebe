@@ -6,7 +6,7 @@ use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
     HeadingId, House, HouseId, Ledger, Line, Miles, Money,
 };
-use black_phoebe::store::{ApplyError, OpenError, SaveError, Store};
+use black_phoebe::store::{ApplyError, BackupError, OpenError, SaveError, Store};
 
 const VERSION_1_BOOK: &str = r#"{
   "app": "black-phoebe",
@@ -295,4 +295,47 @@ fn an_unreadable_book_is_a_read_error() {
         Store::open(dir.path().to_owned()),
         Err(OpenError::Read { .. })
     ));
+}
+
+fn today_copy(dir: &Path) -> PathBuf {
+    let today = jiff::Zoned::now().date();
+    dir.join(format!(
+        "ledger.{:04}-{:02}-{:02}.json",
+        today.year(),
+        today.month(),
+        today.day()
+    ))
+}
+
+#[test]
+fn the_first_save_of_the_day_keeps_a_copy_of_the_book_before_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    add_house(&mut store, "1 First");
+    assert!(!today_copy(dir.path()).exists());
+    let before = fs::read_to_string(book_file(dir.path())).unwrap();
+    add_house(&mut store, "2 Second");
+    add_house(&mut store, "3 Third");
+    assert_eq!(fs::read_to_string(today_copy(dir.path())).unwrap(), before);
+    assert!(store.backup_problem().is_none());
+}
+
+#[test]
+fn a_failed_copy_does_not_stop_the_save_and_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    add_house(&mut store, "1 First");
+    let mut blocker = today_copy(dir.path()).into_os_string();
+    blocker.push(".tmp");
+    fs::create_dir(&blocker).unwrap();
+    add_house(&mut store, "2 Second");
+    assert!(matches!(
+        store.backup_problem(),
+        Some(BackupError::Copy { .. })
+    ));
+    let reopened = {
+        drop(store);
+        Store::open(dir.path().to_owned()).unwrap()
+    };
+    assert_eq!(reopened.ledger().houses().count(), 2);
 }
