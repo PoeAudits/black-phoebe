@@ -1,7 +1,8 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
-    Amount, Fill, Filter, HeadingId, HouseId, Line, Money, Page, State, scenes, spec, words,
+    Amount, Colour, Date, Drawing, Fill, Filter, HeadingId, HouseId, Ledger, Line, Money, Page,
+    State, Store, open_in, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
@@ -189,4 +190,156 @@ fn the_pages_of_lines_turn_and_stop_at_both_ends() {
     );
     tap(&mut rt, "every-line");
     assert!(matches!(rt.state.page, Page::Lines { .. }));
+}
+
+struct Played {
+    rt: Runtime<State>,
+    _folder: tempfile::TempDir,
+}
+
+fn play(script: &str) -> Played {
+    let folder = tempfile::tempdir().unwrap();
+    let state = State::new(open_in(folder.path().to_path_buf()));
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    let path = format!("{}/scripts/{script}.json", env!("CARGO_MANIFEST_DIR"));
+    let events: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for event in events {
+        match event["type"].as_str() {
+            Some("tap") => tap(&mut rt, event["key"].as_str().unwrap()),
+            Some("type") => {
+                for c in event["text"].as_str().unwrap().chars() {
+                    rt.key(KeyEvent {
+                        key: Key::Text(c.to_string()),
+                        mods: Mods::default(),
+                    });
+                    rt.frame(0.02);
+                }
+            }
+            Some("mark") => settle(&mut rt),
+            other => panic!("the scripts use no {other:?} events"),
+        }
+    }
+    Played {
+        rt,
+        _folder: folder,
+    }
+}
+
+impl Played {
+    fn shows(&self, key: &str) -> bool {
+        self.rt.find(key).is_some()
+    }
+
+    fn text(&self, key: &str) -> Option<String> {
+        shown_text(&self.rt, key)
+    }
+
+    fn saved(self) -> Ledger {
+        let Played { rt, _folder } = self;
+        drop(rt);
+        Store::open(_folder.path().to_path_buf())
+            .unwrap()
+            .ledger()
+            .clone()
+    }
+}
+
+fn money_lines(ledger: &Ledger) -> Vec<(i64, Line)> {
+    ledger
+        .lines(&Filter::default())
+        .map(|(_, line)| match line.amount {
+            Amount::Money(money) => (money.cents(), line.clone()),
+            Amount::Miles(_) => panic!("the scripts add no miles"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_add_house_script_saves_a_house_and_shows_its_empty_book() {
+    let played = play("add-house");
+    assert!(played.shows("empty-book"));
+    let ledger = played.saved();
+    let houses: Vec<_> = ledger.houses().map(|(_, h)| h.clone()).collect();
+    assert_eq!(houses.len(), 1);
+    assert_eq!(houses[0].name, "12 Sample Street");
+    assert_eq!(houses[0].town, "Testville");
+}
+
+#[test]
+fn the_add_heading_script_saves_a_heading_and_returns_to_the_add_page() {
+    let played = play("add-heading");
+    assert!(matches!(played.rt.state.page, Page::AddLine { .. }));
+    assert!(played.shows("pick/2"));
+    let ledger = played.saved();
+    let headings: Vec<_> = ledger.headings().map(|(_, h)| h.clone()).collect();
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0].name, "Repairs");
+    assert_eq!(headings[0].colour, Colour::Teal);
+    assert_eq!(headings[0].drawing, Drawing::Bank);
+}
+
+#[test]
+fn the_add_expense_script_saves_every_field_of_the_line() {
+    let played = play("add-expense");
+    assert_eq!(played.text("panel-title").as_deref(), Some("Repairs"));
+    assert!(played.shows("line/3"));
+    let lines = money_lines(&played.saved());
+    assert_eq!(lines.len(), 1);
+    let (cents, line) = &lines[0];
+    assert_eq!(*cents, 125_075);
+    assert_eq!(line.payee, "Test Plumbing");
+    assert_eq!(line.date, Some(Date::new(2026, 3, 9).unwrap()));
+    assert_eq!(line.note, "New water heater");
+}
+
+#[test]
+fn the_add_credit_script_saves_a_credit() {
+    let played = play("add-credit");
+    assert!(played.shows("line/4"));
+    let cents: Vec<i64> = money_lines(&played.saved()).iter().map(|l| l.0).collect();
+    assert_eq!(cents, vec![125_075, -2_550]);
+}
+
+#[test]
+fn the_open_heading_script_shows_that_headings_lines() {
+    let played = play("open-heading");
+    assert_eq!(played.text("panel-title").as_deref(), Some("Repairs"));
+    assert_eq!(money_lines(&played.saved()).len(), 1);
+}
+
+#[test]
+fn the_unselect_heading_script_shows_the_latest_lines() {
+    let played = play("unselect-heading");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: None, .. }
+    ));
+    assert_eq!(played.text("panel-title").as_deref(), Some("Latest"));
+}
+
+#[test]
+fn the_page_lines_script_turns_to_the_second_page() {
+    let played = play("page-lines");
+    assert_eq!(played.text("lines-page").as_deref(), Some("Page 2 of 2"));
+    assert_eq!(money_lines(&played.saved()).len(), 9);
+}
+
+#[test]
+fn the_master_list_script_shows_the_heading_band_and_its_line() {
+    let played = play("master-list");
+    assert!(matches!(played.rt.state.page, Page::Lines { .. }));
+    assert!(played.shows("band/2"));
+    assert!(played.shows("line/3"));
+    assert_eq!(
+        played
+            .rt
+            .state
+            .unfolded
+            .map(|id| words::key("line", id))
+            .as_deref(),
+        Some("line/3")
+    );
 }

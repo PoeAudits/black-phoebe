@@ -152,7 +152,7 @@ pub(super) fn open_for_agent() -> Opened {
     }
 }
 
-fn open_in(dir: std::path::PathBuf) -> Opened {
+pub(super) fn open_in(dir: std::path::PathBuf) -> Opened {
     match Store::open(dir) {
         Ok(store) => Opened::Ready(Book::new(store, None)),
         Err(error) => Opened::Failed(words::open_problem(&error)),

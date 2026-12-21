@@ -1,0 +1,9 @@
+[
+  {"t": 0.4, "type": "tap", "key": "add-first-house"},
+  {"t": 0.7, "type": "tap", "key": "house-name"},
+  {"t": 0.8, "type": "type", "text": "12 Sample Street", "every": 0.02},
+  {"t": 1.32, "type": "tap", "key": "house-town"},
+  {"t": 1.42, "type": "type", "text": "Testville", "every": 0.02},
+  {"t": 1.8, "type": "tap", "key": "save-house"},
+  {"t": 2.3, "type": "mark", "name": "end"}
+]

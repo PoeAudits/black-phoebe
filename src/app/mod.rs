@@ -18,7 +18,13 @@ use fixture::Fill;
 use state::{Opened, Page};
 
 #[cfg(test)]
-use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, Money};
+use crate::ledger::{
+    Amount, Colour, Date, Drawing, Filter, HeadingId, HouseId, Ledger, Line, Money,
+};
+#[cfg(test)]
+use crate::store::Store;
+#[cfg(test)]
+use state::open_in;
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
