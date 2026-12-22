@@ -10,5 +10,5 @@
   {"t": 2.66, "type": "tap", "key": "colour/teal"},
   {"t": 2.96, "type": "tap", "key": "drawing/bank"},
   {"t": 3.26, "type": "tap", "key": "save-heading"},
-  {"t": 3.76, "type": "mark", "name": "end"}
+  {"t": 4.26, "type": "mark", "name": "end"}
 ]

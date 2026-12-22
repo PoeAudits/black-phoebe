@@ -1,7 +1,9 @@
 use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
-use super::{Date, DateTextError, Money, key, page_of, parse_date, percent, split_cents, whole};
+use super::{
+    Date, DateTextError, Money, key, page_of, parse_date, percent, short, split_cents, whole,
+};
 
 fn money() -> impl Strategy<Value = Money> {
     (-99_999_999_999i64..99_999_999_999).prop_map(|cents| Money::from_cents(cents).unwrap())
@@ -82,6 +84,16 @@ fn tiny_shares_are_not_rounded_to_nothing() {
     assert_eq!(percent(1, 1000), "<1%");
     assert_eq!(percent(0, 1000), "0%");
     assert_eq!(percent(500, 1000), "50%");
+}
+
+#[test]
+fn short_totals_round_to_a_few_figures() {
+    let short_of = |cents| short(Money::from_cents(cents).unwrap());
+    assert_eq!(short_of(95_049), "$950");
+    assert_eq!(short_of(12_470_234), "$125k");
+    assert_eq!(short_of(99_960_000), "$1.00M");
+    assert_eq!(short_of(142_250_283), "$1.42M");
+    assert_eq!(short_of(-500), "$0");
 }
 
 proptest! {

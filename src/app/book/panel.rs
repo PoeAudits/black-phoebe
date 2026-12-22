@@ -3,7 +3,7 @@ use rune::{El, col, el, row, text};
 use super::super::entry::{self, Entry, Width};
 use super::super::state::State;
 use super::super::words;
-use super::{Share, disc};
+use super::{INK_LINE, Share, parts, ring_disc};
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, HouseId, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
@@ -11,7 +11,8 @@ use crate::store::Store;
 
 pub(super) const FEWEST: usize = 12;
 const STRIDE: f32 = entry::HEIGHT + 1.0;
-const BELOW: f32 = 56.0 + 2.5 + 8.0;
+const FOOTER: f32 = 60.0;
+const BELOW: f32 = 56.0 + 2.0 + 8.0 + FOOTER;
 
 pub(super) fn per_sheet(page: Option<[f32; 4]>, lines: Option<[f32; 4]>) -> usize {
     let room = match (page, lines) {
@@ -29,7 +30,6 @@ pub(super) fn view(
     store: &Store,
     house: HouseId,
     open: Option<&Share>,
-    basis: i64,
     per_sheet: usize,
 ) -> El {
     let ledger = store.ledger();
@@ -61,19 +61,17 @@ pub(super) fn view(
         true => per_sheet as f32 * STRIDE - 1.0,
         false => 0.0,
     };
-    let (edge, band) = match open {
-        Some(share) => {
-            let tones = look::tones(share.heading.colour);
-            (tones.full, tones.full.tint(0.16))
-        }
-        None => (Srgb::hex(0xcbbcab), SAND),
+    let band = match open {
+        Some(share) => look::heading(share.heading.colour).tint(0.2).color(),
+        None => INK.alpha(0.04),
     };
+    let all_lines = ledger.lines(&Filter::house(house)).count();
     let inside = col()
         .w_full()
-        .radius(25.5)
-        .clip_rounded(25.5)
+        .radius(20.0)
+        .clip_rounded(20.0)
         .fill(PAPER.color())
-        .child(top(open, lines.len(), basis, ledger_total(store, house)).fill(band.color()))
+        .child(top(store, house, open).fill(band))
         .children((sheets > 1).then(|| pager(sheet, sheets)))
         .child(
             col()
@@ -82,78 +80,97 @@ pub(super) fn view(
                 .px(12.0)
                 .py(8.0)
                 .child(col().w_full().min_h(floor).children(shown)),
-        );
+        )
+        .child(footer(house, all_lines));
     col()
         .key("panel")
         .grow(1.0)
         .min_w(560.0)
-        .radius(28.0)
-        .padding(2.5)
-        .fill(edge.color())
+        .radius(22.0)
+        .padding(2.0)
+        .fill(INK_LINE.color())
+        .shadow(5.0, 0.0, INK_LINE.color())
         .child(inside)
 }
 
-fn ledger_total(store: &Store, house: HouseId) -> String {
-    words::whole(store.ledger().totals(&Filter::house(house)).basis())
-}
-
-fn top(open: Option<&Share>, count: usize, basis: i64, house_total: String) -> El {
+fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
     let (badge, title, about, total) = match open {
         Some(share) => {
-            let mut about = format!(
-                "{} · {} of Total Basis",
-                words::lines(share.count),
-                words::percent(share.money.cents().max(0), basis)
-            );
+            let mut about = format!("{} · newest first", words::lines(share.count));
             if share.miles.tenths() > 0 {
                 about = format!("{about} · {} kept apart", share.miles);
             }
             (
-                disc(share.heading, 72.0, true),
+                ring_disc(share.heading, 58.0),
                 share.heading.name.clone(),
                 about,
-                words::whole(share.money),
+                Some(share.money.to_string()),
             )
         }
         None => (
-            el().size(72.0, 72.0)
-                .radius(36.0)
-                .fill(PAPER.color())
+            el().size(58.0, 58.0)
+                .radius(29.0)
+                .border(2.0, INK_LINE.color())
                 .center()
-                .child(art::receipt().size(52.0, 52.0)),
-            "Latest".to_owned(),
-            format!("{} in this house, newest first", words::lines(count)),
-            house_total,
+                .child(parts::thumb(store, house, 54.0)),
+            "Latest lines".to_owned(),
+            "Whole house · newest first".to_owned(),
+            None,
         ),
     };
     row()
         .key("panel-top")
         .w_full()
-        .px(28.0)
-        .py(24.0)
-        .gap(18.0)
+        .px(22.0)
+        .py(16.0)
+        .gap(16.0)
         .center_y()
+        .border_sides([0.0, 0.0, 2.0, 0.0], INK_LINE.color())
         .child(badge)
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(4.0)
+                .gap(2.0)
                 .child(
                     text(title)
                         .key("panel-title")
-                        .font(look::HEADING)
+                        .font(look::NAME)
                         .color(INK.color())
                         .max_lines(1),
                 )
                 .child(text(about).font(look::SMALL).color(INK_2.color()).wrap()),
         )
-        .child(
+        .children(total.map(|total| {
             text(total)
                 .key("panel-total")
-                .font(look::HEADING)
-                .color(INK.color()),
+                .font(look::style(24.0, 720.0).tracking(-0.4))
+                .color(INK.color())
+        }))
+}
+
+fn footer(house: HouseId, count: usize) -> El {
+    row()
+        .key("every-line")
+        .role("button")
+        .label("See every line")
+        .focusable(true)
+        .w_full()
+        .h(FOOTER)
+        .px(22.0)
+        .gap(14.0)
+        .center_y()
+        .border_sides([2.0, 0.0, 0.0, 0.0], INK_LINE.color())
+        .hover_fill(SAND.color())
+        .on_press(move |s: &mut State| s.show_lines(house))
+        .child(text("See every line").font(look::STRONG).color(INK.color()))
+        .child(el().grow(1.0))
+        .child(
+            text(words::lines(count))
+                .font(look::SMALL)
+                .color(INK_3.color()),
         )
+        .child(art::icon(Icon::Go, INK.color()).size(22.0, 22.0))
 }
 
 fn pager(sheet: usize, sheets: usize) -> El {

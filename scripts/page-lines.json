@@ -62,5 +62,5 @@
   {"t": 14.96, "type": "tap", "key": "pick/2"},
   {"t": 15.26, "type": "tap", "key": "save"},
   {"t": 15.56, "type": "tap", "key": "lines-next"},
-  {"t": 16.06, "type": "mark", "name": "end"}
+  {"t": 16.56, "type": "mark", "name": "end"}
 ]

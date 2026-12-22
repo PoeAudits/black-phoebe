@@ -74,6 +74,7 @@ pub const INK_2: Srgb = Srgb::hex(0x5d534d);
 pub const INK_3: Srgb = Srgb::hex(0x8d8279);
 pub const DARK: Srgb = Srgb::hex(0x1d1612);
 pub const SAND: Srgb = Srgb::hex(0xeee5da);
+pub const OUTLINE: Srgb = Srgb::hex(0x2b2420);
 pub const ACCENT: Srgb = Srgb::hex(0xb65c3d);
 pub const ALARM: Srgb = Srgb::hex(0xa8432a);
 

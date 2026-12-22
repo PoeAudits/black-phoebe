@@ -17,5 +17,5 @@
   {"t": 4.44, "type": "tap", "key": "note"},
   {"t": 4.54, "type": "type", "text": "New water heater", "every": 0.02},
   {"t": 5.06, "type": "tap", "key": "save"},
-  {"t": 5.56, "type": "mark", "name": "end"}
+  {"t": 6.06, "type": "mark", "name": "end"}
 ]

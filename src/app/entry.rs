@@ -1,6 +1,5 @@
 use rune::{El, col, el, row, text};
 
-use super::parts;
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
@@ -8,6 +7,7 @@ use crate::ledger::{Amount, Heading, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
 pub(super) const HEIGHT: f32 = 50.0;
+const DOT: f32 = 12.0;
 
 pub(super) enum Width {
     Panel,
@@ -46,7 +46,7 @@ pub(super) fn view(entry: Entry) -> El {
     };
     let name = match line.payee.is_empty() {
         true => "No name".to_owned(),
-        false => line.payee.clone(),
+        false => line.payee.trim().to_owned(),
     };
     let who = text(name.clone())
         .key("payee")
@@ -67,11 +67,14 @@ pub(super) fn view(entry: Entry) -> El {
                 .truncate()
         }),
     };
-    let disc = heading
-        .filter(|_| with_disc)
-        .map(|h| parts::disc(h, 32.0, false));
+    let disc = heading.filter(|_| with_disc).map(|h| {
+        el().key("dot")
+            .size(DOT, DOT)
+            .radius(3.0)
+            .fill(look::heading(h.colour).color())
+    });
     let indent = match disc {
-        Some(_) => 32.0 + gap,
+        Some(_) => DOT + gap,
         None => 0.0,
     };
     let top = row()

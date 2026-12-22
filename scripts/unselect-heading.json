@@ -17,5 +17,5 @@
   {"t": 4.58, "type": "tap", "key": "house/1"},
   {"t": 4.88, "type": "tap", "key": "heading-card/2"},
   {"t": 5.18, "type": "tap", "key": "heading-card/2"},
-  {"t": 5.68, "type": "mark", "name": "end"}
+  {"t": 6.18, "type": "mark", "name": "end"}
 ]

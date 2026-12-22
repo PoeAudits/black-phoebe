@@ -225,7 +225,9 @@ impl Ledger {
         }
         sums.into_iter()
             .map(|((who, heading), (money, lines))| Paid {
-                name: names.get(&who).map_or_else(String::new, |n| (*n).to_owned()),
+                name: names
+                    .get(&who)
+                    .map_or_else(String::new, |n| (*n).to_owned()),
                 heading,
                 money,
                 lines,

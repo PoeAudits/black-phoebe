@@ -19,5 +19,5 @@
   {"t": 4.98, "type": "tap", "key": "credit"},
   {"t": 5.28, "type": "tap", "key": "pick/2"},
   {"t": 5.58, "type": "tap", "key": "save"},
-  {"t": 6.08, "type": "mark", "name": "end"}
+  {"t": 6.58, "type": "mark", "name": "end"}
 ]

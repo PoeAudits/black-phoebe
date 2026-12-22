@@ -43,8 +43,28 @@ fn settle(rt: &mut Runtime<State>) {
     }
 }
 
+fn reach(rt: &mut Runtime<State>, key: &str) {
+    let Some((_, y)) = rt.find(key) else {
+        return;
+    };
+    let Some(page) = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("page"))
+        .map(|e| e.rect)
+    else {
+        return;
+    };
+    let bottom = page[1] + page[3];
+    if y > bottom - 40.0 {
+        rt.wheel(page[0] + page[2] / 2.0, page[1] + 40.0, bottom - 80.0 - y);
+        settle(rt);
+    }
+}
+
 fn tap(rt: &mut Runtime<State>, key: &str) {
     settle(rt);
+    reach(rt, key);
     let Some((x, y)) = rt.find(key) else {
         panic!("nothing on screen is keyed {key}");
     };
@@ -186,13 +206,19 @@ fn a_typed_date_is_saved_and_a_blank_one_stays_blank() {
 fn tapping_the_open_card_again_shows_the_latest_lines() {
     let (mut rt, houses) = runtime(Fill::Few);
     tap(&mut rt, &words::key("house", houses[0]));
-    assert_eq!(shown_text(&rt, "panel-title").as_deref(), Some("Latest"));
+    assert_eq!(
+        shown_text(&rt, "panel-title").as_deref(),
+        Some("Latest lines")
+    );
     let heading = first_heading(&rt);
     tap(&mut rt, &words::key("heading-card", heading));
     assert!(matches!(rt.state.page, Page::Book { open: Some(open), .. } if open == heading));
     tap(&mut rt, &words::key("heading-card", heading));
     assert!(matches!(rt.state.page, Page::Book { open: None, .. }));
-    assert_eq!(shown_text(&rt, "panel-title").as_deref(), Some("Latest"));
+    assert_eq!(
+        shown_text(&rt, "panel-title").as_deref(),
+        Some("Latest lines")
+    );
 }
 
 #[test]
@@ -269,6 +295,10 @@ struct Played {
 }
 
 fn play(script: &str) -> Played {
+    play_to(script, "end")
+}
+
+fn play_to(script: &str, stop: &str) -> Played {
     let folder = tempfile::tempdir().unwrap();
     let state = State::new(open_in(folder.path().to_path_buf()));
     let app = App::new(spec()).init(move || state);
@@ -289,7 +319,12 @@ fn play(script: &str) -> Played {
                     rt.frame(0.02);
                 }
             }
-            Some("mark") => settle(&mut rt),
+            Some("mark") => {
+                settle(&mut rt);
+                if event["name"].as_str() == Some(stop) {
+                    break;
+                }
+            }
             other => panic!("the scripts use no {other:?} events"),
         }
     }
@@ -388,7 +423,7 @@ fn the_unselect_heading_script_shows_the_latest_lines() {
         played.rt.state.page,
         Page::Book { open: None, .. }
     ));
-    assert_eq!(played.text("panel-title").as_deref(), Some("Latest"));
+    assert_eq!(played.text("panel-title").as_deref(), Some("Latest lines"));
 }
 
 #[test]
@@ -413,4 +448,41 @@ fn the_master_list_script_shows_the_heading_band_and_its_line() {
             .as_deref(),
         Some("line/3")
     );
+}
+
+#[test]
+fn the_see_all_payees_script_lists_every_payee_of_the_picked_heading() {
+    let played = play_to("see-all-payees", "all");
+    assert_eq!(played.text("payees-title").as_deref(), Some("Repairs"));
+    assert!(played.shows("payees-back"));
+    assert!(played.shows("all-payee/9"));
+    assert!(!played.shows("payee-strip"));
+}
+
+#[test]
+fn the_see_all_payees_script_ends_on_the_whole_house_chart() {
+    let played = play("see-all-payees");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: None, .. }
+    ));
+    assert_eq!(
+        played.text("payees-title").as_deref(),
+        Some("The whole house")
+    );
+    assert!(played.shows("see-all-payees"));
+    assert!(played.shows("payee-strip"));
+}
+
+#[test]
+fn the_bar_everyone_else_script_opens_and_closes_the_full_list() {
+    let all = play_to("bar-everyone-else", "all");
+    assert_eq!(all.text("payees-title").as_deref(), Some("The whole house"));
+    assert!(all.shows("all-payee/9"));
+    let chart = play_to("bar-everyone-else", "chart");
+    assert!(chart.shows("payee/rest"));
+    assert!(!chart.shows("all-payees"));
+    let end = play("bar-everyone-else");
+    assert_eq!(end.text("payees-title").as_deref(), Some("Repairs"));
+    assert_eq!(end.text("panel-title").as_deref(), Some("Repairs"));
 }

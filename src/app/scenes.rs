@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::fixture::{self, Fill};
-use super::state::{Book, Opened, Page, State};
+use super::state::{Book, Opened, Page, Payees, State};
 use super::words::{self, Trouble};
 use crate::ledger::{Filter, HeadingId, HouseId, LineId};
 use crate::store::{OpenError, Store};
@@ -45,9 +45,39 @@ pub(super) const ALL: &[Scene] = &[
         let materials = heading_named(s, "Materials");
         book(s, &houses, materials);
     }),
+    ("book-many-loan", |s| {
+        let houses = load(s, Fill::Many);
+        let loan = heading_named(s, "Loan");
+        book(s, &houses, loan);
+    }),
+    ("book-many-all", |s| {
+        let houses = load(s, Fill::Many);
+        book(s, &houses, None);
+        s.show_payees(Payees::All);
+    }),
+    ("book-one", |s| {
+        let houses = load(s, Fill::One);
+        book(s, &houses, None);
+    }),
+    ("book-one-loan", |s| {
+        let houses = load(s, Fill::One);
+        let loan = heading_named(s, "Loan");
+        book(s, &houses, loan);
+    }),
     ("book-long", |s| {
         let houses = load(s, Fill::Long);
         book(s, &houses, None);
+    }),
+    ("book-long-deck", |s| {
+        let houses = load(s, Fill::Long);
+        let deck = heading_named(s, "Deck");
+        book(s, &houses, deck);
+    }),
+    ("book-long-deck-all", |s| {
+        let houses = load(s, Fill::Long);
+        let deck = heading_named(s, "Deck");
+        book(s, &houses, deck);
+        s.show_payees(Payees::All);
     }),
     ("book-long-note", |s| {
         let houses = load(s, Fill::Long);

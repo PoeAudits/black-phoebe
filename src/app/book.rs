@@ -1,16 +1,46 @@
 use rune::{Cx, El, col, el, row, text};
 
-use super::parts::{self, disc};
+use super::parts::{self, disc, ring_disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId, Miles, Money};
-use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND};
+use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
 use crate::store::Store;
 
 mod bar;
 mod cards;
 mod panel;
+mod payees;
+
+const INK_LINE: Srgb = look::OUTLINE;
+const WIDE: f32 = 1312.0;
+
+fn widths(parts: &[i64], room: f32, least: f32) -> Vec<f32> {
+    let count = parts.len().max(1) as f32;
+    let least = least.min(room / count);
+    let whole: i64 = parts.iter().map(|p| (*p).max(0)).sum();
+    let share = |p: i64| match whole {
+        0 => 1.0 / count,
+        _ => p.max(0) as f32 / whole as f32,
+    };
+    let small: Vec<bool> = parts.iter().map(|p| share(*p) * room < least).collect();
+    let fixed = small.iter().filter(|s| **s).count() as f32 * least;
+    let rest: f32 = parts
+        .iter()
+        .zip(&small)
+        .filter(|(_, s)| !**s)
+        .map(|(p, _)| share(*p))
+        .sum();
+    parts
+        .iter()
+        .zip(&small)
+        .map(|(p, s)| match *s || rest <= 0.0 {
+            true => least,
+            false => share(*p) / rest * (room - fixed),
+        })
+        .collect()
+}
 
 struct Share<'a> {
     id: HeadingId,
@@ -69,35 +99,57 @@ pub(super) fn view(
     let shares = shares(store, house);
     let open = shares.iter().find(|s| Some(s.id) == open);
     let body = col().w_full().gap(30.0);
+    let lines: usize = shares.iter().map(|s| s.count).sum();
+    let head = basis(totals.basis(), totals.miles(), lines, shares.len());
     if shares.is_empty() {
-        let body = body
-            .child(basis(totals.basis(), totals.miles(), None))
-            .child(empty(house));
+        let body = body.child(head).child(empty(house));
         return parts::screen(state, header, body);
     }
     let basis_cents = totals.basis().cents();
+    let room = |key: &str, fallback: f32| cx.layout(key).map_or(fallback, |r| r[2]);
+    let left = col()
+        .key("book-left")
+        .w(720.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(26.0)
+        .child(payees::view(
+            state,
+            store,
+            house,
+            &shares,
+            open,
+            room("payee-strip", 700.0),
+        ))
+        .child(cards::view(house, &shares, basis_cents, open.map(|s| s.id)));
     let body = body
-        .child(basis(totals.basis(), totals.miles(), Some(house)))
-        .children(bar::view(house, &shares, basis_cents, open.map(|s| s.id)))
+        .gap(28.0)
+        .child(bar::view(
+            house,
+            &shares,
+            basis_cents,
+            open.map(|s| s.id),
+            room("bar", WIDE),
+            head,
+        ))
         .child(
             row()
                 .w_full()
                 .gap(28.0)
                 .items_start()
-                .child(cards::view(house, &shares, basis_cents, open.map(|s| s.id)))
+                .child(left)
                 .child(panel::view(
                     state,
                     store,
                     house,
                     open,
-                    basis_cents,
                     panel::per_sheet(cx.layout("page"), cx.layout("lines")),
                 )),
         );
     parts::screen(state, header, body)
 }
 
-fn basis(money: Money, miles: Miles, every_line: Option<HouseId>) -> El {
+fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
     let (dollars, cents) = words::split_cents(money);
     let figure = row()
         .key("basis")
@@ -109,7 +161,7 @@ fn basis(money: Money, miles: Miles, every_line: Option<HouseId>) -> El {
                 .color(INK_3.color())
                 .pb(8.0),
         );
-    let mut line = row().gap(24.0).center_y().child(figure);
+    let mut line = row().flex_wrap().gaps(8.0, 20.0).center_y().child(figure);
     if miles.tenths() > 0 {
         line = line.child(
             row()
@@ -129,21 +181,21 @@ fn basis(money: Money, miles: Miles, every_line: Option<HouseId>) -> El {
                 .child(text("kept apart").font(look::BODY).color(INK_3.color())),
         );
     }
-    row()
-        .w_full()
-        .items_end()
-        .child(
-            col()
-                .grow(1.0)
-                .gap(6.0)
-                .child(parts::eyebrow("Total Basis"))
-                .child(line),
-        )
-        .children(every_line.map(|house| {
-            parts::light_button("every-line", "See every line", Icon::Go, move |s| {
-                s.show_lines(house);
-            })
-        }))
+    let count = (lines > 0).then(|| {
+        let under = match headings {
+            1 => "1 heading".to_owned(),
+            n => format!("{n} headings"),
+        };
+        text(format!("{} under {under}", words::lines(lines)))
+            .key("basis-count")
+            .font(look::BODY)
+            .color(INK_3.color())
+    });
+    col()
+        .key("basis-row")
+        .gap(4.0)
+        .child(parts::eyebrow("Total Basis"))
+        .child(line.children(count))
 }
 
 fn empty(house: HouseId) -> El {

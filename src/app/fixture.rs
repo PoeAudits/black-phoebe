@@ -26,6 +26,7 @@ pub(super) enum Fill {
     Few,
     Many,
     Long,
+    One,
 }
 
 pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
@@ -75,6 +76,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::Few => few(&mut store)?,
         Fill::Many => many(&mut store)?,
         Fill::Long => long(&mut store)?,
+        Fill::One => one(&mut store)?,
     };
     Ok(Made {
         store,
@@ -180,6 +182,32 @@ fn few(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     Ok(vec![wren, cedar])
 }
 
+fn one(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
+    let finch = house(store, "7 Finch Street", "Brookfield")?;
+    let loan = heading(store, "Loan", Colour::Teal, Drawing::Bank)?;
+    let rows = [
+        (412_500, Some((2026, 3, 4)), "Points"),
+        (96_210, Some((2026, 4, 1)), "April interest"),
+        (96_210, Some((2026, 5, 1)), "May interest"),
+        (96_210, None, "June interest"),
+    ];
+    for (cents, date, note) in rows {
+        add(
+            store,
+            finch,
+            Entry {
+                heading: loan,
+                amount: dollars(cents)?,
+                payee: "Riverbend Credit Union",
+                date,
+                note,
+            },
+        )?;
+    }
+    store.apply(Action::OpenHouse(finch))?;
+    Ok(vec![finch])
+}
+
 fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     let houses = few(store)?;
     let Some(&wren) = houses.first() else {
@@ -187,7 +215,25 @@ fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     };
     let wood = heading(store, "Deck", Colour::Teal, Drawing::Lumber)?;
     let fix = heading(store, "Plumbing", Colour::Green, Drawing::Hammer)?;
-    let payees = ["Hilltop Supply", "Corner Hardware", "Oak & Iron Lumber"];
+    let payees = [
+        "Hilltop Supply",
+        "Corner Hardware",
+        "Oak & Iron Lumber",
+        "Hilltop Supply",
+        "Ridgeline Rentals",
+        " Corner Hardware  ",
+        "Bay Fasteners",
+        "Hilltop Supply",
+        "Pine Street Paint",
+        "Cobb Concrete",
+        "Hilltop Supply",
+        "Delta Deck Co.",
+        "Oak & Iron Lumber",
+        "Summit Stain",
+        "Hilltop Supply",
+        "Fern Glass",
+        "Marsh Hauling",
+    ];
     let notes = ["Deck boards", "", "Screws and hangers", "Posts"];
     for n in 0..170_u16 {
         let i = usize::from(n);

@@ -19,6 +19,13 @@ pub struct State {
     pub(super) today: Option<Date>,
     pub(super) sheet: usize,
     pub(super) unfolded: Option<LineId>,
+    pub(super) payees: Payees,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Payees {
+    Chart,
+    All,
 }
 
 pub(super) enum Opened {
@@ -181,6 +188,7 @@ impl State {
             today: today(),
             sheet: 0,
             unfolded: None,
+            payees: Payees::Chart,
         }
     }
 
@@ -227,7 +235,12 @@ impl State {
         self.notice = None;
         self.sheet = 0;
         self.unfolded = None;
+        self.payees = Payees::Chart;
         self.page = Page::Book { house, open };
+    }
+
+    pub(super) fn show_payees(&mut self, payees: Payees) {
+        self.payees = payees;
     }
 
     pub(super) fn pick_heading(&mut self, house: HouseId, heading: HeadingId) {

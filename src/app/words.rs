@@ -50,6 +50,25 @@ pub fn lines(count: usize) -> String {
     }
 }
 
+pub fn payees(count: usize) -> String {
+    match count {
+        1 => "1 payee".to_owned(),
+        n => format!("{n} payees"),
+    }
+}
+
+pub fn short(money: Money) -> String {
+    let dollars = (money.cents().max(0).unsigned_abs() + 50) / 100;
+    match dollars {
+        0..1_000 => format!("${dollars}"),
+        1_000..999_500 => format!("${}k", (dollars + 500) / 1_000),
+        _ => {
+            let hundredths = (dollars + 5_000) / 10_000;
+            format!("${}.{:02}M", hundredths / 100, hundredths % 100)
+        }
+    }
+}
+
 pub fn day_name(date: Date) -> Option<String> {
     let year = i16::try_from(date.year()).ok()?;
     let month = i8::try_from(date.month()).ok()?;

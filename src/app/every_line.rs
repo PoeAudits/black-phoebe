@@ -1,17 +1,23 @@
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, ScrollSpec, Span, col, el, rich, row, text};
 
 use super::entry::{self, Entry, Width};
-use super::parts::{self, SIDE};
+use super::parts::{self, SIDE, ring_disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line, LineId};
-use crate::look::{self, INK, INK_2, PAPER};
+use crate::look::{self, INK, INK_2, OUTLINE, PAPER};
 use crate::store::Store;
 
-const EDGE: f32 = 1.5;
+const EDGE: f32 = 2.0;
+const ROUND: f32 = 16.0;
+const INSET: f32 = 10.0;
 
 enum Row {
+    Title {
+        lines: usize,
+        basis: String,
+    },
     Band {
         id: HeadingId,
         heading: Heading,
@@ -49,7 +55,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
             .key("rows")
             .w_full()
             .px(SIDE)
-            .pt(12.0)
+            .pt(4.0)
             .pb(56.0)
             .children(rows.iter().map(|r| shown(state, r))),
     );
@@ -62,7 +68,7 @@ fn rows(store: &Store, house: HouseId) -> Vec<Row> {
     let ledger = store.ledger();
     let filter = Filter::house(house);
     let totals = ledger.totals(&filter);
-    let mut sections: Vec<Section> = ledger
+    let sections: Vec<Section> = ledger
         .headings()
         .map(|(id, heading)| {
             let lines = ledger
@@ -73,13 +79,18 @@ fn rows(store: &Store, house: HouseId) -> Vec<Row> {
         })
         .filter(|(_, _, lines): &(_, _, Vec<_>)| !lines.is_empty())
         .collect();
-    sections.sort_by_key(|(id, _, _)| std::cmp::Reverse(totals.heading(*id).money.cents()));
-    let mut out = Vec::new();
+    if sections.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![Row::Title {
+        lines: sections.iter().map(|(_, _, lines)| lines.len()).sum(),
+        basis: totals.basis().to_string(),
+    }];
     for (id, heading, lines) in sections {
         out.push(Row::Band {
             id,
             heading: heading.clone(),
-            total: words::whole(totals.heading(id).money),
+            total: totals.heading(id).money.to_string(),
             count: lines.len(),
         });
         let last = lines.len().saturating_sub(1);
@@ -101,6 +112,7 @@ fn rows(store: &Store, house: HouseId) -> Vec<Row> {
 
 fn shown(state: &State, row_data: &Row) -> El {
     match row_data {
+        Row::Title { lines, basis } => title(*lines, basis),
         Row::Band {
             id,
             heading,
@@ -113,31 +125,45 @@ fn shown(state: &State, row_data: &Row) -> El {
             heading,
             last,
         } => line_row(state, *id, line, heading, *last),
-        Row::Gap(id) => el().key(words::key("gap", id)).w_full().h(28.0),
+        Row::Gap(id) => el().key(words::key("gap", id)).w_full().h(30.0),
     }
+}
+
+fn title(lines: usize, basis: &str) -> El {
+    let count = format!("{} · Total Basis ", words::lines(lines));
+    let start = count.len();
+    let about = format!("{count}{basis}");
+    let end = about.len();
+    row()
+        .key("every-line-title")
+        .w_full()
+        .pb(24.0)
+        .gap(20.0)
+        .items_end()
+        .child(text("Every line").font(look::HEADING).color(INK.color()))
+        .child(
+            rich(
+                about,
+                vec![Span::new(start, end).weight(700.0).color(INK.color())],
+            )
+            .key("every-line-about")
+            .font(look::BODY)
+            .color(INK_2.color())
+            .pb(4.0),
+        )
 }
 
 fn band(id: HeadingId, heading: &Heading, total: &str, count: usize) -> El {
     let tones = look::tones(heading.colour);
-    row()
-        .key(words::key("band", id))
+    let ink = tones.on_full.color();
+    let face = row()
         .w_full()
-        .h(80.0)
+        .h(60.0)
+        .pl(12.0)
         .pr(24.0)
         .gap(16.0)
         .center_y()
-        .corners([20.0, 20.0, 0.0, 0.0])
-        .clip_rounded(20.0)
-        .fill(tones.full.tint(0.2).color())
-        .border_sides([EDGE, EDGE, 0.0, EDGE], tones.soft.color())
-        .child(el().w(8.0).h_full().fill(tones.full.color()))
-        .child(
-            el().size(52.0, 52.0)
-                .radius(26.0)
-                .fill(PAPER.color())
-                .center()
-                .child(art::heading(heading.drawing, heading.colour).size(38.0, 38.0)),
-        )
+        .child(ring_disc(heading, 46.0))
         .child(
             row()
                 .grow(1.0)
@@ -148,14 +174,14 @@ fn band(id: HeadingId, heading: &Heading, total: &str, count: usize) -> El {
                     text(heading.name.clone())
                         .key("name")
                         .font(look::NAME)
-                        .color(INK.color())
+                        .color(ink)
                         .truncate(),
                 )
                 .child(
                     text(words::lines(count))
                         .key("count")
                         .font(look::SMALL)
-                        .color(INK_2.color())
+                        .color(ink)
                         .max_lines(1),
                 ),
         )
@@ -163,17 +189,27 @@ fn band(id: HeadingId, heading: &Heading, total: &str, count: usize) -> El {
             text(total.to_owned())
                 .key("total")
                 .font(look::NAME)
-                .color(INK.color())
+                .color(ink)
                 .max_lines(1),
-        )
+        );
+    col()
+        .key(words::key("band", id))
+        .w_full()
+        .radius(ROUND)
+        .clip_rounded(ROUND)
+        .fill(tones.full.color())
+        .border(EDGE, OUTLINE.color())
+        .child(face)
+        .child(el().w_full().h(10.0).fill(tones.full.shade(0.28).color()))
 }
 
 fn line_row(state: &State, id: LineId, line: &Line, heading: &Heading, last: bool) -> El {
-    let bottom = match last {
-        true => 20.0,
-        false => 0.0,
+    let (bottom, under) = match last {
+        true => (ROUND, EDGE),
+        false => (0.0, 0.0),
     };
-    entry::view(Entry {
+    let inner = (bottom - EDGE).max(0.0);
+    let row = entry::view(Entry {
         id,
         line,
         heading: Some(heading),
@@ -181,15 +217,25 @@ fn line_row(state: &State, id: LineId, line: &Line, heading: &Heading, last: boo
         unfolded: state.unfolded == Some(id),
         width: Width::Page,
     })
-    .px(24.0)
+    .px(22.0)
     .radius(0.0)
-    .corners([0.0, 0.0, bottom, bottom])
-    .clip_rounded(bottom)
-    .border_sides(
-        [0.0, EDGE, if last { EDGE } else { 0.0 }, EDGE],
-        look::tones(heading.colour).soft.color(),
+    .children((!last).then(entry::rule));
+    col().w_full().px(INSET).child(
+        col()
+            .w_full()
+            .px(EDGE)
+            .pb(under)
+            .corners([0.0, 0.0, bottom, bottom])
+            .fill(OUTLINE.color())
+            .child(
+                col()
+                    .w_full()
+                    .corners([0.0, 0.0, inner, inner])
+                    .clip_corners([0.0, 0.0, inner, inner])
+                    .fill(PAPER.color())
+                    .child(row),
+            ),
     )
-    .children((!last).then(|| el().h(1.0).w_full().fill(look::line())))
 }
 
 fn empty() -> El {
