@@ -3,7 +3,7 @@ use proptest::proptest;
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
-    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, person,
 };
 
 fn money(cents: i64) -> Money {
@@ -351,7 +351,71 @@ fn dates_know_their_months() {
     assert_eq!(Date::new(2025, 11, 27).unwrap().to_string(), "11/27/2025");
 }
 
+#[test]
+fn paid_joins_spellings_of_one_payee_and_leaves_miles_out() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    for (payee, amount) in [
+        ("Home  Depot", Amount::Money(money(1_000))),
+        ("home depot ", Amount::Money(money(250))),
+        ("Me", Amount::Miles(Miles::from_tenths(40))),
+    ] {
+        add_line(&mut ledger, line(house, labor, amount, payee));
+    }
+    let paid = ledger.paid(&Filter::house(house));
+    assert_eq!(paid.len(), 1);
+    assert_eq!(paid[0].name, "home depot");
+    assert_eq!(paid[0].money, money(1_250));
+    assert_eq!(paid[0].lines, 2);
+}
+
 proptest! {
+    #[test]
+    fn paid_splits_every_dollar_of_a_house_by_payee_and_heading(
+        rows in proptest::collection::vec((0usize..2, 0usize..6, 0i64..500_000, 0usize..3, proptest::bool::ANY), 0..40)
+    ) {
+        let mut ledger = Ledger::default();
+        let house = add_house(&mut ledger, "Pike");
+        let other = add_house(&mut ledger, "Wren");
+        let headings = [add_heading(&mut ledger, "Labor"), add_heading(&mut ledger, "Materials")];
+        let spellings = ["Home Depot", "  home   depot ", "HOME DEPOT", "Ace", "ace ", ""];
+        for (h, who, size, kind, credit) in &rows {
+            let cents = if *credit { -size } else { *size };
+            let (at, amount) = match kind {
+                0 => (house, Amount::Money(money(cents))),
+                1 => (house, Amount::Miles(Miles::from_tenths(u32::try_from(*size).unwrap()))),
+                _ => (other, Amount::Money(money(cents))),
+            };
+            add_line(&mut ledger, line(at, headings[*h], amount, spellings[*who]));
+        }
+        let filter = Filter::house(house);
+        let paid = ledger.paid(&filter);
+        let money_lines: Vec<(HeadingId, String, Money)> = ledger
+            .lines(&filter)
+            .filter_map(|(_, l)| match l.amount {
+                Amount::Money(m) => Some((l.heading, person(&l.payee), m)),
+                Amount::Miles(_) => None,
+            })
+            .collect();
+        prop_assert_eq!(paid.iter().map(|p| p.money).sum::<Money>(), ledger.totals(&filter).basis());
+        prop_assert_eq!(paid.iter().map(|p| p.lines).sum::<usize>(), money_lines.len());
+        for a in &paid {
+            let theirs: Vec<Money> = money_lines
+                .iter()
+                .filter(|(h, who, _)| *h == a.heading && *who == person(&a.name))
+                .map(|(_, _, m)| *m)
+                .collect();
+            prop_assert_eq!(a.lines, theirs.len());
+            prop_assert_eq!(a.money, theirs.into_iter().sum::<Money>());
+            for b in &paid {
+                if person(&a.name) == person(&b.name) {
+                    prop_assert_eq!(&a.name, &b.name);
+                }
+            }
+        }
+    }
+
     #[test]
     fn money_reads_back_what_it_shows(cents in -Money::LIMIT_CENTS..=Money::LIMIT_CENTS) {
         let shown = money(cents).to_string();

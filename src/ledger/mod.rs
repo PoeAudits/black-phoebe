@@ -95,6 +95,14 @@ pub enum CheckError {
     IdUsedTwice(u64),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paid {
+    pub name: String,
+    pub heading: HeadingId,
+    pub money: Money,
+    pub lines: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     pub house: Option<HouseId>,
@@ -199,6 +207,29 @@ impl Ledger {
             .rev()
             .map(|line| line.payee.trim())
             .filter(|payee| !payee.is_empty() && seen.insert(person(payee)))
+            .collect()
+    }
+
+    pub fn paid(&self, filter: &Filter) -> Vec<Paid> {
+        let mut names: BTreeMap<String, &str> = BTreeMap::new();
+        let mut sums: BTreeMap<(String, HeadingId), (Money, usize)> = BTreeMap::new();
+        for (_, line) in self.lines(filter) {
+            let Amount::Money(money) = line.amount else {
+                continue;
+            };
+            let who = person(&line.payee);
+            names.insert(who.clone(), line.payee.trim());
+            let (sum, count) = sums.entry((who, line.heading)).or_default();
+            *sum = *sum + money;
+            *count += 1;
+        }
+        sums.into_iter()
+            .map(|((who, heading), (money, lines))| Paid {
+                name: names.get(&who).map_or_else(String::new, |n| (*n).to_owned()),
+                heading,
+                money,
+                lines,
+            })
             .collect()
     }
 
