@@ -103,6 +103,7 @@ pub enum CheckError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paid {
+    pub person: String,
     pub name: String,
     pub heading: HeadingId,
     pub money: Money,
@@ -238,6 +239,7 @@ impl Ledger {
                 name: names
                     .get(&who)
                     .map_or_else(String::new, |n| (*n).to_owned()),
+                person: who,
                 heading,
                 money,
                 lines,

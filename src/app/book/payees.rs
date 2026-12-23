@@ -132,12 +132,13 @@ fn groups(store: &Store, house: HouseId, shares: &[Share], open: Option<&Share>)
         }
         None => {
             let mut biggest: Vec<Money> = Vec::new();
+            let mut people: Vec<String> = Vec::new();
             for p in paid {
                 let colour = shares
                     .iter()
                     .find(|s| s.id == p.heading)
                     .map_or(INK_3, |s| look::heading(s.heading.colour));
-                match groups.iter().position(|g| g.name == p.name) {
+                match people.iter().position(|who| *who == p.person) {
                     Some(at) => {
                         let group = &mut groups[at];
                         group.money = group.money + p.money;
@@ -150,6 +151,7 @@ fn groups(store: &Store, house: HouseId, shares: &[Share], open: Option<&Share>)
                     }
                     None => {
                         biggest.push(p.money);
+                        people.push(p.person);
                         groups.push(Group {
                             name: p.name,
                             money: p.money,

@@ -455,15 +455,16 @@ proptest! {
         prop_assert_eq!(paid.iter().map(|p| p.money).sum::<Money>(), ledger.totals(&filter).basis());
         prop_assert_eq!(paid.iter().map(|p| p.lines).sum::<usize>(), money_lines.len());
         for a in &paid {
+            prop_assert_eq!(&a.person, &person(&a.name));
             let theirs: Vec<Money> = money_lines
                 .iter()
-                .filter(|(h, who, _)| *h == a.heading && *who == person(&a.name))
+                .filter(|(h, who, _)| *h == a.heading && *who == a.person)
                 .map(|(_, _, m)| *m)
                 .collect();
             prop_assert_eq!(a.lines, theirs.len());
             prop_assert_eq!(a.money, theirs.into_iter().sum::<Money>());
             for b in &paid {
-                if person(&a.name) == person(&b.name) {
+                if a.person == b.person {
                     prop_assert_eq!(&a.name, &b.name);
                 }
             }
