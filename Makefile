@@ -1,4 +1,7 @@
-.PHONY: check
+.PHONY: check run
+
+run:
+	cargo run --release
 
 # The one way to check this project; it also runs make lint. proptest property
 # tests run with a fixed seed and 1000 cases, four times its default.

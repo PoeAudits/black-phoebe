@@ -1,0 +1,21 @@
+[
+  {"t": 0.4, "type": "tap", "key": "add-first-house"},
+  {"t": 0.7, "type": "tap", "key": "house-name"},
+  {"t": 0.8, "type": "type", "text": "12 Sample Street", "every": 0.02},
+  {"t": 1.32, "type": "tap", "key": "save-house"},
+  {"t": 1.62, "type": "tap", "key": "add-first-line"},
+  {"t": 1.92, "type": "tap", "key": "amount"},
+  {"t": 2.02, "type": "type", "text": "1,250.75", "every": 0.02},
+  {"t": 2.38, "type": "tap", "key": "new-heading"},
+  {"t": 2.68, "type": "tap", "key": "heading-name"},
+  {"t": 2.78, "type": "type", "text": "Repairs", "every": 0.02},
+  {"t": 3.12, "type": "tap", "key": "save-heading"},
+  {"t": 3.42, "type": "tap", "key": "payee"},
+  {"t": 3.52, "type": "type", "text": "Test Plumbing", "every": 0.02},
+  {"t": 3.98, "type": "tap", "key": "save"},
+  {"t": 4.28, "type": "tap", "key": "every-line"},
+  {"t": 5.28, "type": "tap", "key": "line/3"},
+  {"t": 5.88, "type": "mark", "name": "opened"},
+  {"t": 6.28, "type": "tap", "key": "back"},
+  {"t": 7.28, "type": "mark", "name": "end"}
+]

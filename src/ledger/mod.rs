@@ -1,0 +1,440 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+mod amount;
+mod date;
+mod decimal;
+mod heading;
+mod money;
+mod totals;
+
+pub use amount::{Amount, Miles, MilesError};
+pub use date::{Date, DateError, TypedDateError};
+pub use heading::{Colour, Drawing, Heading};
+pub use money::{Money, MoneyError};
+pub use totals::{Subtotal, Totals};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HouseId(u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HeadingId(u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LineId(u64);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct House {
+    pub name: String,
+    pub town: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Line {
+    pub house: HouseId,
+    pub heading: HeadingId,
+    pub amount: Amount,
+    pub payee: String,
+    pub date: Option<Date>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ledger {
+    next_id: u64,
+    headings: BTreeMap<HeadingId, Heading>,
+    houses: BTreeMap<HouseId, House>,
+    lines: BTreeMap<LineId, Line>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    AddHouse(House),
+    OpenHouse(HouseId),
+    AddHeading(Heading),
+    EditHeading(HeadingId, Heading),
+    AddLine(Line),
+    EditLine(LineId, Line),
+    DeleteLine(LineId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    HouseAdded(HouseId),
+    HouseOpened(HouseId),
+    HeadingAdded(HeadingId),
+    HeadingEdited(HeadingId),
+    LineAdded(LineId),
+    LineEdited(LineId),
+    LineDeleted(LineId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ActionError {
+    #[error("{0} is not in the book")]
+    NoSuchHouse(HouseId),
+    #[error("{0} is not in the book")]
+    NoSuchHeading(HeadingId),
+    #[error("{0} is not in the book")]
+    NoSuchLine(LineId),
+    #[error(transparent)]
+    Breaks(#[from] CheckError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CheckError {
+    #[error("{0} needs a name")]
+    BlankHouseName(HouseId),
+    #[error("{0} needs a name")]
+    BlankHeadingName(HeadingId),
+    #[error("{line} is for {house}, which is not in the book")]
+    LineWithoutHouse { line: LineId, house: HouseId },
+    #[error("{line} is under {heading}, which is not in the book")]
+    LineWithoutHeading { line: LineId, heading: HeadingId },
+    #[error("id {id} is not below the next id {next}")]
+    IdNotBelowNext { id: u64, next: u64 },
+    #[error("id {0} is used more than once")]
+    IdUsedTwice(u64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paid {
+    pub person: String,
+    pub name: String,
+    pub paid: Money,
+    pub credit: Money,
+    pub lines: usize,
+    pub heading: HeadingId,
+}
+
+impl Paid {
+    pub fn money(&self) -> Money {
+        self.paid + self.credit
+    }
+}
+
+struct Person<'a> {
+    name: &'a str,
+    paid: Money,
+    credit: Money,
+    lines: usize,
+    by_heading: BTreeMap<HeadingId, Money>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Filter {
+    pub house: Option<HouseId>,
+    pub heading: Option<HeadingId>,
+    pub payee: Option<String>,
+}
+
+impl Ledger {
+    pub fn apply(&mut self, action: Action) -> Result<Applied, ActionError> {
+        let (next, applied) = self.applied(action)?;
+        *self = next;
+        Ok(applied)
+    }
+
+    pub fn applied(&self, action: Action) -> Result<(Ledger, Applied), ActionError> {
+        let mut next = self.clone();
+        let applied = next.change(action)?;
+        next.check()?;
+        Ok((next, applied))
+    }
+
+    pub fn check(&self) -> Result<(), CheckError> {
+        let mut seen = BTreeSet::new();
+        let ids = (self.houses.keys().map(|id| id.0))
+            .chain(self.headings.keys().map(|id| id.0))
+            .chain(self.lines.keys().map(|id| id.0));
+        for id in ids {
+            if id >= self.next_id {
+                return Err(CheckError::IdNotBelowNext {
+                    id,
+                    next: self.next_id,
+                });
+            }
+            if !seen.insert(id) {
+                return Err(CheckError::IdUsedTwice(id));
+            }
+        }
+        if let Some(id) = self
+            .houses
+            .iter()
+            .find_map(|(id, h)| blank(&h.name).then_some(*id))
+        {
+            return Err(CheckError::BlankHouseName(id));
+        }
+        if let Some(id) = (self.headings.iter()).find_map(|(id, h)| blank(&h.name).then_some(*id)) {
+            return Err(CheckError::BlankHeadingName(id));
+        }
+        for (id, line) in &self.lines {
+            if !self.houses.contains_key(&line.house) {
+                return Err(CheckError::LineWithoutHouse {
+                    line: *id,
+                    house: line.house,
+                });
+            }
+            if !self.headings.contains_key(&line.heading) {
+                return Err(CheckError::LineWithoutHeading {
+                    line: *id,
+                    heading: line.heading,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn house(&self, id: HouseId) -> Option<&House> {
+        self.houses.get(&id)
+    }
+
+    pub fn houses(&self) -> impl DoubleEndedIterator<Item = (HouseId, &House)> {
+        self.houses.iter().map(|(id, house)| (*id, house))
+    }
+
+    pub fn heading(&self, id: HeadingId) -> Option<&Heading> {
+        self.headings.get(&id)
+    }
+
+    pub fn headings(&self) -> impl Iterator<Item = (HeadingId, &Heading)> {
+        self.headings.iter().map(|(id, heading)| (*id, heading))
+    }
+
+    pub fn unused_look(&self) -> (Colour, Drawing) {
+        let colour = Colour::ALL
+            .into_iter()
+            .find(|c| self.headings.values().all(|h| h.colour != *c))
+            .unwrap_or(Colour::Blue);
+        let drawing = Drawing::ALL
+            .into_iter()
+            .find(|d| self.headings.values().all(|h| h.drawing != *d))
+            .unwrap_or(Drawing::Keys);
+        (colour, drawing)
+    }
+
+    pub fn line(&self, id: LineId) -> Option<&Line> {
+        self.lines.get(&id)
+    }
+
+    pub fn lines<'a>(
+        &'a self,
+        filter: &Filter,
+    ) -> impl Iterator<Item = (LineId, &'a Line)> + use<'a> {
+        let house = filter.house;
+        let heading = filter.heading;
+        let payee = filter.payee.as_deref().map(person);
+        self.lines
+            .iter()
+            .filter(move |(_, line)| {
+                house.is_none_or(|house| house == line.house)
+                    && heading.is_none_or(|heading| heading == line.heading)
+                    && payee.as_ref().is_none_or(|who| *who == person(&line.payee))
+            })
+            .map(|(id, line)| (*id, line))
+    }
+
+    pub fn totals(&self, filter: &Filter) -> Totals {
+        let mut totals = Totals::default();
+        for (_, line) in self.lines(filter) {
+            totals.add(line.heading, line.amount);
+        }
+        totals
+    }
+
+    pub fn payees(&self) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        self.lines
+            .values()
+            .rev()
+            .map(|line| line.payee.trim())
+            .filter(|payee| !payee.is_empty() && seen.insert(person(payee)))
+            .collect()
+    }
+
+    pub fn paid(&self, filter: &Filter) -> Vec<Paid> {
+        let mut people: BTreeMap<String, Person> = BTreeMap::new();
+        for (_, line) in self.lines(filter) {
+            let Amount::Money(money) = line.amount else {
+                continue;
+            };
+            let sum = people.entry(person(&line.payee)).or_insert(Person {
+                name: "",
+                paid: Money::default(),
+                credit: Money::default(),
+                lines: 0,
+                by_heading: BTreeMap::new(),
+            });
+            sum.name = line.payee.trim();
+            match money.is_credit() {
+                true => sum.credit = sum.credit + money,
+                false => sum.paid = sum.paid + money,
+            }
+            sum.lines += 1;
+            let under = sum.by_heading.entry(line.heading).or_default();
+            *under = *under + money;
+        }
+        let mut rows: Vec<Paid> = people
+            .into_iter()
+            .filter_map(|(who, sum)| {
+                let (heading, _) = (sum.by_heading.iter())
+                    .min_by_key(|(_, money)| std::cmp::Reverse(money.cents()))?;
+                Some(Paid {
+                    person: who,
+                    name: sum.name.to_owned(),
+                    paid: sum.paid,
+                    credit: sum.credit,
+                    lines: sum.lines,
+                    heading: *heading,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            (b.money().cents())
+                .cmp(&a.money().cents())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        rows
+    }
+
+    fn change(&mut self, action: Action) -> Result<Applied, ActionError> {
+        match action {
+            Action::AddHouse(house) => {
+                let id = HouseId(self.take_id());
+                let house = House {
+                    name: house.name.trim().to_owned(),
+                    town: house.town.trim().to_owned(),
+                };
+                self.houses.insert(id, house);
+                Ok(Applied::HouseAdded(id))
+            }
+            Action::OpenHouse(id) => {
+                if !self.houses.contains_key(&id) {
+                    return Err(ActionError::NoSuchHouse(id));
+                }
+                Ok(Applied::HouseOpened(id))
+            }
+            Action::AddHeading(heading) => {
+                let id = HeadingId(self.take_id());
+                self.headings.insert(id, trimmed(heading));
+                Ok(Applied::HeadingAdded(id))
+            }
+            Action::EditHeading(id, heading) => {
+                let slot = self
+                    .headings
+                    .get_mut(&id)
+                    .ok_or(ActionError::NoSuchHeading(id))?;
+                *slot = trimmed(heading);
+                Ok(Applied::HeadingEdited(id))
+            }
+            Action::AddLine(line) => {
+                let id = LineId(self.take_id());
+                self.lines.insert(id, line);
+                Ok(Applied::LineAdded(id))
+            }
+            Action::EditLine(id, line) => {
+                let slot = self.lines.get_mut(&id).ok_or(ActionError::NoSuchLine(id))?;
+                *slot = line;
+                Ok(Applied::LineEdited(id))
+            }
+            Action::DeleteLine(id) => {
+                self.lines.remove(&id).ok_or(ActionError::NoSuchLine(id))?;
+                Ok(Applied::LineDeleted(id))
+            }
+        }
+    }
+
+    fn take_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+}
+
+impl Default for Ledger {
+    fn default() -> Ledger {
+        Ledger {
+            next_id: 1,
+            headings: BTreeMap::new(),
+            houses: BTreeMap::new(),
+            lines: BTreeMap::new(),
+        }
+    }
+}
+
+impl Filter {
+    pub fn house(id: HouseId) -> Filter {
+        Filter {
+            house: Some(id),
+            ..Filter::default()
+        }
+    }
+
+    pub fn payee(name: &str) -> Filter {
+        Filter {
+            payee: Some(name.to_owned()),
+            ..Filter::default()
+        }
+    }
+}
+
+fn blank(name: &str) -> bool {
+    name.trim().is_empty()
+}
+
+fn trimmed(heading: Heading) -> Heading {
+    Heading {
+        name: heading.name.trim().to_owned(),
+        ..heading
+    }
+}
+
+fn person(name: &str) -> String {
+    name.split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl HouseId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+impl HeadingId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+impl LineId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for HouseId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "house {}", self.0)
+    }
+}
+
+impl fmt::Display for HeadingId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "heading {}", self.0)
+    }
+}
+
+impl fmt::Display for LineId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}", self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests;

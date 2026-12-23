@@ -1,0 +1,942 @@
+use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
+
+use super::{
+    Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
+    Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, app, close_request, scenes,
+    spec, words,
+};
+
+fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
+    runtime_at(fill, 900.0)
+}
+
+fn runtime_at(fill: Fill, height: f32) -> (Runtime<State>, Option<HouseId>) {
+    let (state, house) = scenes::practice(fill);
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, height), Env::new(false, 1.0));
+    rt.frame(0.0);
+    (rt, house)
+}
+
+fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    let Some(found) = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+    else {
+        panic!("nothing on screen is keyed {key}");
+    };
+    found.rect
+}
+
+fn panel_rows(rt: &Runtime<State>) -> usize {
+    let [_, top, _, h] = rect(rt, "lines");
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("line/")))
+        .filter(|e| e.rect[1] >= top && e.rect[1] < top + h)
+        .count()
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+}
+
+fn reach(rt: &mut Runtime<State>, key: &str) {
+    let elements = rt.elements();
+    let Some(found) = elements.iter().find(|e| e.key.as_deref() == Some(key)) else {
+        return;
+    };
+    let y = found.rect[1] + found.rect[3] / 2.0;
+    let Some(page) = elements
+        .iter()
+        .find(|e| matches!(e.key.as_deref(), Some("every-line" | "page")))
+        .map(|e| e.rect)
+    else {
+        return;
+    };
+    let bottom = page[1] + page[3];
+    if y > bottom - 40.0 {
+        rt.wheel(page[0] + page[2] / 2.0, page[1] + 40.0, bottom - 80.0 - y);
+        settle(rt);
+    }
+}
+
+fn first_panel_line(rt: &Runtime<State>) -> String {
+    let [_, top, _, h] = rect(rt, "lines");
+    let Some(key) = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.rect[1] >= top && e.rect[1] < top + h)
+        .find_map(|e| e.key.filter(|k| k.starts_with("line/")))
+    else {
+        panic!("the panel shows no lines");
+    };
+    key
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    settle(rt);
+    reach(rt, key);
+    let Some((x, y)) = rt.find(key) else {
+        panic!("nothing on screen is keyed {key}");
+    };
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn type_into(rt: &mut Runtime<State>, key: &str, words: &str) {
+    tap(rt, key);
+    for c in words.chars() {
+        rt.key(KeyEvent {
+            key: Key::Text(c.to_string()),
+            mods: Mods::default(),
+        });
+        rt.frame(0.02);
+    }
+    settle(rt);
+}
+
+fn lines(rt: &Runtime<State>) -> Vec<Line> {
+    rt.state
+        .store()
+        .map(|store| {
+            store
+                .ledger()
+                .lines(&Filter::default())
+                .map(|(_, line)| line.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn first_heading(rt: &Runtime<State>) -> HeadingId {
+    let heading = rt
+        .state
+        .store()
+        .and_then(|s| s.ledger().headings().next().map(|(id, _)| id));
+    let Some(heading) = heading else {
+        panic!("the practice book has no headings");
+    };
+    heading
+}
+
+fn shown_text(rt: &Runtime<State>, key: &str) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.text.clone())
+}
+
+#[test]
+fn a_first_house_heading_and_expense_are_saved_from_an_empty_book() {
+    let (mut rt, _) = runtime(Fill::Empty);
+    tap(&mut rt, "add-first-house");
+    type_into(&mut rt, "house-name", "5 Test Row");
+    tap(&mut rt, "save-house");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    tap(&mut rt, "add-first-line");
+    type_into(&mut rt, "amount", "1,250.75");
+    tap(&mut rt, "new-heading");
+    type_into(&mut rt, "heading-name", "Repairs");
+    tap(&mut rt, "colour/teal");
+    tap(&mut rt, "drawing/bank");
+    tap(&mut rt, "save-heading");
+    type_into(&mut rt, "payee", "Test Plumbing");
+    tap(&mut rt, "save");
+
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    let saved = lines(&rt);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(
+        saved[0].amount,
+        Amount::Money(Money::from_cents(125_075).unwrap())
+    );
+    assert_eq!(saved[0].payee, "Test Plumbing");
+    assert_eq!(saved[0].date, None);
+    let store = rt.state.store().map(|s| s.ledger().clone());
+    let heading = store
+        .as_ref()
+        .and_then(|ledger| ledger.heading(saved[0].heading).cloned());
+    assert_eq!(heading.map(|h| h.name), Some("Repairs".to_string()));
+}
+
+#[test]
+fn choosing_credit_saves_the_amount_as_a_credit() {
+    let (mut rt, house) = runtime(Fill::Few);
+    let before = lines(&rt).len();
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    tap(&mut rt, "add-line");
+    type_into(&mut rt, "amount", "25.50");
+    tap(&mut rt, "credit");
+    tap(&mut rt, "expense");
+    tap(&mut rt, "credit");
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("pick", heading));
+    assert_eq!(shown_text(&rt, "status-verb").as_deref(), Some("Takes off"));
+    tap(&mut rt, "save");
+
+    let saved = lines(&rt);
+    assert_eq!(saved.len(), before + 1);
+    assert_eq!(
+        saved.last().map(|l| l.amount),
+        Some(Amount::Money(Money::from_cents(-2_550).unwrap()))
+    );
+}
+
+#[test]
+fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
+    let (mut rt, house) = runtime(Fill::Few);
+    let before = lines(&rt).len();
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    tap(&mut rt, "add-line");
+    type_into(&mut rt, "amount", "40");
+    tap(&mut rt, "save");
+
+    assert!(matches!(
+        rt.state.page,
+        Page::Line {
+            form: Form::Add { .. },
+            ..
+        }
+    ));
+    assert!(rt.state.line.tried);
+    assert_eq!(lines(&rt).len(), before);
+}
+
+#[test]
+fn a_typed_date_is_saved_and_a_blank_one_stays_blank() {
+    let (mut rt, house) = runtime(Fill::Few);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    tap(&mut rt, "add-line");
+    type_into(&mut rt, "amount", "12");
+    type_into(&mut rt, "date", "3/9/2026");
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("pick", heading));
+    tap(&mut rt, "save");
+
+    let saved = lines(&rt);
+    let date = saved.last().and_then(|l| l.date).map(|d| d.to_string());
+    assert_eq!(date.as_deref(), Some("3/9/2026"));
+}
+
+#[test]
+fn tapping_the_open_card_again_shows_the_latest_lines() {
+    let (mut rt, house) = runtime(Fill::Few);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    assert_eq!(
+        shown_text(&rt, "panel-title").as_deref(),
+        Some("Latest lines")
+    );
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("heading-card", heading));
+    assert!(matches!(rt.state.page, Page::Book { open: Some(open), .. } if open == heading));
+    tap(&mut rt, &words::key("heading-card", heading));
+    assert!(matches!(rt.state.page, Page::Book { open: None, .. }));
+    assert_eq!(
+        shown_text(&rt, "panel-title").as_deref(),
+        Some("Latest lines")
+    );
+}
+
+#[test]
+fn the_pages_of_lines_turn_and_stop_at_both_ends() {
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    assert_eq!(
+        shown_text(&rt, "lines-page").as_deref(),
+        Some("Page 1 of 3")
+    );
+    tap(&mut rt, "lines-previous");
+    assert_eq!(rt.state.sheet, 0);
+    for _ in 0..4 {
+        tap(&mut rt, "lines-next");
+    }
+    assert_eq!(
+        shown_text(&rt, "lines-page").as_deref(),
+        Some("Page 3 of 3")
+    );
+    tap(&mut rt, "every-line");
+    assert!(matches!(rt.state.page, Page::Lines { .. }));
+}
+
+#[test]
+fn the_whole_book_page_fits_a_window_of_1440_by_900() {
+    for fill in [Fill::Many, Fill::Long] {
+        let (mut rt, house) = runtime(fill);
+        tap(&mut rt, &words::key("house", house.unwrap()));
+        for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
+            let [_, y, _, h] = rect(&rt, key);
+            assert!(y + h <= 900.0, "{key} ends at {}", y + h);
+        }
+    }
+}
+
+#[test]
+fn the_book_page_fits_1440_by_900_with_8_12_or_20_headings() {
+    for count in [8, 12, 20] {
+        let (mut rt, house) = runtime(Fill::Headings(count));
+        tap(&mut rt, &words::key("house", house.unwrap()));
+        settle(&mut rt);
+        for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
+            let [_, y, _, h] = rect(&rt, key);
+            assert!(y + h <= 900.0, "{count} headings: {key} ends at {}", y + h);
+        }
+        let cards = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("heading-card/"))
+            })
+            .count();
+        assert_eq!(cards, count, "{count} headings");
+    }
+}
+
+#[test]
+fn a_taller_window_shows_more_lines_on_a_page() {
+    let (mut short, house) = runtime_at(Fill::Long, 760.0);
+    tap(&mut short, &words::key("house", house.unwrap()));
+    let (mut tall, house) = runtime_at(Fill::Long, 1500.0);
+    tap(&mut tall, &words::key("house", house.unwrap()));
+    assert!(panel_rows(&short) >= 3);
+    assert!(panel_rows(&tall) > panel_rows(&short));
+}
+
+fn line_with_note(rt: &Runtime<State>, note: &str) -> (LineId, HouseId) {
+    let Some(found) = rt.state.store().and_then(|s| {
+        s.ledger()
+            .lines(&Filter::default())
+            .find(|(_, l)| l.note == note)
+            .map(|(id, l)| (id, l.house))
+    }) else {
+        panic!("the practice book has no line with the note {note}");
+    };
+    found
+}
+
+#[test]
+fn tapping_a_line_opens_it_with_every_field_filled_in() {
+    let (mut rt, _) = runtime(Fill::Long);
+    let (id, house) = line_with_note(&rt, LONG_NOTE);
+    tap(&mut rt, &words::key("house", house));
+    tap(&mut rt, "every-line");
+    tap(&mut rt, &words::key("line", id));
+    assert!(matches!(
+        rt.state.page,
+        Page::Line {
+            form: Form::Edit { line, .. },
+            ..
+        } if line == id
+    ));
+    assert_eq!(rt.state.line.note.text, LONG_NOTE);
+    assert_eq!(rt.state.line.payee.text, "Oak & Iron Lumber");
+    assert_eq!(rt.state.line.amount.text, "843.10");
+    assert!(rt.find("delete-line").is_some());
+    assert!(rt.find("house-picker").is_some());
+}
+
+#[test]
+fn leaving_an_untouched_line_goes_straight_back() {
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    let key = first_panel_line(&rt);
+    tap(&mut rt, &key);
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    assert!(rt.find(&key).is_some());
+}
+
+#[test]
+fn leaving_a_changed_line_asks_first_and_discarding_keeps_the_old_line() {
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    let key = first_panel_line(&rt);
+    let before = lines(&rt);
+    tap(&mut rt, &key);
+    type_into(&mut rt, "note", " and rollers");
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-stay");
+    assert!(rt.find("leave-question").is_none());
+    assert!(rt.state.line.note.text.ends_with("and rollers"));
+    tap(&mut rt, "back");
+    tap(&mut rt, "leave-discard");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    assert_eq!(lines(&rt), before);
+}
+
+#[test]
+fn a_saved_change_returns_to_the_book_with_the_line_in_view() {
+    let (mut rt, _) = runtime(Fill::Long);
+    let (id, house) = line_with_note(&rt, LONG_NOTE);
+    tap(&mut rt, &words::key("house", house));
+    rt.update(|s, _| s.start_edit(id, Back::Book { house, open: None }));
+    settle(&mut rt);
+    type_into(&mut rt, "payee", " Co.");
+    let [x, y, w, h] = rect(&rt, "page");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
+    tap(&mut rt, "save");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    let [_, top, _, h] = rect(&rt, "lines");
+    let [_, y, _, _] = rect(&rt, &words::key("line", id));
+    assert!(y >= top && y < top + h);
+    let saved = lines(&rt);
+    assert!(saved.iter().any(|l| l.payee == "Oak & Iron Lumber Co."));
+}
+
+#[test]
+fn the_end_of_the_master_list_shows_its_last_line_and_padding() {
+    let (mut rt, house) = runtime(Fill::Long);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    tap(&mut rt, "every-line");
+    let [x, y, w, h] = rect(&rt, "every-line");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
+    settle(&mut rt);
+    let [_, top, _, tall] = rect(&rt, "rows");
+    assert!((top + tall - (y + h)).abs() < 1.0);
+}
+
+#[test]
+fn every_text_on_the_book_and_master_list_is_set_in_the_bundled_face() {
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    let book: Vec<_> = rt.elements();
+    tap(&mut rt, "every-line");
+    let families: Vec<_> = book
+        .into_iter()
+        .chain(rt.elements())
+        .filter_map(|e| e.text_style.and_then(|s| s.family))
+        .collect();
+    assert!(families.len() > 40);
+    assert!(families.iter().all(|f| f == spec().families.0));
+}
+
+struct Played {
+    rt: Runtime<State>,
+    closed: bool,
+    _folder: tempfile::TempDir,
+}
+
+fn play(script: &str) -> Played {
+    play_to(script, "end")
+}
+
+fn play_to(script: &str, stop: &str) -> Played {
+    let folder = tempfile::tempdir().unwrap();
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
+    let app = app().init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    let path = format!("{}/scripts/{script}.json", env!("CARGO_MANIFEST_DIR"));
+    let events: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut closed = false;
+    for event in events {
+        if event["close_request"].as_bool() == Some(true) {
+            settle(&mut rt);
+            let mut response = CloseResponse::Defer;
+            rt.update(|s, tx| response = close_request(s, tx));
+            settle(&mut rt);
+            closed = response == CloseResponse::Close;
+            if closed {
+                break;
+            }
+            continue;
+        }
+        match event["type"].as_str() {
+            Some("tap") => tap(&mut rt, event["key"].as_str().unwrap()),
+            Some("type") => {
+                for c in event["text"].as_str().unwrap().chars() {
+                    rt.key(KeyEvent {
+                        key: Key::Text(c.to_string()),
+                        mods: Mods::default(),
+                    });
+                    rt.frame(0.02);
+                }
+            }
+            Some("key") => {
+                let name = event["name"].as_str().unwrap();
+                let key = match event["cmd"].as_bool() {
+                    Some(true) => Key::Command(name.chars().next().unwrap()),
+                    _ => Key::Text(name.to_string()),
+                };
+                rt.key(KeyEvent {
+                    key,
+                    mods: Mods {
+                        cmd: event["cmd"].as_bool().unwrap_or(false),
+                        ..Mods::default()
+                    },
+                });
+                rt.frame(0.02);
+            }
+            Some("mark") => {
+                settle(&mut rt);
+                if event["name"].as_str() == Some(stop) {
+                    break;
+                }
+            }
+            other => panic!("the scripts use no {other:?} events"),
+        }
+    }
+    let closed = closed || rt.shell_request == Some(rune::Shell::Close);
+    Played {
+        rt,
+        closed,
+        _folder: folder,
+    }
+}
+
+impl Played {
+    fn shows(&self, key: &str) -> bool {
+        self.rt.find(key).is_some()
+    }
+
+    fn text(&self, key: &str) -> Option<String> {
+        shown_text(&self.rt, key)
+    }
+
+    fn saved(self) -> Ledger {
+        let Played { rt, _folder, .. } = self;
+        drop(rt);
+        Store::open(_folder.path().to_path_buf())
+            .unwrap()
+            .ledger()
+            .clone()
+    }
+}
+
+fn money_lines(ledger: &Ledger) -> Vec<(i64, Line)> {
+    ledger
+        .lines(&Filter::default())
+        .map(|(_, line)| match line.amount {
+            Amount::Money(money) => (money.cents(), line.clone()),
+            Amount::Miles(_) => panic!("the scripts add no miles"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_add_house_script_saves_a_house_and_shows_its_empty_book() {
+    let played = play("add-house");
+    assert!(played.shows("empty-book"));
+    let ledger = played.saved();
+    let houses: Vec<_> = ledger.houses().map(|(_, h)| h.clone()).collect();
+    assert_eq!(houses.len(), 1);
+    assert_eq!(houses[0].name, "12 Sample Street");
+    assert_eq!(houses[0].town, "Testville");
+}
+
+#[test]
+fn the_add_heading_script_saves_a_heading_and_returns_to_the_add_page() {
+    let played = play("add-heading");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Line {
+            form: Form::Add { .. },
+            ..
+        }
+    ));
+    assert!(played.shows("pick/2"));
+    let ledger = played.saved();
+    let headings: Vec<_> = ledger.headings().map(|(_, h)| h.clone()).collect();
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0].name, "Repairs");
+    assert_eq!(headings[0].colour, Colour::Teal);
+    assert_eq!(headings[0].drawing, Drawing::Bank);
+}
+
+#[test]
+fn the_add_expense_script_saves_every_field_of_the_line() {
+    let played = play("add-expense");
+    assert_eq!(played.text("panel-title").as_deref(), Some("Repairs"));
+    assert!(played.shows("line/3"));
+    let lines = money_lines(&played.saved());
+    assert_eq!(lines.len(), 1);
+    let (cents, line) = &lines[0];
+    assert_eq!(*cents, 125_075);
+    assert_eq!(line.payee, "Test Plumbing");
+    assert_eq!(line.date, Some(Date::new(2026, 3, 9).unwrap()));
+    assert_eq!(line.note, "New water heater");
+}
+
+#[test]
+fn the_add_credit_script_saves_a_credit() {
+    let played = play("add-credit");
+    assert!(played.shows("line/4"));
+    let cents: Vec<i64> = money_lines(&played.saved()).iter().map(|l| l.0).collect();
+    assert_eq!(cents, vec![125_075, -2_550]);
+}
+
+#[test]
+fn the_open_heading_script_shows_that_headings_lines() {
+    let played = play("open-heading");
+    assert_eq!(played.text("panel-title").as_deref(), Some("Repairs"));
+    assert_eq!(money_lines(&played.saved()).len(), 1);
+}
+
+#[test]
+fn the_unselect_heading_script_shows_the_latest_lines() {
+    let played = play("unselect-heading");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: None, .. }
+    ));
+    assert_eq!(played.text("panel-title").as_deref(), Some("Latest lines"));
+}
+
+#[test]
+fn the_page_lines_script_turns_to_the_second_page() {
+    let played = play("page-lines");
+    assert_eq!(played.text("lines-page").as_deref(), Some("Page 2 of 2"));
+    assert_eq!(money_lines(&played.saved()).len(), 13);
+}
+
+#[test]
+fn the_master_list_script_shows_the_heading_band_and_its_line() {
+    let played = play("master-list");
+    assert!(matches!(played.rt.state.page, Page::Lines { .. }));
+    assert!(played.shows("band/2"));
+    assert!(played.shows("line/3"));
+    let opened = play_to("master-list", "opened");
+    assert!(matches!(
+        opened.rt.state.page,
+        Page::Line {
+            form: Form::Edit {
+                from: Back::Lines { .. },
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(opened.rt.state.line.payee.text, "Test Plumbing");
+}
+
+#[test]
+fn the_edit_line_script_changes_the_amount_payee_and_heading_in_place() {
+    let changed = play_to("edit-line", "changed");
+    assert!(changed.shows("pick/4"));
+    assert_eq!(changed.rt.state.line.amount.text, "980.40");
+    let played = play("edit-line");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: Some(open), .. } if words::key("heading", open) == "heading/4"
+    ));
+    assert!(played.shows("line/3"));
+    assert!(played.shows("panel-total"));
+    let ledger = played.saved();
+    let saved: Vec<_> = ledger.lines(&Filter::default()).collect();
+    assert_eq!(saved.len(), 1);
+    let (id, line) = saved[0];
+    assert_eq!(words::key("line", id), "line/3");
+    assert_eq!(
+        line.amount,
+        Amount::Money(Money::from_cents(98_040).unwrap())
+    );
+    assert_eq!(line.payee, "Ace Plumbing");
+    assert_eq!(
+        ledger.heading(line.heading).map(|h| h.name.as_str()),
+        Some("Plumbing")
+    );
+}
+
+#[test]
+fn the_move_line_script_moves_the_line_to_the_other_house() {
+    let picked = play_to("move-line", "picked");
+    let Page::Line {
+        house,
+        form:
+            Form::Edit {
+                line,
+                from: Back::Lines { house: from },
+                ask: Ask::Nothing,
+            },
+    } = picked.rt.state.page
+    else {
+        panic!("the move-line script is not editing a line from the master list");
+    };
+    assert_eq!(words::key("house", house), "house/4");
+    assert_eq!(words::key("line", line), "line/3");
+    assert_eq!(words::key("house", from), "house/1");
+    assert!(picked.shows("house-pick/4"));
+    let played = play("move-line");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Lines { house } if words::key("house", house) == "house/4"
+    ));
+    assert!(played.shows("line/3"));
+    let ledger = played.saved();
+    let saved: Vec<_> = ledger.lines(&Filter::default()).collect();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(words::key("house", saved[0].1.house), "house/4");
+    assert_eq!(words::key("heading", saved[0].1.heading), "heading/2");
+    assert_eq!(saved[0].1.payee, "Test Plumbing");
+}
+
+#[test]
+fn the_delete_line_script_asks_in_plain_words_then_deletes_the_line() {
+    let asked = play_to("delete-line", "asked");
+    assert_eq!(
+        asked.text("delete-question-words").as_deref(),
+        Some("Delete Test Plumbing, $1,250.75? This can't be undone.")
+    );
+    assert!(asked.shows("delete-keep"));
+    let played = play("delete-line");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(!played.shows("line/3"));
+    assert_eq!(
+        played.text("done-words").as_deref(),
+        Some("Test Plumbing, $1,250.75, was deleted.")
+    );
+    assert!(money_lines(&played.saved()).is_empty());
+}
+
+#[test]
+fn the_delete_keep_script_keeps_the_line() {
+    let kept = play_to("delete-keep", "kept");
+    assert!(kept.shows("delete-line"));
+    assert!(!kept.shows("delete-question"));
+    let played = play("delete-keep");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(played.shows("line/3"));
+    assert_eq!(money_lines(&played.saved()).len(), 1);
+}
+
+#[test]
+fn the_see_all_payees_script_lists_every_payee_of_the_picked_heading() {
+    let played = play_to("see-all-payees", "all");
+    assert_eq!(played.text("payees-title").as_deref(), Some("Repairs"));
+    assert!(played.shows("payees-back"));
+    assert!(played.shows("all-payee/9"));
+    assert!(!played.shows("payee-strip"));
+}
+
+#[test]
+fn the_see_all_payees_script_ends_on_the_whole_house_chart() {
+    let played = play("see-all-payees");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: None, .. }
+    ));
+    assert_eq!(
+        played.text("payees-title").as_deref(),
+        Some("The whole house")
+    );
+    assert!(played.shows("see-all-payees"));
+    assert!(played.shows("payee-strip"));
+}
+
+#[test]
+fn the_bar_everyone_else_script_opens_and_closes_the_full_list() {
+    let all = play_to("bar-everyone-else", "all");
+    assert_eq!(all.text("payees-title").as_deref(), Some("The whole house"));
+    assert!(all.shows("all-payee/9"));
+    let chart = play_to("bar-everyone-else", "chart");
+    assert!(chart.shows("payee/rest"));
+    assert!(!chart.shows("all-payees"));
+    let end = play("bar-everyone-else");
+    assert_eq!(end.text("payees-title").as_deref(), Some("Repairs"));
+    assert_eq!(end.text("panel-title").as_deref(), Some("Repairs"));
+}
+
+const FAKE_HOME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/try-again-home");
+
+fn home_without_xdg(name: &'static str) -> Option<std::ffi::OsString> {
+    (name == "HOME").then(|| FAKE_HOME.into())
+}
+
+#[test]
+fn try_again_in_an_agent_run_without_xdg_never_opens_a_book_under_home() {
+    match std::fs::remove_dir_all(FAKE_HOME) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not clear {FAKE_HOME}: {error}"),
+    }
+    let state = State::new(Opener::Agent(home_without_xdg));
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    for _ in 0..3 {
+        tap(&mut rt, "try-again");
+        assert!(matches!(rt.state.book, Opened::Failed(_)));
+    }
+    assert!(!std::path::Path::new(FAKE_HOME).exists());
+}
+
+#[test]
+fn try_again_on_the_open_failed_scene_opens_a_fresh_practice_book() {
+    let (mut state, _) = scenes::practice(Fill::Empty);
+    let Some((_, open_failed)) = scenes::ALL.iter().find(|(name, _)| *name == "open-failed") else {
+        panic!("there is no open-failed scene");
+    };
+    open_failed(&mut state);
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    tap(&mut rt, "try-again");
+    let Opened::Ready(book) = &rt.state.book else {
+        panic!("try again did not open the practice book");
+    };
+    assert!(book.store.houses_by_recency().is_empty());
+}
+
+#[test]
+fn closing_the_window_with_unsaved_changes_asks_before_dropping_them() {
+    let asked = play_to("close-edit", "asked");
+    assert!(!asked.closed);
+    assert!(asked.shows("leave-question"));
+    let stayed = play_to("close-edit", "stayed");
+    assert!(!stayed.shows("leave-question"));
+    assert_eq!(stayed.rt.state.line.amount.text, "980.40");
+    let played = play("close-edit");
+    assert!(played.closed);
+    let cents: Vec<i64> = money_lines(&played.saved()).iter().map(|l| l.0).collect();
+    assert_eq!(cents, vec![125_075]);
+}
+
+#[test]
+fn closing_the_window_with_nothing_unsaved_closes_without_asking() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    let mut response = CloseResponse::Defer;
+    rt.update(|s, tx| response = close_request(s, tx));
+    assert!(response == CloseResponse::Close);
+}
+
+#[test]
+fn back_from_a_filled_in_add_form_asks_and_an_empty_one_does_not() {
+    let empty = play_to("leave-add", "left-empty");
+    assert!(matches!(empty.rt.state.page, Page::Book { .. }));
+    assert!(!empty.shows("leave-question"));
+    let asked = play_to("leave-add", "asked");
+    assert!(asked.shows("leave-question"));
+    assert!(asked.shows("leave-discard"));
+    let stayed = play_to("leave-add", "stayed");
+    assert!(matches!(stayed.rt.state.page, Page::Line { .. }));
+    assert_eq!(stayed.rt.state.line.payee.text, "Test Plumbing");
+    let played = play("leave-add");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(money_lines(&played.saved()).is_empty());
+}
+
+fn shows_words(rt: &Runtime<State>, words: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| e.text.as_deref() == Some(words))
+}
+
+#[test]
+fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
+    let (mut rt, house) = runtime(Fill::Few);
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 21).ok());
+    settle(&mut rt);
+    assert!(shows_words(&rt, "MONDAY, DECEMBER 21"));
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 22).ok());
+    settle(&mut rt);
+    assert!(shows_words(&rt, "TUESDAY, DECEMBER 22"));
+    assert!(!shows_words(&rt, "MONDAY, DECEMBER 21"));
+    rt.update(|s, _| s.start_line(house.unwrap()));
+    settle(&mut rt);
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 23).ok());
+    settle(&mut rt);
+    tap(&mut rt, "today");
+    assert_eq!(rt.state.line.date.text, "12/23/2026");
+}
+
+fn scene(name: &str) -> Runtime<State> {
+    let (mut state, _) = scenes::practice(Fill::Empty);
+    let Some((_, set)) = scenes::ALL.iter().find(|(named, _)| *named == name) else {
+        panic!("there is no {name} scene");
+    };
+    set(&mut state);
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn texts(rt: &Runtime<State>) -> Vec<String> {
+    rt.elements().into_iter().filter_map(|e| e.text).collect()
+}
+
+#[test]
+fn a_payee_whose_net_is_a_credit_gets_no_block_and_no_number() {
+    let rt = scene("book-credits");
+    assert!(rt.find("payee-block/1").is_some());
+    assert!(rt.find("payee-block/2").is_some());
+    assert!(rt.find("payee-block/3").is_none());
+    assert!(rt.find("payee/3").is_some());
+    let shown = texts(&rt);
+    assert!(shown.iter().any(|t| t == "Credit $50.00"));
+    let odd: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.path.contains("/who-got-paid/"))
+        .filter(|e| matches!(e.text.as_deref(), Some("0%" | "3")))
+        .map(|e| (e.path, e.key, e.text))
+        .collect();
+    assert!(odd.is_empty(), "{odd:?}");
+}
+
+#[test]
+fn a_payee_with_only_a_refund_is_not_said_to_have_got_all_the_money() {
+    let rt = scene("book-credits-materials");
+    let said = shown_text(&rt, "single-sentence").unwrap();
+    assert!(!said.contains("went to"), "{said}");
+    assert!(said.contains("Nothing was paid under Materials"), "{said}");
+    assert!(said.contains("Credit $50.00"), "{said}");
+    assert!(!texts(&rt).iter().any(|t| t.starts_with("100%")));
+}
+
+#[test]
+fn a_refund_draws_no_block_beside_the_payments() {
+    let rt = scene("book-credits-repairs");
+    let said = shown_text(&rt, "single-sentence").unwrap();
+    assert!(
+        said.contains("$1,840.00 paid, and Credit $150.00 came back"),
+        "{said}"
+    );
+    let elements = rt.elements();
+    let strip = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("payee-lines"))
+        .map(|e| format!("{}/", e.path))
+        .unwrap();
+    let blocks = elements
+        .iter()
+        .filter(|e| {
+            e.path
+                .strip_prefix(&strip)
+                .is_some_and(|rest| !rest.contains('/'))
+        })
+        .count();
+    assert_eq!(blocks, 2);
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_told_and_the_book_still_opens() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("settings.json")).unwrap();
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    assert!(matches!(rt.state.book, Opened::Ready(_)));
+    assert!(rt.find("notice").is_some());
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|t| t.starts_with("The order of recent houses could not be read"))
+    );
+}
