@@ -27,6 +27,7 @@ pub(super) enum Fill {
     Many,
     Long,
     One,
+    Credits,
 }
 
 pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
@@ -77,6 +78,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::Many => many(&mut store)?,
         Fill::Long => long(&mut store)?,
         Fill::One => one(&mut store)?,
+        Fill::Credits => credits(&mut store)?,
     };
     Ok(Made {
         store,
@@ -206,6 +208,59 @@ fn one(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     }
     store.apply(Action::OpenHouse(finch))?;
     Ok(vec![finch])
+}
+
+fn credits(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
+    let lark = house(store, "9 Lark Road", "Maple Hollow")?;
+    let buy = heading(store, "Purchase", Colour::Blue, Drawing::Keys)?;
+    let fix = heading(store, "Repairs", Colour::Red, Drawing::Hammer)?;
+    let wood = heading(store, "Materials", Colour::Yellow, Drawing::Lumber)?;
+    let rows = [
+        (
+            buy,
+            8_450_000,
+            "Sunrise Title Co.",
+            Some((2026, 9, 2)),
+            "Closing",
+        ),
+        (fix, 120_000, "Ollie Pratt", Some((2026, 9, 14)), "Gutters"),
+        (
+            fix,
+            64_000,
+            "Ollie Pratt",
+            Some((2026, 9, 21)),
+            "Porch steps",
+        ),
+        (
+            fix,
+            -15_000,
+            "Ollie Pratt",
+            Some((2026, 9, 28)),
+            "Unused shingles",
+        ),
+        (
+            wood,
+            -5_000,
+            "Hilltop Supply",
+            Some((2026, 10, 2)),
+            "Returned trim",
+        ),
+    ];
+    for (heading, cents, payee, date, note) in rows {
+        add(
+            store,
+            lark,
+            Entry {
+                heading,
+                amount: dollars(cents)?,
+                payee,
+                date,
+                note,
+            },
+        )?;
+    }
+    store.apply(Action::OpenHouse(lark))?;
+    Ok(vec![lark])
 }
 
 fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {

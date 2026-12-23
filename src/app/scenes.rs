@@ -64,6 +64,20 @@ pub(super) const ALL: &[Scene] = &[
         let loan = heading_named(s, "Loan");
         book(s, &houses, loan);
     }),
+    ("book-credits", |s| {
+        let houses = load(s, Fill::Credits);
+        book(s, &houses, None);
+    }),
+    ("book-credits-repairs", |s| {
+        let houses = load(s, Fill::Credits);
+        let repairs = heading_named(s, "Repairs");
+        book(s, &houses, repairs);
+    }),
+    ("book-credits-materials", |s| {
+        let houses = load(s, Fill::Credits);
+        let materials = heading_named(s, "Materials");
+        book(s, &houses, materials);
+    }),
     ("book-long", |s| {
         let houses = load(s, Fill::Long);
         book(s, &houses, None);

@@ -186,6 +186,8 @@ fn shown_name(name: &str) -> String {
     }
 }
 
+const CREDIT: Srgb = Srgb::hex(0x2f7c4a);
+
 fn on(fill: Srgb, base: Srgb) -> Srgb {
     let light = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     match light(fill.color()) < 0.36 {
@@ -243,15 +245,18 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
     };
     let rest = &groups[top.len()..];
     let rest_money: Money = rest.iter().map(|g| g.money).sum();
-    let whole: Money = groups.iter().map(|g| g.money).sum();
     let base = open.map_or(INK_3, |s| look::heading(s.heading.colour));
-    let mut cents: Vec<i64> = top.iter().map(|g| g.money.cents()).collect();
-    if many {
-        cents.push(rest_money.cents());
+    let paid = &top[..top.iter().take_while(|g| g.money.cents() > 0).count()];
+    let rest_paid = many && rest_money.cents() > 0;
+    let mut drawn: Vec<Money> = paid.iter().map(|g| g.money).collect();
+    if rest_paid {
+        drawn.push(rest_money);
     }
+    let cents: Vec<i64> = drawn.iter().map(|m| m.cents()).collect();
+    let whole: Money = drawn.into_iter().sum();
+    let positive = whole.cents();
     let sizes = widths(&cents, room - 4.0, 10.0);
-    let positive: i64 = cents.iter().map(|c| (*c).max(0)).sum();
-    let mut blocks: Vec<El> = top
+    let mut blocks: Vec<El> = paid
         .iter()
         .zip(&sizes)
         .enumerate()
@@ -293,7 +298,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
                 )
         })
         .collect();
-    if many {
+    if rest_paid {
         blocks.push(
             col()
                 .key("payee-block/rest")
@@ -309,6 +314,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
                 ),
         );
     }
+    let drawn = !blocks.is_empty();
     let strip = row()
         .key("payee-strip")
         .w_full()
@@ -336,7 +342,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
     let mut legend: Vec<El> = top
         .iter()
         .enumerate()
-        .map(|(at, group)| legend_row(at + 1, group))
+        .map(|(at, group)| legend_row(at + 1, (at < paid.len()).then_some(at + 1), group))
         .collect();
     if many {
         let rest_lines: usize = rest.iter().map(|g| g.lines).sum();
@@ -348,13 +354,18 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
             rest_money,
         ));
     }
-    col().w_full().gap(12.0).child(strip).child(scale).child(
-        el().key("payee-legend")
-            .w_full()
-            .auto_fill_columns(290.0)
-            .gaps(0.0, 32.0)
-            .children(legend),
-    )
+    col()
+        .w_full()
+        .gap(12.0)
+        .children(drawn.then_some(strip))
+        .children(drawn.then_some(scale))
+        .child(
+            el().key("payee-legend")
+                .w_full()
+                .auto_fill_columns(290.0)
+                .gaps(0.0, 32.0)
+                .children(legend),
+        )
 }
 
 fn amount(money: Money) -> El {
@@ -362,7 +373,7 @@ fn amount(money: Money) -> El {
         .key("amount")
         .font(look::style(18.0, 650.0))
         .color(match money.is_credit() {
-            true => Srgb::hex(0x2f7c4a).color(),
+            true => CREDIT.color(),
             false => INK.color(),
         })
         .max_lines(1)
@@ -382,22 +393,26 @@ fn swatch(number: Option<usize>, fill: El, ink: Srgb, size: f32) -> El {
         }))
 }
 
-fn legend_row(number: usize, group: &Group) -> El {
+fn legend_row(at: usize, number: Option<usize>, group: &Group) -> El {
     let name = shown_name(&group.name);
+    let swatch = match number {
+        Some(n) => swatch(
+            Some(n),
+            el().fill(group.fill.color()),
+            on(group.fill, group.ink),
+            32.0,
+        ),
+        None => swatch(None, el().fill(PAPER.color()), INK, 32.0),
+    };
     row()
-        .key(words::key("payee", number))
+        .key(words::key("payee", at))
         .label(format!("{name}, {}", group.money))
         .w_full()
         .h(ROW)
         .gap(14.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], look::line())
-        .child(swatch(
-            Some(number),
-            el().fill(group.fill.color()),
-            on(group.fill, group.ink),
-            32.0,
-        ))
+        .child(swatch)
         .child(
             col()
                 .grow(1.0)
@@ -496,9 +511,12 @@ fn every(groups: &[Group]) -> El {
             ))
             .child(right(
                 56.0,
-                text(words::percent(group.money.cents(), positive))
-                    .font(small)
-                    .color(INK_3.color()),
+                text(match group.money.cents() > 0 {
+                    true => words::percent(group.money.cents(), positive),
+                    false => String::new(),
+                })
+                .font(small)
+                .color(INK_3.color()),
             ))
             .child(row().min_w(140.0).justify_end().child(amount(group.money)))
     });
@@ -512,8 +530,6 @@ fn every(groups: &[Group]) -> El {
 
 fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, room: f32) -> El {
     let ledger = store.ledger();
-    let full = group.ink;
-    let on_full = on(full, full);
     let (scope, under) = match open {
         Some(share) => (
             share.heading.name.clone(),
@@ -523,6 +539,40 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
     };
     let name = shown_name(&group.name);
     let heading = open.map(|s| s.heading);
+    let spent: Vec<(Money, String)> = ledger
+        .lines(&Filter::house(house))
+        .filter(|(_, l)| open.is_none_or(|s| l.heading == s.id))
+        .filter_map(|(_, l)| match l.amount {
+            Amount::Money(m) => Some((
+                m,
+                match l.note.is_empty() {
+                    true => shown_name(&l.payee),
+                    false => l.note.clone(),
+                },
+            )),
+            Amount::Miles(_) => None,
+        })
+        .collect();
+    let paid: Money = spent
+        .iter()
+        .map(|(m, _)| *m)
+        .filter(|m| m.cents() > 0)
+        .sum();
+    let credit: Money = spent
+        .iter()
+        .map(|(m, _)| *m)
+        .filter(|m| m.is_credit())
+        .sum();
+    let paid_lines: Vec<&(Money, String)> = spent.iter().filter(|(m, _)| m.cents() > 0).collect();
+    let (full, on_full, share, share_ink) = match paid.cents() > 0 {
+        true => (
+            group.ink,
+            on(group.ink, group.ink),
+            format!("100% of {scope}"),
+            on(group.ink, group.ink),
+        ),
+        false => (PAPER, INK, group.money.to_string(), CREDIT),
+    };
     let face = row()
         .w_full()
         .h(56.0)
@@ -542,9 +592,9 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
                 .truncate(),
         )
         .child(
-            text(format!("100% of {scope}"))
+            text(share)
                 .font(look::style(17.0, 680.0))
-                .color(on_full.color()),
+                .color(share_ink.color()),
         );
     let slab = col()
         .key("single-payee")
@@ -561,10 +611,25 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
                 .fill(full.shade(0.28).color())
                 .border_sides([2.0, 0.0, 0.0, 0.0], INK_LINE.color()),
         );
-    let lead = format!("All the money {under} went to ");
-    let total = group.money.to_string();
+    let (lead, total, tail) = match (paid.cents() > 0, credit.is_credit()) {
+        (true, false) => (
+            format!("All the money {under} went to "),
+            paid.to_string(),
+            " in all.".to_owned(),
+        ),
+        (true, true) => (
+            format!("All the money {under} went to "),
+            paid.to_string(),
+            format!(" paid, and {credit} came back."),
+        ),
+        (false, _) => (
+            format!("Nothing was paid {under}. Money came back from "),
+            credit.to_string(),
+            " in all.".to_owned(),
+        ),
+    };
     let middle = format!(": {}, ", words::lines(group.lines));
-    let sentence = format!("{lead}{name}{middle}{total} in all.");
+    let sentence = format!("{lead}{name}{middle}{total}{tail}");
     let name_at = lead.len();
     let total_at = name_at + name.len() + middle.len();
     let said = rich(
@@ -582,33 +647,25 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
     .font(look::style(21.0, 450.0))
     .color(INK_2.color())
     .w_full();
-    let spent: Vec<(i64, String)> = ledger
-        .lines(&Filter::house(house))
-        .filter(|(_, l)| open.is_none_or(|s| l.heading == s.id))
-        .filter_map(|(_, l)| match l.amount {
-            Amount::Money(m) => Some((
-                m.cents().abs(),
-                match l.note.is_empty() {
-                    true => shown_name(&l.payee),
-                    false => l.note.clone(),
-                },
-            )),
-            Amount::Miles(_) => None,
-        })
-        .collect();
-    let blocks = (spent.len() > 1).then(|| {
-        let cents: Vec<i64> = spent.iter().map(|(c, _)| *c).collect();
+    let blocks = (paid_lines.len() > 1).then(|| {
+        let cents: Vec<i64> = paid_lines.iter().map(|(m, _)| m.cents()).collect();
         let sizes = widths(&cents, room - 4.0, 3.0);
-        let first = spent.first().map(|(_, n)| n.clone()).unwrap_or_default();
-        let last = spent.last().map(|(_, n)| n.clone()).unwrap_or_default();
+        let first = paid_lines
+            .first()
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let last = paid_lines
+            .last()
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let guide = match credit.is_credit() {
+            true => "Each block is one paid line, in the order he wrote them. Credits are left out",
+            false => "Each block is one line, in the order he wrote them",
+        };
         col()
             .w_full()
             .gap(8.0)
-            .child(
-                parts::eyebrow("Each block is one line, in the order he wrote them")
-                    .w_full()
-                    .wrap(),
-            )
+            .child(parts::eyebrow(guide).w_full().wrap())
             .child(
                 row()
                     .key("payee-lines")

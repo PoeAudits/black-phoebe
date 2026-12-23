@@ -93,7 +93,9 @@ fn short_totals_round_to_a_few_figures() {
     assert_eq!(short_of(12_470_234), "$125k");
     assert_eq!(short_of(99_960_000), "$1.00M");
     assert_eq!(short_of(142_250_283), "$1.42M");
-    assert_eq!(short_of(-500), "$0");
+    assert_eq!(short_of(-500), "Credit $5");
+    assert_eq!(short_of(-12_470_234), "Credit $125k");
+    assert_eq!(short_of(-40), "$0");
 }
 
 proptest! {

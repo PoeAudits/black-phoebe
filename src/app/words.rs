@@ -58,14 +58,18 @@ pub fn payees(count: usize) -> String {
 }
 
 pub fn short(money: Money) -> String {
-    let dollars = (money.cents().max(0).unsigned_abs() + 50) / 100;
-    match dollars {
+    let dollars = (money.cents().unsigned_abs() + 50) / 100;
+    let shown = match dollars {
         0..1_000 => format!("${dollars}"),
         1_000..999_500 => format!("${}k", (dollars + 500) / 1_000),
         _ => {
             let hundredths = (dollars + 5_000) / 10_000;
             format!("${}.{:02}M", hundredths / 100, hundredths % 100)
         }
+    };
+    match money.is_credit() && dollars > 0 {
+        true => format!("Credit {shown}"),
+        false => shown,
     }
 }
 

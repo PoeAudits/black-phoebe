@@ -866,3 +866,74 @@ fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
     tap(&mut rt, "today");
     assert_eq!(rt.state.line.date.text, "12/23/2026");
 }
+
+fn scene(name: &str) -> Runtime<State> {
+    let (mut state, _) = scenes::practice(Fill::Empty);
+    let Some((_, set)) = scenes::ALL.iter().find(|(named, _)| *named == name) else {
+        panic!("there is no {name} scene");
+    };
+    set(&mut state);
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn texts(rt: &Runtime<State>) -> Vec<String> {
+    rt.elements().into_iter().filter_map(|e| e.text).collect()
+}
+
+#[test]
+fn a_payee_whose_net_is_a_credit_gets_no_block_and_no_number() {
+    let rt = scene("book-credits");
+    assert!(rt.find("payee-block/1").is_some());
+    assert!(rt.find("payee-block/2").is_some());
+    assert!(rt.find("payee-block/3").is_none());
+    assert!(rt.find("payee/3").is_some());
+    let shown = texts(&rt);
+    assert!(shown.iter().any(|t| t == "Credit $50.00"));
+    let odd: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.path.contains("/who-got-paid/"))
+        .filter(|e| matches!(e.text.as_deref(), Some("0%" | "3")))
+        .map(|e| (e.path, e.key, e.text))
+        .collect();
+    assert!(odd.is_empty(), "{odd:?}");
+}
+
+#[test]
+fn a_payee_with_only_a_refund_is_not_said_to_have_got_all_the_money() {
+    let rt = scene("book-credits-materials");
+    let said = shown_text(&rt, "single-sentence").unwrap();
+    assert!(!said.contains("went to"), "{said}");
+    assert!(said.contains("Nothing was paid under Materials"), "{said}");
+    assert!(said.contains("Credit $50.00"), "{said}");
+    assert!(!texts(&rt).iter().any(|t| t.starts_with("100%")));
+}
+
+#[test]
+fn a_refund_draws_no_block_beside_the_payments() {
+    let rt = scene("book-credits-repairs");
+    let said = shown_text(&rt, "single-sentence").unwrap();
+    assert!(
+        said.contains("$1,840.00 paid, and Credit $150.00 came back"),
+        "{said}"
+    );
+    let elements = rt.elements();
+    let strip = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("payee-lines"))
+        .map(|e| format!("{}/", e.path))
+        .unwrap();
+    let blocks = elements
+        .iter()
+        .filter(|e| {
+            e.path
+                .strip_prefix(&strip)
+                .is_some_and(|rest| !rest.contains('/'))
+        })
+        .count();
+    assert_eq!(blocks, 2);
+}
