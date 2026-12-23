@@ -3,11 +3,12 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::format;
 use crate::ledger::{
-    Action, Amount, Applied, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Line,
-    Miles, Money, MoneyError,
+    Action, ActionError, Amount, Applied, Colour, Date, DateError, Drawing, Heading, HeadingId,
+    House, HouseId, Ledger, Line, Miles, Money, MoneyError,
 };
-use crate::store::{ApplyError, OpenError, Store};
+use crate::store::{self, ApplyError, OpenError, Store};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
@@ -60,14 +61,20 @@ pub(super) enum FixtureError {
     Folder { path: PathBuf, source: io::Error },
     #[error("could not clear the old scratch folder {path}: {source}")]
     Clear { path: PathBuf, source: io::Error },
+    #[error("could not write the practice book as JSON: {0}")]
+    Encode(serde_json::Error),
+    #[error("could not write the practice book {path}: {source}")]
+    Write { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Open(#[from] OpenError),
     #[error(transparent)]
-    Apply(#[from] ApplyError),
+    Rejected(#[from] ActionError),
+    #[error(transparent)]
+    OpenHouse(#[from] ApplyError),
     #[error(transparent)]
     Money(#[from] MoneyError),
-    #[error("a fixture day does not fit in a date: {0}")]
-    Day(#[from] std::num::TryFromIntError),
+    #[error("a fixture day is not a date: {0}")]
+    Day(#[from] DateError),
     #[error("the fixture did not get the id it expected")]
     Unexpected,
 }
@@ -75,7 +82,7 @@ pub(super) enum FixtureError {
 pub(super) struct Made {
     pub(super) store: Store,
     pub(super) scratch: Scratch,
-    pub(super) houses: Vec<HouseId>,
+    pub(super) house: Option<HouseId>,
 }
 
 pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
@@ -99,42 +106,44 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         source,
     })?;
     let scratch = Scratch(path.clone());
-    let mut store = Store::open(path)?;
-    let houses = match fill {
+    let mut ledger = Ledger::default();
+    let opened = match fill {
         Fill::Empty => Vec::new(),
-        Fill::Bare => bare(&mut store)?,
-        Fill::Few => few(&mut store)?,
-        Fill::Many => many(&mut store)?,
-        Fill::Long => long(&mut store)?,
-        Fill::One => one(&mut store)?,
-        Fill::Credits => credits(&mut store)?,
-        Fill::Headings(count) => headings(&mut store, count)?,
+        Fill::Bare => bare(&mut ledger)?,
+        Fill::Few => few(&mut ledger)?,
+        Fill::Many => many(&mut ledger)?,
+        Fill::Long => long(&mut ledger)?,
+        Fill::One => one(&mut ledger)?,
+        Fill::Credits => credits(&mut ledger)?,
+        Fill::Headings(count) => headings(&mut ledger, count)?,
     };
+    let book = path.join(store::BOOK);
+    let text = format::encode(&ledger).map_err(FixtureError::Encode)?;
+    fs::write(&book, text).map_err(|source| FixtureError::Write { path: book, source })?;
+    let mut store = Store::open(path)?;
+    for &house in &opened {
+        store.apply(Action::OpenHouse(house))?;
+    }
     Ok(Made {
         store,
         scratch,
-        houses,
+        house: opened.last().copied(),
     })
 }
 
-fn house(store: &mut Store, name: &str, town: &str) -> Result<HouseId, FixtureError> {
+fn house(ledger: &mut Ledger, name: &str, town: &str) -> Result<HouseId, FixtureError> {
     let house = House {
         name: name.to_owned(),
         town: town.to_owned(),
     };
-    match store.apply(Action::AddHouse(house))? {
-        Applied::HouseAdded(id) => Ok(id),
-        Applied::HouseOpened(_)
-        | Applied::HeadingAdded(_)
-        | Applied::HeadingEdited(_)
-        | Applied::LineAdded(_)
-        | Applied::LineEdited(_)
-        | Applied::LineDeleted(_) => Err(FixtureError::Unexpected),
-    }
+    let Applied::HouseAdded(id) = ledger.apply(Action::AddHouse(house))? else {
+        return Err(FixtureError::Unexpected);
+    };
+    Ok(id)
 }
 
 fn heading(
-    store: &mut Store,
+    ledger: &mut Ledger,
     name: &str,
     colour: Colour,
     drawing: Drawing,
@@ -144,56 +153,45 @@ fn heading(
         colour,
         drawing,
     };
-    match store.apply(Action::AddHeading(heading))? {
-        Applied::HeadingAdded(id) => Ok(id),
-        Applied::HouseAdded(_)
-        | Applied::HouseOpened(_)
-        | Applied::HeadingEdited(_)
-        | Applied::LineAdded(_)
-        | Applied::LineEdited(_)
-        | Applied::LineDeleted(_) => Err(FixtureError::Unexpected),
-    }
+    let Applied::HeadingAdded(id) = ledger.apply(Action::AddHeading(heading))? else {
+        return Err(FixtureError::Unexpected);
+    };
+    Ok(id)
 }
 
-struct Entry<'a> {
-    heading: HeadingId,
-    amount: Amount,
-    payee: &'a str,
-    date: Option<(u16, u8, u8)>,
-    note: &'a str,
+type Row<'a, A> = (HeadingId, A, &'a str, Option<(u16, u8, u8)>, &'a str);
+
+fn add(ledger: &mut Ledger, house: HouseId, row: Row<i64>) -> Result<(), FixtureError> {
+    let (heading, cents, payee, date, note) = row;
+    let amount = Amount::Money(Money::from_cents(cents)?);
+    put(ledger, house, (heading, amount, payee, date, note))
 }
 
-type Row<'a> = (HeadingId, i64, &'a str, Option<(u16, u8, u8)>, &'a str);
-
-fn dollars(cents: i64) -> Result<Amount, FixtureError> {
-    Ok(Amount::Money(Money::from_cents(cents)?))
-}
-
-fn add(store: &mut Store, house: HouseId, entry: Entry) -> Result<(), FixtureError> {
+fn put(ledger: &mut Ledger, house: HouseId, row: Row<Amount>) -> Result<(), FixtureError> {
+    let (heading, amount, payee, date, note) = row;
     let line = Line {
         house,
-        heading: entry.heading,
-        amount: entry.amount,
-        payee: entry.payee.to_owned(),
-        date: entry.date.and_then(|(y, m, d)| Date::new(y, m, d).ok()),
-        note: entry.note.to_owned(),
+        heading,
+        amount,
+        payee: payee.to_owned(),
+        date: date.map(|(y, m, d)| Date::new(y, m, d)).transpose()?,
+        note: note.to_owned(),
     };
-    store.apply(Action::AddLine(line))?;
+    ledger.apply(Action::AddLine(line))?;
     Ok(())
 }
 
-fn bare(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let wren = house(store, "14 Wren Lane", "Maple Hollow")?;
-    store.apply(Action::OpenHouse(wren))?;
+fn bare(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let wren = house(ledger, "14 Wren Lane", "Maple Hollow")?;
     Ok(vec![wren])
 }
 
-fn few(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let wren = house(store, "14 Wren Lane", "Maple Hollow")?;
-    let cedar = house(store, "203 Cedar Court", "Brookfield")?;
-    let buy = heading(store, "Purchase", Colour::Blue, Drawing::Keys)?;
-    let fix = heading(store, "Repairs", Colour::Red, Drawing::Hammer)?;
-    let wood = heading(store, "Materials", Colour::Yellow, Drawing::Lumber)?;
+fn few(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let wren = house(ledger, "14 Wren Lane", "Maple Hollow")?;
+    let cedar = house(ledger, "203 Cedar Court", "Brookfield")?;
+    let buy = heading(ledger, "Purchase", Colour::Blue, Drawing::Keys)?;
+    let fix = heading(ledger, "Repairs", Colour::Red, Drawing::Hammer)?;
+    let wood = heading(ledger, "Materials", Colour::Yellow, Drawing::Lumber)?;
     let rows = [
         (
             buy,
@@ -206,27 +204,15 @@ fn few(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
         (wood, 46_218, "Hilltop Supply", Some((2026, 9, 16)), ""),
         (wood, 18_940, "Hilltop Supply", None, "Trim boards"),
     ];
-    for (heading, cents, payee, date, note) in rows {
-        add(
-            store,
-            wren,
-            Entry {
-                heading,
-                amount: dollars(cents)?,
-                payee,
-                date,
-                note,
-            },
-        )?;
+    for row in rows {
+        add(ledger, wren, row)?;
     }
-    store.apply(Action::OpenHouse(cedar))?;
-    store.apply(Action::OpenHouse(wren))?;
-    Ok(vec![wren, cedar])
+    Ok(vec![cedar, wren])
 }
 
-fn one(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let finch = house(store, "7 Finch Street", "Brookfield")?;
-    let loan = heading(store, "Loan", Colour::Teal, Drawing::Bank)?;
+fn one(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let finch = house(ledger, "7 Finch Street", "Brookfield")?;
+    let loan = heading(ledger, "Loan", Colour::Teal, Drawing::Bank)?;
     let rows = [
         (412_500, Some((2026, 3, 4)), "Points"),
         (96_210, Some((2026, 4, 1)), "April interest"),
@@ -235,27 +221,20 @@ fn one(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     ];
     for (cents, date, note) in rows {
         add(
-            store,
+            ledger,
             finch,
-            Entry {
-                heading: loan,
-                amount: dollars(cents)?,
-                payee: "Riverbend Credit Union",
-                date,
-                note,
-            },
+            (loan, cents, "Riverbend Credit Union", date, note),
         )?;
     }
-    store.apply(Action::OpenHouse(finch))?;
     Ok(vec![finch])
 }
 
-fn headings(store: &mut Store, count: usize) -> Result<Vec<HouseId>, FixtureError> {
-    let houses = many(store)?;
-    let Some(&pike) = houses.first() else {
+fn headings(ledger: &mut Ledger, count: usize) -> Result<Vec<HouseId>, FixtureError> {
+    let opened = many(ledger)?;
+    let Some(&pike) = opened.last() else {
         return Err(FixtureError::Unexpected);
     };
-    let extra = count.saturating_sub(store.ledger().headings().count());
+    let extra = count.saturating_sub(ledger.headings().count());
     let looks = Colour::ALL
         .into_iter()
         .cycle()
@@ -263,28 +242,27 @@ fn headings(store: &mut Store, count: usize) -> Result<Vec<HouseId>, FixtureErro
     for ((name, (colour, drawing)), share) in
         MORE_HEADINGS.into_iter().take(extra).zip(looks).zip(2i64..)
     {
-        let id = heading(store, name, colour, drawing)?;
-        let cents = 1_000_000 / share;
+        let id = heading(ledger, name, colour, drawing)?;
         add(
-            store,
+            ledger,
             pike,
-            Entry {
-                heading: id,
-                amount: dollars(cents)?,
-                payee: "Rivers & Sons",
-                date: Some((2026, 11, 3)),
-                note: name,
-            },
+            (
+                id,
+                1_000_000 / share,
+                "Rivers & Sons",
+                Some((2026, 11, 3)),
+                name,
+            ),
         )?;
     }
-    Ok(houses)
+    Ok(opened)
 }
 
-fn credits(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let lark = house(store, "9 Lark Road", "Maple Hollow")?;
-    let buy = heading(store, "Purchase", Colour::Blue, Drawing::Keys)?;
-    let fix = heading(store, "Repairs", Colour::Red, Drawing::Hammer)?;
-    let wood = heading(store, "Materials", Colour::Yellow, Drawing::Lumber)?;
+fn credits(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let lark = house(ledger, "9 Lark Road", "Maple Hollow")?;
+    let buy = heading(ledger, "Purchase", Colour::Blue, Drawing::Keys)?;
+    let fix = heading(ledger, "Repairs", Colour::Red, Drawing::Hammer)?;
+    let wood = heading(ledger, "Materials", Colour::Yellow, Drawing::Lumber)?;
     let rows = [
         (
             buy,
@@ -316,30 +294,19 @@ fn credits(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
             "Returned trim",
         ),
     ];
-    for (heading, cents, payee, date, note) in rows {
-        add(
-            store,
-            lark,
-            Entry {
-                heading,
-                amount: dollars(cents)?,
-                payee,
-                date,
-                note,
-            },
-        )?;
+    for row in rows {
+        add(ledger, lark, row)?;
     }
-    store.apply(Action::OpenHouse(lark))?;
     Ok(vec![lark])
 }
 
-fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let houses = few(store)?;
-    let Some(&wren) = houses.first() else {
+fn long(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let opened = few(ledger)?;
+    let Some(&wren) = opened.last() else {
         return Err(FixtureError::Unexpected);
     };
-    let wood = heading(store, "Deck", Colour::Teal, Drawing::Lumber)?;
-    let fix = heading(store, "Plumbing", Colour::Green, Drawing::Hammer)?;
+    let wood = heading(ledger, "Deck", Colour::Teal, Drawing::Lumber)?;
+    let fix = heading(ledger, "Plumbing", Colour::Green, Drawing::Hammer)?;
     let payees = [
         "Hilltop Supply",
         "Corner Hardware",
@@ -360,59 +327,59 @@ fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
         "Marsh Hauling",
     ];
     let notes = ["Deck boards", "", "Screws and hangers", "Posts"];
-    for n in 0..170_u16 {
+    for n in 0..170_u8 {
         let i = usize::from(n);
         add(
-            store,
+            ledger,
             wren,
-            Entry {
-                heading: wood,
-                amount: dollars(1_250 + i64::from(n) * 731 % 40_000)?,
-                payee: payees[i % payees.len()],
-                date: Some((2026, u8::try_from(1 + i % 12)?, u8::try_from(1 + i % 28)?)),
-                note: notes[i % notes.len()],
-            },
+            (
+                wood,
+                1_250 + i64::from(n) * 731 % 40_000,
+                payees[i % payees.len()],
+                Some((2026, 1 + n % 12, 1 + n % 28)),
+                notes[i % notes.len()],
+            ),
         )?;
     }
     add(
-        store,
+        ledger,
         wren,
-        Entry {
-            heading: fix,
-            amount: dollars(-32_500)?,
-            payee: "Valley Plumbing",
-            date: Some((2026, 10, 3)),
-            note: "Returned the spare water heater",
-        },
+        (
+            fix,
+            -32_500,
+            "Valley Plumbing",
+            Some((2026, 10, 3)),
+            "Returned the spare water heater",
+        ),
     )?;
     add(
-        store,
+        ledger,
         wren,
-        Entry {
-            heading: wood,
-            amount: dollars(84_310)?,
-            payee: "Oak & Iron Lumber",
-            date: Some((2026, 10, 4)),
-            note: LONG_NOTE,
-        },
+        (
+            wood,
+            84_310,
+            "Oak & Iron Lumber",
+            Some((2026, 10, 4)),
+            LONG_NOTE,
+        ),
     )?;
-    Ok(houses)
+    Ok(opened)
 }
 
-fn many(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
-    let wren = house(store, "14 Wren Lane", "Maple Hollow")?;
-    let cedar = house(store, "203 Cedar Court", "Brookfield")?;
-    let pike = house(store, "9 Old Pike Road", "Stillwater")?;
-    let finch = house(store, "57 Finch Street", "Maple Hollow")?;
-    let buy = heading(store, "Purchase", Colour::Blue, Drawing::Keys)?;
-    let fix = heading(store, "Repairs", Colour::Red, Drawing::Hammer)?;
-    let bank = heading(store, "Loan", Colour::Teal, Drawing::Bank)?;
-    let wood = heading(store, "Materials", Colour::Yellow, Drawing::Lumber)?;
-    let crew = heading(store, "Labor", Colour::Green, Drawing::Handshake)?;
-    let paper = heading(store, "Permits", Colour::Purple, Drawing::Papers)?;
-    let tax = heading(store, "Taxes", Colour::Pink, Drawing::Coins)?;
-    let power = heading(store, "Utilities", Colour::Orange, Drawing::Bulb)?;
-    let rows: [Row; 26] = [
+fn many(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let wren = house(ledger, "14 Wren Lane", "Maple Hollow")?;
+    let cedar = house(ledger, "203 Cedar Court", "Brookfield")?;
+    let pike = house(ledger, "9 Old Pike Road", "Stillwater")?;
+    let finch = house(ledger, "57 Finch Street", "Maple Hollow")?;
+    let buy = heading(ledger, "Purchase", Colour::Blue, Drawing::Keys)?;
+    let fix = heading(ledger, "Repairs", Colour::Red, Drawing::Hammer)?;
+    let bank = heading(ledger, "Loan", Colour::Teal, Drawing::Bank)?;
+    let wood = heading(ledger, "Materials", Colour::Yellow, Drawing::Lumber)?;
+    let crew = heading(ledger, "Labor", Colour::Green, Drawing::Handshake)?;
+    let paper = heading(ledger, "Permits", Colour::Purple, Drawing::Papers)?;
+    let tax = heading(ledger, "Taxes", Colour::Pink, Drawing::Coins)?;
+    let power = heading(ledger, "Utilities", Colour::Orange, Drawing::Bulb)?;
+    let rows: [Row<i64>; 26] = [
         (
             buy,
             11_275_000,
@@ -536,35 +503,16 @@ fn many(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
         ),
         (wood, 9_865, "Corner Hardware", Some((2026, 5, 9)), "Caulk"),
     ];
-    for (heading, cents, payee, date, note) in rows {
-        add(
-            store,
-            pike,
-            Entry {
-                heading,
-                amount: dollars(cents)?,
-                payee,
-                date,
-                note,
-            },
-        )?;
+    for row in rows {
+        add(ledger, pike, row)?;
     }
     for (tenths, date, note) in [
         (184, Some((2026, 3, 20)), "Supply runs"),
         (92, Some((2026, 4, 3)), ""),
         (311, None, "To the county office"),
     ] {
-        add(
-            store,
-            pike,
-            Entry {
-                heading: wood,
-                amount: Amount::Miles(Miles::from_tenths(tenths)),
-                payee: "Me",
-                date,
-                note,
-            },
-        )?;
+        let miles = Amount::Miles(Miles::from_tenths(tenths));
+        put(ledger, pike, (wood, miles, "Me", date, note))?;
     }
     let small = [
         (wren, buy, 8_450_000, "Sunrise Title Co."),
@@ -575,19 +523,10 @@ fn many(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     ];
     for (house, heading, cents, payee) in small {
         add(
-            store,
+            ledger,
             house,
-            Entry {
-                heading,
-                amount: dollars(cents)?,
-                payee,
-                date: Some((2026, 6, 1)),
-                note: "",
-            },
+            (heading, cents, payee, Some((2026, 6, 1)), ""),
         )?;
     }
-    for id in [finch, cedar, wren, pike] {
-        store.apply(Action::OpenHouse(id))?;
-    }
-    Ok(vec![pike, wren, cedar, finch])
+    Ok(vec![finch, cedar, wren, pike])
 }

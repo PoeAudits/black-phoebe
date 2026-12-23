@@ -53,21 +53,21 @@ impl Opener {
     }
 }
 
-pub(super) fn practice(fill: Fill) -> (Opened, Vec<HouseId>) {
+pub(super) fn practice(fill: Fill) -> (Opened, Option<HouseId>) {
     match fixture::make(fill) {
         Ok(made) => (
             Opened::Ready(Book {
                 store: made.store,
                 _scratch: Some(made.scratch),
             }),
-            made.houses,
+            made.house,
         ),
         Err(error) => (
             Opened::Failed(Trouble {
                 words: "The practice book could not be made.",
                 hint: error.to_string(),
             }),
-            Vec::new(),
+            None,
         ),
     }
 }

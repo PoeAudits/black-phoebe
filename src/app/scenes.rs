@@ -31,113 +31,113 @@ pub(super) const ALL: &[Scene] = &[
         s.house.town.replace_text("Brookfield");
     }),
     ("book-empty", |s| {
-        let houses = load(s, Fill::Bare);
-        book(s, &houses, None);
+        let house = load(s, Fill::Bare);
+        book(s, house, None);
     }),
     ("book-few", |s| {
-        let houses = load(s, Fill::Few);
-        book(s, &houses, None);
+        let house = load(s, Fill::Few);
+        book(s, house, None);
     }),
     ("book-many", |s| {
-        let houses = load(s, Fill::Many);
-        book(s, &houses, None);
+        let house = load(s, Fill::Many);
+        book(s, house, None);
     }),
     ("book-12-headings", |s| {
-        let houses = load(s, Fill::Headings(12));
-        book(s, &houses, None);
+        let house = load(s, Fill::Headings(12));
+        book(s, house, None);
     }),
     ("book-20-headings", |s| {
-        let houses = load(s, Fill::Headings(20));
-        book(s, &houses, None);
+        let house = load(s, Fill::Headings(20));
+        book(s, house, None);
     }),
     ("book-20-headings-open", |s| {
-        let houses = load(s, Fill::Headings(20));
+        let house = load(s, Fill::Headings(20));
         let repairs = heading_named(s, "Repairs");
-        book(s, &houses, repairs);
+        book(s, house, repairs);
     }),
     ("book-many-materials", |s| {
-        let houses = load(s, Fill::Many);
+        let house = load(s, Fill::Many);
         let materials = heading_named(s, "Materials");
-        book(s, &houses, materials);
+        book(s, house, materials);
     }),
     ("book-many-loan", |s| {
-        let houses = load(s, Fill::Many);
+        let house = load(s, Fill::Many);
         let loan = heading_named(s, "Loan");
-        book(s, &houses, loan);
+        book(s, house, loan);
     }),
     ("book-many-all", |s| {
-        let houses = load(s, Fill::Many);
-        book(s, &houses, None);
+        let house = load(s, Fill::Many);
+        book(s, house, None);
         s.show_payees(Payees::All);
     }),
     ("book-one", |s| {
-        let houses = load(s, Fill::One);
-        book(s, &houses, None);
+        let house = load(s, Fill::One);
+        book(s, house, None);
     }),
     ("book-one-loan", |s| {
-        let houses = load(s, Fill::One);
+        let house = load(s, Fill::One);
         let loan = heading_named(s, "Loan");
-        book(s, &houses, loan);
+        book(s, house, loan);
     }),
     ("book-credits", |s| {
-        let houses = load(s, Fill::Credits);
-        book(s, &houses, None);
+        let house = load(s, Fill::Credits);
+        book(s, house, None);
     }),
     ("book-credits-repairs", |s| {
-        let houses = load(s, Fill::Credits);
+        let house = load(s, Fill::Credits);
         let repairs = heading_named(s, "Repairs");
-        book(s, &houses, repairs);
+        book(s, house, repairs);
     }),
     ("book-credits-materials", |s| {
-        let houses = load(s, Fill::Credits);
+        let house = load(s, Fill::Credits);
         let materials = heading_named(s, "Materials");
-        book(s, &houses, materials);
+        book(s, house, materials);
     }),
     ("book-long", |s| {
-        let houses = load(s, Fill::Long);
-        book(s, &houses, None);
+        let house = load(s, Fill::Long);
+        book(s, house, None);
     }),
     ("book-long-deck", |s| {
-        let houses = load(s, Fill::Long);
+        let house = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
-        book(s, &houses, deck);
+        book(s, house, deck);
     }),
     ("book-long-deck-all", |s| {
-        let houses = load(s, Fill::Long);
+        let house = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
-        book(s, &houses, deck);
+        book(s, house, deck);
         s.show_payees(Payees::All);
     }),
     ("book-long-last-page", |s| {
-        let houses = load(s, Fill::Long);
+        let house = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
-        book(s, &houses, deck);
+        book(s, house, deck);
         s.sheet = usize::MAX;
     }),
     ("lines-empty", |s| {
-        let houses = load(s, Fill::Bare);
-        lines(s, &houses);
+        let house = load(s, Fill::Bare);
+        lines(s, house);
     }),
     ("lines-few", |s| {
-        let houses = load(s, Fill::Few);
-        lines(s, &houses);
+        let house = load(s, Fill::Few);
+        lines(s, house);
     }),
     ("lines-many", |s| {
-        let houses = load(s, Fill::Many);
-        lines(s, &houses);
+        let house = load(s, Fill::Many);
+        lines(s, house);
     }),
     ("lines-long", |s| {
-        let houses = load(s, Fill::Long);
-        lines(s, &houses);
+        let house = load(s, Fill::Long);
+        lines(s, house);
     }),
     ("lines-long-edited", |s| {
-        let houses = load(s, Fill::Long);
-        lines(s, &houses);
+        let house = load(s, Fill::Long);
+        lines(s, house);
         s.reveal = find_line(s, |line| line.note == fixture::LONG_NOTE);
     }),
     ("book-many-edited", |s| {
-        let houses = load(s, Fill::Many);
-        book(s, &houses, None);
+        let house = load(s, Fill::Many);
+        book(s, house, None);
         s.reveal = find_line(s, |line| line.note == "Paint");
     }),
     ("edit-line", |s| {
@@ -174,8 +174,8 @@ pub(super) const ALL: &[Scene] = &[
         s.ask_before_closing();
     }),
     ("add-leave", |s| {
-        let houses = load(s, Fill::Many);
-        add(s, &houses);
+        let house = load(s, Fill::Many);
+        add(s, house);
         s.line.amount.replace_text("48.20");
         s.leave();
     }),
@@ -185,51 +185,49 @@ pub(super) const ALL: &[Scene] = &[
         s.delete_line();
     }),
     ("add-empty", |s| {
-        let houses = load(s, Fill::Bare);
-        add(s, &houses);
+        let house = load(s, Fill::Bare);
+        add(s, house);
     }),
     ("add-few", |s| {
-        let houses = load(s, Fill::Few);
-        add(s, &houses);
+        let house = load(s, Fill::Few);
+        add(s, house);
     }),
     ("add-many", |s| {
-        let houses = load(s, Fill::Many);
-        add(s, &houses);
+        let house = load(s, Fill::Many);
+        add(s, house);
     }),
     ("add-filled", |s| {
-        let houses = load(s, Fill::Many);
-        add(s, &houses);
+        let house = load(s, Fill::Many);
+        add(s, house);
         fill_line(s);
     }),
     ("add-credit", |s| {
-        let houses = load(s, Fill::Many);
-        add(s, &houses);
+        let house = load(s, Fill::Many);
+        add(s, house);
         fill_line(s);
         s.line.kind = Kind::Credit;
         s.line.note.replace_text("Returned two doors");
     }),
     ("add-long-note", |s| {
-        let houses = load(s, Fill::Few);
-        add(s, &houses);
+        let house = load(s, Fill::Few);
+        add(s, house);
         fill_line(s);
         s.line.note.replace_text(fixture::LONG_NOTE);
     }),
     ("add-problem", |s| {
-        let houses = load(s, Fill::Few);
-        add(s, &houses);
+        let house = load(s, Fill::Few);
+        add(s, house);
         s.line.amount.replace_text("12.345");
         s.line.tried = true;
     }),
     ("heading-empty", |s| {
-        let houses = load(s, Fill::Bare);
-        if let Some(house) = houses.first() {
-            s.start_heading(*house, Form::Add { ask: Ask::Nothing });
+        if let Some(house) = load(s, Fill::Bare) {
+            s.start_heading(house, Form::Add { ask: Ask::Nothing });
         }
     }),
     ("heading-many", |s| {
-        let houses = load(s, Fill::Many);
-        if let Some(house) = houses.first() {
-            s.start_heading(*house, Form::Add { ask: Ask::Nothing });
+        if let Some(house) = load(s, Fill::Many) {
+            s.start_heading(house, Form::Add { ask: Ask::Nothing });
             s.heading.name.replace_text("Insurance");
         }
     }),
@@ -240,29 +238,26 @@ pub(super) const ALL: &[Scene] = &[
     }),
 ];
 
-pub(super) fn practice(fill: Fill) -> (State, Vec<HouseId>) {
-    let (book, houses) = opening::practice(fill);
-    (State::opened(book, Opener::Practice(fill)), houses)
+pub(super) fn practice(fill: Fill) -> (State, Option<HouseId>) {
+    let (book, house) = opening::practice(fill);
+    (State::opened(book, Opener::Practice(fill)), house)
 }
 
-fn load(state: &mut State, fill: Fill) -> Vec<HouseId> {
-    let (fresh, houses) = practice(fill);
+fn load(state: &mut State, fill: Fill) -> Option<HouseId> {
+    let (fresh, house) = practice(fill);
     *state = fresh;
-    houses
+    house
 }
 
-fn book(state: &mut State, houses: &[HouseId], open: Option<HeadingId>) {
-    if let Some(house) = houses.first() {
-        state.page = Page::Book {
-            house: *house,
-            open,
-        };
+fn book(state: &mut State, house: Option<HouseId>, open: Option<HeadingId>) {
+    if let Some(house) = house {
+        state.page = Page::Book { house, open };
     }
 }
 
-fn lines(state: &mut State, houses: &[HouseId]) {
-    if let Some(house) = houses.first() {
-        state.show_lines(*house);
+fn lines(state: &mut State, house: Option<HouseId>) {
+    if let Some(house) = house {
+        state.show_lines(house);
     }
 }
 
@@ -285,9 +280,9 @@ fn edit(state: &mut State, wanted: fn(&Line) -> bool) {
     }
 }
 
-fn add(state: &mut State, houses: &[HouseId]) {
-    if let Some(house) = houses.first() {
-        state.start_line(*house);
+fn add(state: &mut State, house: Option<HouseId>) {
+    if let Some(house) = house {
+        state.start_line(house);
         state.line.amount.focused = false;
     }
 }

@@ -6,16 +6,16 @@ use super::{
     spec, words,
 };
 
-fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
+fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
     runtime_at(fill, 900.0)
 }
 
-fn runtime_at(fill: Fill, height: f32) -> (Runtime<State>, Vec<HouseId>) {
-    let (state, houses) = scenes::practice(fill);
+fn runtime_at(fill: Fill, height: f32) -> (Runtime<State>, Option<HouseId>) {
+    let (state, house) = scenes::practice(fill);
     let app = App::new(spec()).init(move || state);
     let mut rt = app.headless_runtime((1440.0, height), Env::new(false, 1.0));
     rt.frame(0.0);
-    (rt, houses)
+    (rt, house)
 }
 
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
@@ -166,9 +166,9 @@ fn a_first_house_heading_and_expense_are_saved_from_an_empty_book() {
 
 #[test]
 fn choosing_credit_saves_the_amount_as_a_credit() {
-    let (mut rt, houses) = runtime(Fill::Few);
+    let (mut rt, house) = runtime(Fill::Few);
     let before = lines(&rt).len();
-    tap(&mut rt, &words::key("house", houses[0]));
+    tap(&mut rt, &words::key("house", house.unwrap()));
     tap(&mut rt, "add-line");
     type_into(&mut rt, "amount", "25.50");
     tap(&mut rt, "credit");
@@ -189,9 +189,9 @@ fn choosing_credit_saves_the_amount_as_a_credit() {
 
 #[test]
 fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
-    let (mut rt, houses) = runtime(Fill::Few);
+    let (mut rt, house) = runtime(Fill::Few);
     let before = lines(&rt).len();
-    tap(&mut rt, &words::key("house", houses[0]));
+    tap(&mut rt, &words::key("house", house.unwrap()));
     tap(&mut rt, "add-line");
     type_into(&mut rt, "amount", "40");
     tap(&mut rt, "save");
@@ -209,8 +209,8 @@ fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
 
 #[test]
 fn a_typed_date_is_saved_and_a_blank_one_stays_blank() {
-    let (mut rt, houses) = runtime(Fill::Few);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Few);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     tap(&mut rt, "add-line");
     type_into(&mut rt, "amount", "12");
     type_into(&mut rt, "date", "3/9/2026");
@@ -225,8 +225,8 @@ fn a_typed_date_is_saved_and_a_blank_one_stays_blank() {
 
 #[test]
 fn tapping_the_open_card_again_shows_the_latest_lines() {
-    let (mut rt, houses) = runtime(Fill::Few);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Few);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     assert_eq!(
         shown_text(&rt, "panel-title").as_deref(),
         Some("Latest lines")
@@ -244,8 +244,8 @@ fn tapping_the_open_card_again_shows_the_latest_lines() {
 
 #[test]
 fn the_pages_of_lines_turn_and_stop_at_both_ends() {
-    let (mut rt, houses) = runtime(Fill::Many);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     assert_eq!(
         shown_text(&rt, "lines-page").as_deref(),
         Some("Page 1 of 3")
@@ -266,8 +266,8 @@ fn the_pages_of_lines_turn_and_stop_at_both_ends() {
 #[test]
 fn the_whole_book_page_fits_a_window_of_1440_by_900() {
     for fill in [Fill::Many, Fill::Long] {
-        let (mut rt, houses) = runtime(fill);
-        tap(&mut rt, &words::key("house", houses[0]));
+        let (mut rt, house) = runtime(fill);
+        tap(&mut rt, &words::key("house", house.unwrap()));
         for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
             let [_, y, _, h] = rect(&rt, key);
             assert!(y + h <= 900.0, "{key} ends at {}", y + h);
@@ -278,8 +278,8 @@ fn the_whole_book_page_fits_a_window_of_1440_by_900() {
 #[test]
 fn the_book_page_fits_1440_by_900_with_8_12_or_20_headings() {
     for count in [8, 12, 20] {
-        let (mut rt, houses) = runtime(Fill::Headings(count));
-        tap(&mut rt, &words::key("house", houses[0]));
+        let (mut rt, house) = runtime(Fill::Headings(count));
+        tap(&mut rt, &words::key("house", house.unwrap()));
         settle(&mut rt);
         for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
             let [_, y, _, h] = rect(&rt, key);
@@ -300,10 +300,10 @@ fn the_book_page_fits_1440_by_900_with_8_12_or_20_headings() {
 
 #[test]
 fn a_taller_window_shows_more_lines_on_a_page() {
-    let (mut short, houses) = runtime_at(Fill::Long, 760.0);
-    tap(&mut short, &words::key("house", houses[0]));
-    let (mut tall, houses) = runtime_at(Fill::Long, 1500.0);
-    tap(&mut tall, &words::key("house", houses[0]));
+    let (mut short, house) = runtime_at(Fill::Long, 760.0);
+    tap(&mut short, &words::key("house", house.unwrap()));
+    let (mut tall, house) = runtime_at(Fill::Long, 1500.0);
+    tap(&mut tall, &words::key("house", house.unwrap()));
     assert!(panel_rows(&short) >= 3);
     assert!(panel_rows(&tall) > panel_rows(&short));
 }
@@ -343,8 +343,8 @@ fn tapping_a_line_opens_it_with_every_field_filled_in() {
 
 #[test]
 fn leaving_an_untouched_line_goes_straight_back() {
-    let (mut rt, houses) = runtime(Fill::Many);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     let key = first_panel_line(&rt);
     tap(&mut rt, &key);
     tap(&mut rt, "back");
@@ -354,8 +354,8 @@ fn leaving_an_untouched_line_goes_straight_back() {
 
 #[test]
 fn leaving_a_changed_line_asks_first_and_discarding_keeps_the_old_line() {
-    let (mut rt, houses) = runtime(Fill::Many);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     let key = first_panel_line(&rt);
     let before = lines(&rt);
     tap(&mut rt, &key);
@@ -392,8 +392,8 @@ fn a_saved_change_returns_to_the_book_with_the_line_in_view() {
 
 #[test]
 fn the_end_of_the_master_list_shows_its_last_line_and_padding() {
-    let (mut rt, houses) = runtime(Fill::Long);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Long);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     tap(&mut rt, "every-line");
     let [x, y, w, h] = rect(&rt, "every-line");
     rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
@@ -404,8 +404,8 @@ fn the_end_of_the_master_list_shows_its_last_line_and_padding() {
 
 #[test]
 fn every_text_on_the_book_and_master_list_is_set_in_the_bundled_face() {
-    let (mut rt, houses) = runtime(Fill::Many);
-    tap(&mut rt, &words::key("house", houses[0]));
+    let (mut rt, house) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", house.unwrap()));
     let book: Vec<_> = rt.elements();
     tap(&mut rt, "every-line");
     let families: Vec<_> = book
@@ -836,7 +836,7 @@ fn shows_words(rt: &Runtime<State>, words: &str) -> bool {
 
 #[test]
 fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
-    let (mut rt, houses) = runtime(Fill::Few);
+    let (mut rt, house) = runtime(Fill::Few);
     rt.update(|s, _| s.clock = || Date::new(2026, 12, 21).ok());
     settle(&mut rt);
     assert!(shows_words(&rt, "MONDAY, DECEMBER 21"));
@@ -844,7 +844,7 @@ fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
     settle(&mut rt);
     assert!(shows_words(&rt, "TUESDAY, DECEMBER 22"));
     assert!(!shows_words(&rt, "MONDAY, DECEMBER 21"));
-    rt.update(|s, _| s.start_line(houses[0]));
+    rt.update(|s, _| s.start_line(house.unwrap()));
     settle(&mut rt);
     rt.update(|s, _| s.clock = || Date::new(2026, 12, 23).ok());
     settle(&mut rt);

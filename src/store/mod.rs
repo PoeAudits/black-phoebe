@@ -12,7 +12,7 @@ mod backup;
 
 pub use backup::BackupError;
 
-const BOOK: &str = "ledger.json";
+pub const BOOK: &str = "ledger.json";
 const SETTINGS: &str = "settings.json";
 const LOCK: &str = "ledger.lock";
 
