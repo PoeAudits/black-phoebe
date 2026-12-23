@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::fixture::{self, Fill};
-use super::state::{self, Back, Form, Kind, Opened, Opener, Page, Payees, State};
+use super::state::{self, Ask, Back, Form, Kind, Opened, Opener, Page, Payees, State};
 use super::words;
 use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId};
 use crate::store::{OpenError, Store};
@@ -138,6 +138,18 @@ pub(super) const ALL: &[Scene] = &[
         s.line.amount.replace_text("329.99");
         s.leave();
     }),
+    ("edit-close", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Paint");
+        s.line.amount.replace_text("329.99");
+        s.ask_before_closing();
+    }),
+    ("add-leave", |s| {
+        let houses = load(s, Fill::Many);
+        add(s, &houses);
+        s.line.amount.replace_text("48.20");
+        s.leave();
+    }),
     ("book-deleted", |s| {
         load(s, Fill::Many);
         edit(s, |line| line.note == "Paint");
@@ -182,13 +194,13 @@ pub(super) const ALL: &[Scene] = &[
     ("heading-empty", |s| {
         let houses = load(s, Fill::Bare);
         if let Some(house) = houses.first() {
-            s.start_heading(*house, Form::Add);
+            s.start_heading(*house, Form::Add { ask: Ask::Nothing });
         }
     }),
     ("heading-many", |s| {
         let houses = load(s, Fill::Many);
         if let Some(house) = houses.first() {
-            s.start_heading(*house, Form::Add);
+            s.start_heading(*house, Form::Add { ask: Ask::Nothing });
             s.heading.name.replace_text("Insurance");
         }
     }),

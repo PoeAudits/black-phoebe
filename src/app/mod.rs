@@ -1,4 +1,4 @@
-use rune::{AppSpec, Cx, El};
+use rune::{App, AppSpec, CloseResponse, Cx, El, Tx};
 
 mod add_heading;
 mod add_house;
@@ -65,8 +65,19 @@ pub fn spec() -> AppSpec<State> {
     }
 }
 
+fn close_request(state: &mut State, _: &mut Tx) -> CloseResponse {
+    match state.ask_before_closing() {
+        true => CloseResponse::Defer,
+        false => CloseResponse::Close,
+    }
+}
+
+fn app() -> App<State> {
+    App::new(spec()).on_close_request(close_request)
+}
+
 pub fn run() {
-    rune::run(spec());
+    app().run();
 }
 
 #[cfg(test)]

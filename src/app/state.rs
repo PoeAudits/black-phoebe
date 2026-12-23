@@ -75,7 +75,7 @@ pub(super) enum Page {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Form {
-    Add,
+    Add { ask: Ask },
     Edit { line: LineId, from: Back, ask: Ask },
 }
 
@@ -95,6 +95,7 @@ pub(super) enum Ask {
     Nothing,
     Delete,
     Leave,
+    Close,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -183,6 +184,13 @@ impl LineDraft {
             Kind::Credit => Money::from_cents(-typed.cents()).map_err(LineDraftError::Amount),
             Kind::Expense | Kind::Miles => Ok(typed),
         }
+    }
+
+    fn typed(&self) -> bool {
+        [&self.amount, &self.payee, &self.date, &self.note]
+            .iter()
+            .any(|field| !field.text.trim().is_empty())
+            || self.heading.is_some()
     }
 
     pub(super) fn shown_kind(&self) -> Kind {
@@ -409,24 +417,36 @@ impl State {
             .map(|stored| (line, stored))
     }
 
-    pub(super) fn changed(&self) -> bool {
-        let Page::Line { house, .. } = self.page else {
-            return false;
-        };
-        match self.editing() {
-            Some((_, stored)) => self.line.line(house).as_ref() != Ok(stored),
-            None => false,
+    fn unsaved(&self, house: HouseId, form: Form) -> bool {
+        match form {
+            Form::Add { .. } => self.line.typed(),
+            Form::Edit { line, .. } => self
+                .store()
+                .and_then(|s| s.ledger().line(line))
+                .is_some_and(|stored| self.line.line(house).as_ref() != Ok(stored)),
         }
     }
 
     fn ask(&mut self, asked: Ask) {
         if let Page::Line {
-            form: Form::Edit { ask, .. },
+            form: Form::Add { ask } | Form::Edit { ask, .. },
             ..
         } = &mut self.page
         {
             *ask = asked;
         }
+    }
+
+    pub(super) fn ask_before_closing(&mut self) -> bool {
+        let (Page::Line { house, form } | Page::AddHeading { house, form }) = self.page else {
+            return false;
+        };
+        if !self.unsaved(house, form) {
+            return false;
+        }
+        self.page = Page::Line { house, form };
+        self.ask(Ask::Close);
+        true
     }
 
     pub(super) fn pick_house(&mut self, picked: HouseId) {
@@ -437,35 +457,24 @@ impl State {
 
     pub(super) fn leave(&mut self) {
         match self.page {
-            Page::Line {
-                house,
-                form: Form::Add,
-            } => self.show_book(house, None),
-            Page::Line {
-                form: Form::Edit { .. },
-                ..
-            } if self.changed() => self.ask(Ask::Leave),
-            Page::Line {
-                form: Form::Edit { line, from, .. },
-                ..
-            } => self.discard(line, from),
+            Page::Line { house, form } if self.unsaved(house, form) => self.ask(Ask::Leave),
+            Page::Line { house, form } => self.discard(house, form),
             _ => {}
         }
     }
 
     pub(super) fn discard_changes(&mut self) {
-        if let Page::Line {
-            form: Form::Edit { line, from, .. },
-            ..
-        } = self.page
-        {
-            self.discard(line, from);
+        if let Page::Line { house, form } = self.page {
+            self.discard(house, form);
         }
     }
 
-    fn discard(&mut self, line: LineId, from: Back) {
+    fn discard(&mut self, house: HouseId, form: Form) {
         self.line = LineDraft::default();
-        self.return_to(from, Some(line));
+        match form {
+            Form::Add { .. } => self.show_book(house, None),
+            Form::Edit { line, from, .. } => self.return_to(from, Some(line)),
+        }
     }
 
     pub(super) fn keep_editing(&mut self) {
@@ -524,7 +533,7 @@ impl State {
         self.line.amount.focused = true;
         self.page = Page::Line {
             house,
-            form: Form::Add,
+            form: Form::Add { ask: Ask::Nothing },
         };
     }
 
@@ -543,7 +552,7 @@ impl State {
         };
         let heading = line.heading;
         match form {
-            Form::Add => {
+            Form::Add { .. } => {
                 if self.apply(Action::AddLine(line)).is_some() {
                     self.line = LineDraft::default();
                     self.show_book(house, Some(heading));

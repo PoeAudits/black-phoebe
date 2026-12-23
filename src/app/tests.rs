@@ -1,8 +1,9 @@
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
-    Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, scenes, spec, words,
+    Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, app, close_request, scenes,
+    spec, words,
 };
 use super::{Kind, LineDraft};
 
@@ -199,7 +200,7 @@ fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
     assert!(matches!(
         rt.state.page,
         Page::Line {
-            form: Form::Add,
+            form: Form::Add { .. },
             ..
         }
     ));
@@ -396,6 +397,7 @@ fn every_text_on_the_book_and_master_list_is_set_in_the_bundled_face() {
 
 struct Played {
     rt: Runtime<State>,
+    closed: bool,
     _folder: tempfile::TempDir,
 }
 
@@ -406,13 +408,25 @@ fn play(script: &str) -> Played {
 fn play_to(script: &str, stop: &str) -> Played {
     let folder = tempfile::tempdir().unwrap();
     let state = State::new(Opener::Folder(folder.path().to_path_buf()));
-    let app = App::new(spec()).init(move || state);
+    let app = app().init(move || state);
     let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
     let path = format!("{}/scripts/{script}.json", env!("CARGO_MANIFEST_DIR"));
     let events: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut closed = false;
     for event in events {
+        if event["close_request"].as_bool() == Some(true) {
+            settle(&mut rt);
+            let mut response = CloseResponse::Defer;
+            rt.update(|s, tx| response = close_request(s, tx));
+            settle(&mut rt);
+            closed = response == CloseResponse::Close;
+            if closed {
+                break;
+            }
+            continue;
+        }
         match event["type"].as_str() {
             Some("tap") => tap(&mut rt, event["key"].as_str().unwrap()),
             Some("type") => {
@@ -448,8 +462,10 @@ fn play_to(script: &str, stop: &str) -> Played {
             other => panic!("the scripts use no {other:?} events"),
         }
     }
+    let closed = closed || rt.shell_request == Some(rune::Shell::Close);
     Played {
         rt,
+        closed,
         _folder: folder,
     }
 }
@@ -464,7 +480,7 @@ impl Played {
     }
 
     fn saved(self) -> Ledger {
-        let Played { rt, _folder } = self;
+        let Played { rt, _folder, .. } = self;
         drop(rt);
         Store::open(_folder.path().to_path_buf())
             .unwrap()
@@ -500,7 +516,7 @@ fn the_add_heading_script_saves_a_heading_and_returns_to_the_add_page() {
     assert!(matches!(
         played.rt.state.page,
         Page::Line {
-            form: Form::Add,
+            form: Form::Add { .. },
             ..
         }
     ));
@@ -782,4 +798,47 @@ fn try_again_on_the_open_failed_scene_opens_a_fresh_practice_book() {
         panic!("try again did not open the practice book");
     };
     assert!(book.store.houses_by_recency().is_empty());
+}
+
+#[test]
+fn closing_the_window_with_unsaved_changes_asks_before_dropping_them() {
+    let asked = play_to("close-edit", "asked");
+    assert!(!asked.closed);
+    assert!(asked.shows("leave-question"));
+    let stayed = play_to("close-edit", "stayed");
+    assert!(!stayed.shows("leave-question"));
+    assert_eq!(stayed.rt.state.line.amount.text, "980.40");
+    let played = play("close-edit");
+    assert!(played.closed);
+    let cents: Vec<i64> = money_lines(&played.saved()).iter().map(|l| l.0).collect();
+    assert_eq!(cents, vec![125_075]);
+}
+
+#[test]
+fn closing_the_window_with_nothing_unsaved_closes_without_asking() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    let mut response = CloseResponse::Defer;
+    rt.update(|s, tx| response = close_request(s, tx));
+    assert!(response == CloseResponse::Close);
+}
+
+#[test]
+fn back_from_a_filled_in_add_form_asks_and_an_empty_one_does_not() {
+    let empty = play_to("leave-add", "left-empty");
+    assert!(matches!(empty.rt.state.page, Page::Book { .. }));
+    assert!(!empty.shows("leave-question"));
+    let asked = play_to("leave-add", "asked");
+    assert!(asked.shows("leave-question"));
+    assert!(asked.shows("leave-discard"));
+    let stayed = play_to("leave-add", "stayed");
+    assert!(matches!(stayed.rt.state.page, Page::Line { .. }));
+    assert_eq!(stayed.rt.state.line.payee.text, "Test Plumbing");
+    let played = play("leave-add");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(money_lines(&played.saved()).is_empty());
 }

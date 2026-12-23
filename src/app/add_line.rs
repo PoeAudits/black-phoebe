@@ -16,7 +16,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
         .house(house)
         .map_or(String::new(), |h| h.name.clone());
     let (back, title) = match form {
-        Form::Add => ("Back to the book", "Add an expense"),
+        Form::Add { .. } => ("Back to the book", "Add an expense"),
         Form::Edit {
             from: Back::Book { .. },
             ..
@@ -47,11 +47,14 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
     );
     let stored = stored_line(state);
     let ask = match form {
-        Form::Edit { ask, .. } => ask,
-        Form::Add => Ask::Nothing,
+        Form::Add { ask } | Form::Edit { ask, .. } => ask,
     };
     let question = match (ask, stored) {
-        (Ask::Leave, _) => Some(leave_question()),
+        (Ask::Leave, _) => Some(leave_question(|s, _| s.discard_changes())),
+        (Ask::Close, _) => Some(leave_question(|s, tx| {
+            s.discard_changes();
+            tx.close_window();
+        })),
         (Ask::Delete, Some(line)) => Some(delete_question(line)),
         _ => None,
     };
@@ -95,7 +98,7 @@ fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
         .child(row().gap(12.0).children(buttons))
 }
 
-fn answer(key: &str, words: &str, fill: Srgb, go: impl Fn(&mut State) + 'static) -> El {
+fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El {
     let ink = if fill == PAPER { INK } else { CREAM };
     row()
         .key(key)
@@ -109,24 +112,17 @@ fn answer(key: &str, words: &str, fill: Srgb, go: impl Fn(&mut State) + 'static)
         .fill(fill.color())
         .border(1.5, INK.alpha(0.2))
         .press_scale(0.97)
-        .on_press(go)
+        .on_press_tx(go)
         .child(text(words).font(look::BUTTON).color(ink.color()))
 }
 
-fn leave_question() -> El {
+fn leave_question(discard: fn(&mut State, &mut Tx)) -> El {
     question(
         "leave-question",
         "You changed this line. Leave without saving the changes?".to_owned(),
         [
-            answer("leave-stay", "Keep editing", INK, |s: &mut State| {
-                s.keep_editing()
-            }),
-            answer(
-                "leave-discard",
-                "Discard changes",
-                PAPER,
-                |s: &mut State| s.discard_changes(),
-            ),
+            answer("leave-stay", "Keep editing", INK, |s, _| s.keep_editing()),
+            answer("leave-discard", "Discard changes", PAPER, discard),
         ],
     )
 }
@@ -140,12 +136,10 @@ fn delete_question(line: &Line) -> El {
         "delete-question",
         words::delete_question(line),
         [
-            answer("delete-confirm", "Delete", look::ALARM, |s: &mut State| {
+            answer("delete-confirm", "Delete", look::ALARM, |s, _| {
                 s.delete_line()
             }),
-            answer("delete-keep", "Keep it", PAPER, |s: &mut State| {
-                s.keep_editing()
-            }),
+            answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
         ],
     )
 }
@@ -315,13 +309,13 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .on_edit(|s: &mut State| &mut s.line.note),
                     1,
                     match form {
-                        Form::Add => 5,
+                        Form::Add { .. } => 5,
                         Form::Edit { .. } => 12,
                     },
                 )),
         );
     let when_and_why = match form {
-        Form::Add => row()
+        Form::Add { .. } => row()
             .w_full()
             .gap(16.0)
             .items_start()
@@ -393,7 +387,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 .child(parts::save_button(
                     "save",
                     match form {
-                        Form::Add => "Save",
+                        Form::Add { .. } => "Save",
                         Form::Edit { .. } => "Save changes",
                     },
                     result.is_ok(),
