@@ -50,6 +50,24 @@ proptest! {
     }
 
     #[test]
+    fn a_year_first_date_reads_as_year_month_day(date in four_digit_year_date()) {
+        let written = format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day());
+        prop_assert_eq!(parse_date(&written), Ok(Some(date)));
+    }
+
+    #[test]
+    fn a_year_before_1000_is_too_early(year in 0u16..1000, month in 1u8..=12, day in 1u8..=28) {
+        prop_assert_eq!(
+            parse_date(&format!("{month}/{day}/{year:04}")),
+            Err(DateTextError::YearTooEarly)
+        );
+        prop_assert_eq!(
+            parse_date(&format!("{year:04}-{month:02}-{day:02}")),
+            Err(DateTextError::YearTooEarly)
+        );
+    }
+
+    #[test]
     fn a_percent_is_between_0_and_100(part in 0i64..1_000_000, extra in 0i64..1_000_000) {
         let shown = percent(part, part + extra);
         let number: String = shown.chars().filter(char::is_ascii_digit).collect();

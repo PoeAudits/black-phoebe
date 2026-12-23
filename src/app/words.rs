@@ -172,6 +172,8 @@ pub enum DateTextError {
     NotADate,
     #[error("That day is not on the calendar.")]
     NoSuchDay,
+    #[error("That year is too early. Write it with four numbers, like 2026.")]
+    YearTooEarly,
 }
 
 pub fn parse_date(text: &str) -> Result<Option<Date>, DateTextError> {
@@ -180,13 +182,16 @@ pub fn parse_date(text: &str) -> Result<Option<Date>, DateTextError> {
         return Ok(None);
     }
     let parts: Vec<&str> = text.split(['/', '-', '.']).map(str::trim).collect();
-    let [month, day, year] = parts[..] else {
-        return Err(DateTextError::NotADate);
+    let (month, day, year) = match parts[..] {
+        [year, month, day] if year.len() == 4 => (month, day, year),
+        [month, day, year] => (month, day, year),
+        _ => return Err(DateTextError::NotADate),
     };
     let number = |part: &str| part.parse::<u16>().map_err(|_| DateTextError::NotADate);
     let year = match (year.len(), number(year)?) {
         (2, short) => 2000 + short,
-        (4, full) => full,
+        (4, full) if full >= 1000 => full,
+        (4, _) => return Err(DateTextError::YearTooEarly),
         _ => return Err(DateTextError::NotADate),
     };
     let month = u8::try_from(number(month)?).map_err(|_| DateTextError::NoSuchDay)?;
