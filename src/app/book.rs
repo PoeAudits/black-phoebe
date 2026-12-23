@@ -112,7 +112,7 @@ pub(super) fn view(
         .w(740.0)
         .shrink()
         .min_w(0.0)
-        .gap(16.0)
+        .gap(12.0)
         .child(payees::view(
             state,
             store,
@@ -121,7 +121,13 @@ pub(super) fn view(
             open,
             room("payee-strip", 700.0),
         ))
-        .child(cards::view(house, &shares, basis_cents, open.map(|s| s.id)));
+        .child(cards::view(
+            house,
+            &shares,
+            basis_cents,
+            open.map(|s| s.id),
+            cards::room(cx.layout("page"), cx.layout("heading-cards")),
+        ));
     let body = body
         .gap(20.0)
         .child(bar::view(

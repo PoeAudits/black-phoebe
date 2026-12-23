@@ -40,6 +40,19 @@ pub(super) const ALL: &[Scene] = &[
         let houses = load(s, Fill::Many);
         book(s, &houses, None);
     }),
+    ("book-12-headings", |s| {
+        let houses = load(s, Fill::Headings(12));
+        book(s, &houses, None);
+    }),
+    ("book-20-headings", |s| {
+        let houses = load(s, Fill::Headings(20));
+        book(s, &houses, None);
+    }),
+    ("book-20-headings-open", |s| {
+        let houses = load(s, Fill::Headings(20));
+        let repairs = heading_named(s, "Repairs");
+        book(s, &houses, repairs);
+    }),
     ("book-many-materials", |s| {
         let houses = load(s, Fill::Many);
         let materials = heading_named(s, "Materials");

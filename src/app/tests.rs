@@ -277,6 +277,29 @@ fn the_whole_book_page_fits_a_window_of_1440_by_900() {
 }
 
 #[test]
+fn the_book_page_fits_1440_by_900_with_8_12_or_20_headings() {
+    for count in [8, 12, 20] {
+        let (mut rt, houses) = runtime(Fill::Headings(count));
+        tap(&mut rt, &words::key("house", houses[0]));
+        settle(&mut rt);
+        for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
+            let [_, y, _, h] = rect(&rt, key);
+            assert!(y + h <= 900.0, "{count} headings: {key} ends at {}", y + h);
+        }
+        let cards = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("heading-card/"))
+            })
+            .count();
+        assert_eq!(cards, count, "{count} headings");
+    }
+}
+
+#[test]
 fn a_taller_window_shows_more_lines_on_a_page() {
     let (mut short, houses) = runtime_at(Fill::Long, 760.0);
     tap(&mut short, &words::key("house", houses[0]));

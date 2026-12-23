@@ -16,6 +16,7 @@ const NARROW: f32 = 64.0;
 const DRAWN: f32 = 112.0;
 const NAMED: f32 = 236.0;
 const CALLOUT: f32 = 22.0;
+const CALLOUTS: usize = 6;
 const ABOVE: f32 = 12.0;
 
 struct Piece<'a> {
@@ -57,7 +58,12 @@ pub(super) fn view(
         })
         .collect();
     let last = pieces.len().saturating_sub(1);
-    let narrow: Vec<&Piece> = pieces.iter().filter(|p| p.width < NARROW).rev().collect();
+    let mut narrow: Vec<&Piece> = pieces
+        .iter()
+        .filter(|p| p.width < NARROW)
+        .take(CALLOUTS)
+        .collect();
+    narrow.reverse();
     let slab_h = FACE + DEPTH + 2.0 * EDGE;
     let leaders = narrow.iter().enumerate().map(|(row_at, piece)| {
         let lifted = match open == Some(piece.share.id) {

@@ -28,7 +28,23 @@ pub(super) enum Fill {
     Long,
     One,
     Credits,
+    Headings(usize),
 }
+
+const MORE_HEADINGS: [&str; 12] = [
+    "Insurance",
+    "Inspection",
+    "Appraisal",
+    "Survey",
+    "Roofing",
+    "Plumbing",
+    "Electric",
+    "Painting",
+    "Flooring",
+    "Landscaping",
+    "Cleaning",
+    "Moving",
+];
 
 pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
     batch came warped from the yard, then waited almost an hour while they cut the posts to \
@@ -79,6 +95,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::Long => long(&mut store)?,
         Fill::One => one(&mut store)?,
         Fill::Credits => credits(&mut store)?,
+        Fill::Headings(count) => headings(&mut store, count)?,
     };
     Ok(Made {
         store,
@@ -208,6 +225,36 @@ fn one(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
     }
     store.apply(Action::OpenHouse(finch))?;
     Ok(vec![finch])
+}
+
+fn headings(store: &mut Store, count: usize) -> Result<Vec<HouseId>, FixtureError> {
+    let houses = many(store)?;
+    let Some(&pike) = houses.first() else {
+        return Err(FixtureError::Unexpected);
+    };
+    let extra = count.saturating_sub(store.ledger().headings().count());
+    let looks = Colour::ALL
+        .into_iter()
+        .cycle()
+        .zip(Drawing::ALL.into_iter().cycle());
+    for ((name, (colour, drawing)), share) in
+        MORE_HEADINGS.into_iter().take(extra).zip(looks).zip(2i64..)
+    {
+        let id = heading(store, name, colour, drawing)?;
+        let cents = 1_000_000 / share;
+        add(
+            store,
+            pike,
+            Entry {
+                heading: id,
+                amount: dollars(cents)?,
+                payee: "Rivers & Sons",
+                date: Some((2026, 11, 3)),
+                note: name,
+            },
+        )?;
+    }
+    Ok(houses)
 }
 
 fn credits(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
