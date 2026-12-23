@@ -232,9 +232,9 @@ fn pager(sheet: usize, sheets: usize) -> El {
 
 fn turn(key: &str, words: &str, icon: Icon, to: Option<usize>) -> El {
     let live = to.is_some();
-    let ink = match live {
-        true => INK.color(),
-        false => INK_3.alpha(0.6),
+    let (ink, fill, hover_fill) = match live {
+        true => (INK.color(), SAND.color(), Srgb::hex(0xe4d8c9).color()),
+        false => (INK_3.alpha(0.6), INK.alpha(0.03), INK.alpha(0.03)),
     };
     el().key(key)
         .label(words)
@@ -243,14 +243,8 @@ fn turn(key: &str, words: &str, icon: Icon, to: Option<usize>) -> El {
         .size(40.0, 40.0)
         .radius(20.0)
         .center()
-        .fill(match live {
-            true => SAND.color(),
-            false => INK.alpha(0.03),
-        })
-        .hover_fill(match live {
-            true => Srgb::hex(0xe4d8c9).color(),
-            false => INK.alpha(0.03),
-        })
+        .fill(fill)
+        .hover_fill(hover_fill)
         .press_scale(0.94)
         .on_press(move |s: &mut State| {
             if let Some(to) = to {

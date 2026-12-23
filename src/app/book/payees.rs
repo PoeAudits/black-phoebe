@@ -299,7 +299,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
     let mut legend: Vec<El> = top
         .iter()
         .enumerate()
-        .map(|(at, group)| legend_row(at + 1, (at < paid.len()).then_some(at + 1), group))
+        .map(|(at, group)| legend_row(at + 1, at < paid.len(), group))
         .collect();
     if many {
         let rest_lines: usize = rest.iter().map(|g| g.lines).sum();
@@ -350,16 +350,16 @@ fn swatch(number: Option<usize>, fill: El, ink: Srgb, size: f32) -> El {
         }))
 }
 
-fn legend_row(at: usize, number: Option<usize>, group: &Group) -> El {
+fn legend_row(at: usize, drawn: bool, group: &Group) -> El {
     let name = shown_name(&group.name);
-    let swatch = match number {
-        Some(n) => swatch(
-            Some(n),
+    let swatch = match drawn {
+        true => swatch(
+            Some(at),
             el().fill(group.fill.color()),
             on(group.fill, group.ink),
             32.0,
         ),
-        None => swatch(None, el().fill(PAPER.color()), INK, 32.0),
+        false => swatch(None, el().fill(PAPER.color()), INK, 32.0),
     };
     row()
         .key(words::key("payee", at))

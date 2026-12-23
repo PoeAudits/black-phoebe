@@ -27,6 +27,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
             ..
         } => ("Back to every line", "Edit this line"),
     };
+    let stored = state.editing().map(|(_, line)| line);
     let header = parts::header(
         parts::back("back", back, |s: &mut State| s.leave()),
         row()
@@ -44,9 +45,8 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
                     )
                     .child(text(title).font(look::HEADING).color(INK.color())),
             ),
-        stored_line(state).map_or_else(el, |_| delete_button()),
+        stored.map_or_else(el, |_| delete_button()),
     );
-    let stored = stored_line(state);
     let ask = match form {
         Form::Add { ask } | Form::Edit { ask, .. } => ask,
     };
@@ -125,10 +125,6 @@ fn leave_question(discard: fn(&mut State, &mut Tx)) -> El {
             answer("leave-discard", "Discard changes", PAPER, discard),
         ],
     )
-}
-
-fn stored_line(state: &State) -> Option<&Line> {
-    state.editing().map(|(_, line)| line)
 }
 
 fn delete_question(line: &Line) -> El {
@@ -323,13 +319,11 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
             .child(note.w_full()),
     };
     let result = draft.line(house);
-    let heading = draft
-        .heading
-        .and_then(|id| store.ledger().heading(id).map(|h| (id, h)));
-    let mut status = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
-    status = match (&result, heading) {
+    let heading = draft.heading.and_then(|id| store.ledger().heading(id));
+    let status = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
+    let status = match (&result, heading) {
         (Err(error), _) if draft.tried => status.child(parts::problem(&error.to_string())),
-        (_, Some((_, h))) => status
+        (_, Some(h)) => status
             .child(
                 el().size(18.0, 18.0)
                     .radius(5.0)

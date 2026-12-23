@@ -1,4 +1,4 @@
-use rune::{El, TextStyle, Tx, el, row, text};
+use rune::{Color, El, TextStyle, Tx, el, row, text};
 
 use super::state::{Back, State};
 use super::words;
@@ -21,13 +21,54 @@ impl Width {
             Width::Page => 50.0,
         }
     }
+
+    fn look(self) -> Look {
+        match self {
+            Width::Panel => Look {
+                payee_w: 128.0,
+                date_w: 80.0,
+                amount_w: 96.0,
+                gap: 12.0,
+                payee: look::style(17.0, 600.0),
+                note: look::style(16.0, 450.0),
+                date: look::style(15.0, 450.0),
+                amount: look::style(18.0, 650.0),
+                rest: INK.alpha(0.0),
+                mark: INK.alpha(0.07),
+                hover: INK.alpha(0.04),
+                scope: "page",
+            },
+            Width::Page => Look {
+                payee_w: 280.0,
+                date_w: 130.0,
+                amount_w: 200.0,
+                gap: 24.0,
+                payee: look::STRONG,
+                note: look::NOTE,
+                date: look::SMALL,
+                amount: look::LINE_AMOUNT,
+                rest: PAPER.color(),
+                mark: INK.tint(0.07).color(),
+                hover: INK.tint(0.04).color(),
+                scope: "every-line",
+            },
+        }
+    }
 }
 
-struct Fonts {
+struct Look {
+    payee_w: f32,
+    date_w: f32,
+    amount_w: f32,
+    gap: f32,
     payee: TextStyle,
     note: TextStyle,
     date: TextStyle,
     amount: TextStyle,
+    rest: Color,
+    mark: Color,
+    hover: Color,
+    scope: &'static str,
 }
 
 pub(super) struct Entry<'a> {
@@ -50,46 +91,21 @@ pub(super) fn view(entry: Entry) -> El {
         from,
         width,
     } = entry;
-    let (payee_w, date_w, amount_w, gap) = match width {
-        Width::Panel => (128.0, 80.0, 96.0, 12.0),
-        Width::Page => (280.0, 130.0, 200.0, 24.0),
-    };
-    let fonts = match width {
-        Width::Panel => Fonts {
-            payee: look::style(17.0, 600.0),
-            note: look::style(16.0, 450.0),
-            date: look::style(15.0, 450.0),
-            amount: look::style(18.0, 650.0),
-        },
-        Width::Page => Fonts {
-            payee: look::STRONG,
-            note: look::NOTE,
-            date: look::SMALL,
-            amount: look::LINE_AMOUNT,
-        },
-    };
-    let (rest, mark, hover) = match width {
-        Width::Panel => (INK.alpha(0.0), INK.alpha(0.07), INK.alpha(0.04)),
-        Width::Page => (
-            PAPER.color(),
-            INK.tint(0.07).color(),
-            INK.tint(0.04).color(),
-        ),
-    };
+    let look = width.look();
     let name = words::shown_name(&line.payee);
     let who = text(name.clone())
         .key("payee")
-        .font(fonts.payee)
+        .font(look.payee)
         .color(match line.payee.trim().is_empty() {
             true => INK_3.color(),
             false => INK.color(),
         })
-        .w(payee_w)
+        .w(look.payee_w)
         .truncate();
     let note = (!line.note.is_empty()).then(|| {
         text(line.note.clone())
             .key("note")
-            .font(fonts.note)
+            .font(look.note)
             .color(INK_2.color())
             .truncate()
     });
@@ -100,10 +116,7 @@ pub(super) fn view(entry: Entry) -> El {
             .fill(look::heading(h.colour).color())
     });
     let key = words::key("line", id);
-    let scope = match width {
-        Width::Panel => "page",
-        Width::Page => "every-line",
-    };
+    let scope = look.scope;
     let shown = row().key(key.clone());
     let shown = match marked {
         true => shown
@@ -116,26 +129,31 @@ pub(super) fn view(entry: Entry) -> El {
         .w_full()
         .h(width.height())
         .px(14.0)
-        .gap(gap)
+        .gap(look.gap)
         .center_y()
         .radius(12.0)
-        .fill(if marked { mark } else { rest })
-        .hover_fill(hover)
+        .fill(if marked { look.mark } else { look.rest })
+        .hover_fill(look.hover)
         .on_press(move |s: &mut State| s.start_edit(id, from))
         .children(disc)
         .child(who)
         .child(row().grow(1.0).min_w(0.0).children(note))
-        .child(row().w(date_w).justify_end().children(line.date.map(|d| {
-            text(d.to_string())
-                .key("date")
-                .font(fonts.date)
-                .color(INK_3.color())
-        })))
         .child(
             row()
-                .min_w(amount_w)
+                .w(look.date_w)
                 .justify_end()
-                .child(amount(line, heading, fonts.amount)),
+                .children(line.date.map(|d| {
+                    text(d.to_string())
+                        .key("date")
+                        .font(look.date)
+                        .color(INK_3.color())
+                })),
+        )
+        .child(
+            row()
+                .min_w(look.amount_w)
+                .justify_end()
+                .child(amount(line, heading, look.amount)),
         )
 }
 
