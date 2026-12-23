@@ -58,6 +58,8 @@ pub enum Action {
     AddHeading(Heading),
     EditHeading(HeadingId, Heading),
     AddLine(Line),
+    EditLine(LineId, Line),
+    DeleteLine(LineId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub enum Applied {
     HeadingAdded(HeadingId),
     HeadingEdited(HeadingId),
     LineAdded(LineId),
+    LineEdited(LineId),
+    LineDeleted(LineId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -75,6 +79,8 @@ pub enum ActionError {
     NoSuchHouse(HouseId),
     #[error("{0} is not in the book")]
     NoSuchHeading(HeadingId),
+    #[error("{0} is not in the book")]
+    NoSuchLine(LineId),
     #[error(transparent)]
     Breaks(#[from] CheckError),
 }
@@ -269,6 +275,15 @@ impl Ledger {
                 let id = LineId(self.take_id());
                 self.lines.insert(id, line);
                 Ok(Applied::LineAdded(id))
+            }
+            Action::EditLine(id, line) => {
+                let slot = self.lines.get_mut(&id).ok_or(ActionError::NoSuchLine(id))?;
+                *slot = line;
+                Ok(Applied::LineEdited(id))
+            }
+            Action::DeleteLine(id) => {
+                self.lines.remove(&id).ok_or(ActionError::NoSuchLine(id))?;
+                Ok(Applied::LineDeleted(id))
             }
         }
     }

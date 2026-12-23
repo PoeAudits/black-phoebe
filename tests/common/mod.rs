@@ -1,8 +1,8 @@
 use std::fmt::Debug;
 
 use black_phoebe::ledger::{
-    Action, Amount, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Ledger, Line, Miles,
-    Money,
+    Action, Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, House, HouseId, Ledger,
+    Line, LineId, Miles, Money,
 };
 use proptest::arbitrary::any;
 use proptest::collection::vec;
@@ -25,12 +25,15 @@ pub enum Step {
     AddHeading(Heading),
     EditHeading(Pick<HeadingId>, Heading),
     AddLine(Pick<HouseId>, Pick<HeadingId>, Line),
+    EditLine(Pick<LineId>, Pick<HouseId>, Pick<HeadingId>, Line),
+    DeleteLine(Pick<LineId>),
 }
 
 impl Step {
     pub fn action(&self, ledger: &Ledger) -> Action {
         let houses = || ledger.houses().map(|(id, _)| id).collect::<Vec<_>>();
         let headings = || ledger.headings().map(|(id, _)| id).collect::<Vec<_>>();
+        let lines = || line_ids(ledger);
         match self {
             Step::AddHouse(house) => Action::AddHouse(house.clone()),
             Step::Open(house) => Action::OpenHouse(resolve(house, &houses())),
@@ -43,8 +46,21 @@ impl Step {
                 heading: resolve(heading, &headings()),
                 ..line.clone()
             }),
+            Step::EditLine(id, house, heading, line) => Action::EditLine(
+                resolve(id, &lines()),
+                Line {
+                    house: resolve(house, &houses()),
+                    heading: resolve(heading, &headings()),
+                    ..line.clone()
+                },
+            ),
+            Step::DeleteLine(id) => Action::DeleteLine(resolve(id, &lines())),
         }
     }
+}
+
+pub fn line_ids(ledger: &Ledger) -> Vec<LineId> {
+    ledger.lines(&Filter::default()).map(|(id, _)| id).collect()
 }
 
 pub fn steps() -> impl Strategy<Value = Vec<Step>> {
@@ -73,6 +89,8 @@ fn step() -> impl Strategy<Value = Step> {
         2 => heading().prop_map(Step::AddHeading),
         1 => (pick(), heading()).prop_map(|(id, heading)| Step::EditHeading(id, heading)),
         6 => (pick(), pick(), line()).prop_map(|(house, heading, line)| Step::AddLine(house, heading, line)),
+        2 => (pick(), pick(), pick(), line()).prop_map(|(id, house, heading, line)| Step::EditLine(id, house, heading, line)),
+        1 => pick().prop_map(Step::DeleteLine),
     ]
 }
 

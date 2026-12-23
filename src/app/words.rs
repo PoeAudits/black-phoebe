@@ -124,6 +124,9 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => {
             "That heading is not in the book any more, so nothing was saved.".to_owned()
         }
+        ApplyError::Rejected(ActionError::NoSuchLine(_)) => {
+            "That line is not in the book any more, so nothing was changed.".to_owned()
+        }
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
             "That could not be saved, so nothing was changed. Try again in a moment. ({save})"

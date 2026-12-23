@@ -12,7 +12,11 @@ impl Recent {
     pub fn note(&mut self, applied: Applied) -> bool {
         let id = match applied {
             Applied::HouseAdded(id) | Applied::HouseOpened(id) => id,
-            Applied::HeadingAdded(_) | Applied::HeadingEdited(_) | Applied::LineAdded(_) => {
+            Applied::HeadingAdded(_)
+            | Applied::HeadingEdited(_)
+            | Applied::LineAdded(_)
+            | Applied::LineEdited(_)
+            | Applied::LineDeleted(_) => {
                 return false;
             }
         };

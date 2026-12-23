@@ -214,6 +214,58 @@ fn a_credit_subtracts_and_miles_never_count_in_the_basis() {
 }
 
 #[test]
+fn editing_a_line_moves_it_to_another_house_and_heading_in_its_old_place() {
+    let mut ledger = Ledger::default();
+    let pike = add_house(&mut ledger, "Pike");
+    let wren = add_house(&mut ledger, "Wren");
+    let labor = add_heading(&mut ledger, "Labor");
+    let materials = add_heading(&mut ledger, "Materials");
+    for payee in ["Marco", "Home Depot", "Ace"] {
+        add_line(
+            &mut ledger,
+            line(pike, labor, Amount::Money(money(1_000)), payee),
+        );
+    }
+    let ids: Vec<_> = ledger.lines(&Filter::default()).map(|(id, _)| id).collect();
+    let moved = line(wren, materials, Amount::Money(money(16_087)), "Home Depot");
+    assert_eq!(
+        ledger.apply(Action::EditLine(ids[1], moved.clone())),
+        Ok(Applied::LineEdited(ids[1]))
+    );
+    let now: Vec<_> = ledger.lines(&Filter::default()).collect();
+    assert_eq!(now.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+    assert_eq!(now[1].1, &moved);
+    assert_eq!(ledger.totals(&Filter::house(pike)).basis(), money(2_000));
+    assert_eq!(
+        ledger.totals(&Filter::house(wren)).heading(materials).money,
+        money(16_087)
+    );
+}
+
+#[test]
+fn a_line_cannot_be_moved_to_a_house_that_is_not_there() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "Pike");
+    let labor = add_heading(&mut ledger, "Labor");
+    add_line(
+        &mut ledger,
+        line(house, labor, Amount::Money(money(500)), "Marco"),
+    );
+    let id = ledger
+        .lines(&Filter::default())
+        .map(|(id, _)| id)
+        .next()
+        .unwrap();
+    let before = ledger.clone();
+    let stranger = HouseId(999);
+    assert!(matches!(
+        ledger.apply(Action::EditLine(id, line(stranger, labor, Amount::Money(money(500)), ""))),
+        Err(ActionError::Breaks(CheckError::LineWithoutHouse { house, .. })) if house == stranger
+    ));
+    assert_eq!(ledger, before);
+}
+
+#[test]
 fn totals_for_one_house_leave_out_the_others() {
     let mut ledger = Ledger::default();
     let a = add_house(&mut ledger, "a");

@@ -3,10 +3,19 @@ mod common;
 use std::collections::BTreeSet;
 
 use black_phoebe::format;
-use black_phoebe::ledger::{Action, Amount, Applied, Filter, Ledger, Miles};
+use black_phoebe::ledger::{
+    Action, ActionError, Amount, Applied, Filter, Ledger, Line, LineId, Miles,
+};
 use black_phoebe::recent::Recent;
 use black_phoebe::store::Store;
-use common::{play, steps};
+use common::{line_ids, play, steps};
+
+fn stored_line(ledger: &Ledger, id: LineId) -> Option<Line> {
+    ledger
+        .lines(&Filter::default())
+        .find(|(found, _)| *found == id)
+        .map(|(_, line)| line.clone())
+}
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
@@ -30,7 +39,11 @@ proptest! {
                 Ok(applied) => {
                     prop_assert_eq!(ledger.check(), Ok(()));
                     let changed = before != ledger;
-                    prop_assert_eq!(changed, !matches!(applied, Applied::HouseOpened(_)));
+                    match applied {
+                        Applied::HouseOpened(_) => prop_assert!(!changed),
+                        Applied::LineEdited(_) => {}
+                        _ => prop_assert!(changed),
+                    }
                 }
                 Err(_) => prop_assert_eq!(&ledger, &before),
             }
@@ -61,8 +74,92 @@ proptest! {
                     let stored = ledger.lines(&all).find(|(found, _)| *found == id).map(|(_, l)| l.clone());
                     prop_assert_eq!(stored, Some(line));
                 }
+                (Action::EditLine(asked, line), Applied::LineEdited(id)) => {
+                    prop_assert_eq!(asked, id);
+                    prop_assert_eq!(stored_line(&ledger, id), Some(line));
+                }
+                (Action::DeleteLine(asked), Applied::LineDeleted(id)) => {
+                    prop_assert_eq!(asked, id);
+                    prop_assert_eq!(stored_line(&ledger, id), None);
+                }
                 (action, applied) => prop_assert!(false, "{action:?} gave {applied:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn editing_a_line_keeps_its_id_and_place_and_leaves_the_others_alone(steps in steps()) {
+        let mut ledger = Ledger::default();
+        for step in &steps {
+            let before = ledger.clone();
+            let action = step.action(&ledger);
+            let Action::EditLine(id, line) = action.clone() else {
+                ledger.apply(action).ok();
+                continue;
+            };
+            if ledger.apply(action).is_err() {
+                continue;
+            }
+            prop_assert_eq!(line_ids(&ledger), line_ids(&before));
+            for (other, was) in before.lines(&Filter::default()) {
+                let wanted = if other == id { line.clone() } else { was.clone() };
+                prop_assert_eq!(stored_line(&ledger, other), Some(wanted));
+            }
+        }
+    }
+
+    #[test]
+    fn deleting_a_line_removes_just_it_and_takes_its_amount_off_the_totals(steps in steps()) {
+        let mut ledger = Ledger::default();
+        for step in &steps {
+            let before = ledger.clone();
+            let action = step.action(&ledger);
+            let Action::DeleteLine(id) = action else {
+                ledger.apply(action).ok();
+                continue;
+            };
+            let Some(gone) = stored_line(&before, id) else {
+                prop_assert_eq!(ledger.apply(action), Err(ActionError::NoSuchLine(id)));
+                prop_assert_eq!(&ledger, &before);
+                continue;
+            };
+            prop_assert_eq!(ledger.apply(action), Ok(Applied::LineDeleted(id)));
+            let left: Vec<_> = line_ids(&before).into_iter().filter(|other| *other != id).collect();
+            prop_assert_eq!(line_ids(&ledger), left);
+            let cents = match gone.amount {
+                Amount::Money(money) => money.cents(),
+                Amount::Miles(_) => 0,
+            };
+            for filter in [Filter::default(), Filter::house(gone.house)] {
+                let (was, now) = (before.totals(&filter), ledger.totals(&filter));
+                prop_assert_eq!(now.basis().cents(), was.basis().cents() - cents);
+                prop_assert_eq!(
+                    now.heading(gone.heading).money.cents(),
+                    was.heading(gone.heading).money.cents() - cents
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_that_is_not_there_gives_no_such_line_and_changes_nothing(steps in steps()) {
+        let mut ledger = Ledger::default();
+        for step in &steps {
+            let before = ledger.clone();
+            let action = step.action(&ledger);
+            let id = match &action {
+                Action::EditLine(id, _) | Action::DeleteLine(id) => *id,
+                _ => {
+                    ledger.apply(action).ok();
+                    continue;
+                }
+            };
+            let result = ledger.apply(action);
+            if line_ids(&before).contains(&id) {
+                continue;
+            }
+            prop_assert_eq!(result, Err(ActionError::NoSuchLine(id)));
+            prop_assert_eq!(&ledger, &before);
         }
     }
 
