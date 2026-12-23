@@ -2,7 +2,7 @@ use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
-    Ledger, Line, LineId, Money, Page, State, Store, open_in, scenes, spec, words,
+    Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
@@ -404,7 +404,7 @@ fn play(script: &str) -> Played {
 
 fn play_to(script: &str, stop: &str) -> Played {
     let folder = tempfile::tempdir().unwrap();
-    let state = State::new(open_in(folder.path().to_path_buf()));
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
     let app = App::new(spec()).init(move || state);
     let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
@@ -703,4 +703,45 @@ fn the_bar_everyone_else_script_opens_and_closes_the_full_list() {
     let end = play("bar-everyone-else");
     assert_eq!(end.text("payees-title").as_deref(), Some("Repairs"));
     assert_eq!(end.text("panel-title").as_deref(), Some("Repairs"));
+}
+
+const FAKE_HOME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/try-again-home");
+
+fn home_without_xdg(name: &'static str) -> Option<std::ffi::OsString> {
+    (name == "HOME").then(|| FAKE_HOME.into())
+}
+
+#[test]
+fn try_again_in_an_agent_run_without_xdg_never_opens_a_book_under_home() {
+    match std::fs::remove_dir_all(FAKE_HOME) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not clear {FAKE_HOME}: {error}"),
+    }
+    let state = State::new(Opener::Agent(home_without_xdg));
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    for _ in 0..3 {
+        tap(&mut rt, "try-again");
+        assert!(matches!(rt.state.book, Opened::Failed(_)));
+    }
+    assert!(!std::path::Path::new(FAKE_HOME).exists());
+}
+
+#[test]
+fn try_again_on_the_open_failed_scene_opens_a_fresh_practice_book() {
+    let (mut state, _) = scenes::practice(Fill::Empty);
+    let Some((_, open_failed)) = scenes::ALL.iter().find(|(name, _)| *name == "open-failed") else {
+        panic!("there is no open-failed scene");
+    };
+    open_failed(&mut state);
+    let app = App::new(spec()).init(move || state);
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    tap(&mut rt, "try-again");
+    let Opened::Ready(book) = &rt.state.book else {
+        panic!("try again did not open the practice book");
+    };
+    assert!(book.store.houses_by_recency().is_empty());
 }

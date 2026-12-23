@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use super::fixture::{self, Fill};
-use super::state::{Back, Book, Form, Kind, Opened, Page, Payees, State};
-use super::words::{self, Trouble};
+use super::state::{self, Back, Form, Kind, Opened, Opener, Page, Payees, State};
+use super::words;
 use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId};
 use crate::store::{OpenError, Store};
 
@@ -200,19 +200,8 @@ pub(super) const ALL: &[Scene] = &[
 ];
 
 pub(super) fn practice(fill: Fill) -> (State, Vec<HouseId>) {
-    match fixture::make(fill) {
-        Ok(made) => (
-            State::new(Opened::Ready(Book::new(made.store, Some(made.scratch)))),
-            made.houses,
-        ),
-        Err(error) => (
-            State::new(Opened::Failed(Trouble {
-                words: "The practice book could not be made.",
-                hint: error.to_string(),
-            })),
-            Vec::new(),
-        ),
-    }
+    let (book, houses) = state::practice(fill);
+    (State::opened(book, Opener::Practice(fill)), houses)
 }
 
 fn load(state: &mut State, fill: Fill) -> Vec<HouseId> {

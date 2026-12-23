@@ -1,6 +1,9 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
 use rune::TextEdit;
 
-use super::fixture::Scratch;
+use super::fixture::{self, Fill, Scratch};
 use super::words::{self, DateTextError, MilesTextError, Trouble};
 use crate::ledger::{
     Action, Amount, Applied, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Line,
@@ -11,6 +14,7 @@ use crate::store::Store;
 
 pub struct State {
     pub(super) book: Opened,
+    opener: Opener,
     pub(super) page: Page,
     pub(super) line: LineDraft,
     pub(super) heading: HeadingDraft,
@@ -206,29 +210,52 @@ impl LineDraft {
     }
 }
 
-pub(super) fn open() -> Opened {
-    match location::data_dir(std::env::var_os) {
-        Err(error) => Opened::Failed(words::location_problem(&error)),
-        Ok(dir) => open_in(dir),
+pub(super) type Lookup = fn(&'static str) -> Option<OsString>;
+
+pub(super) enum Opener {
+    Home(Lookup),
+    Agent(Lookup),
+    Folder(PathBuf),
+    Practice(Fill),
+}
+
+impl Opener {
+    fn open(&self) -> Opened {
+        match self {
+            Opener::Home(var) => match location::data_dir(var) {
+                Err(error) => Opened::Failed(words::location_problem(&error)),
+                Ok(dir) => Opener::Folder(dir).open(),
+            },
+            Opener::Agent(var) => {
+                let only_xdg =
+                    |name: &'static str| (name == "XDG_DATA_HOME").then(|| var(name)).flatten();
+                match location::data_dir(only_xdg) {
+                    Err(error) => Opened::Failed(words::agent_location_problem(&error)),
+                    Ok(dir) => Opener::Folder(dir).open(),
+                }
+            }
+            Opener::Folder(dir) => match Store::open(dir.clone()) {
+                Ok(store) => Opened::Ready(Book::new(store, None)),
+                Err(error) => Opened::Failed(words::open_problem(&error)),
+            },
+            Opener::Practice(fill) => practice(*fill).0,
+        }
     }
 }
 
-pub(super) fn open_for_agent() -> Opened {
-    let only_xdg = |name: &'static str| {
-        (name == "XDG_DATA_HOME")
-            .then(|| std::env::var_os(name))
-            .flatten()
-    };
-    match location::data_dir(only_xdg) {
-        Err(error) => Opened::Failed(words::agent_location_problem(&error)),
-        Ok(dir) => open_in(dir),
-    }
-}
-
-pub(super) fn open_in(dir: std::path::PathBuf) -> Opened {
-    match Store::open(dir) {
-        Ok(store) => Opened::Ready(Book::new(store, None)),
-        Err(error) => Opened::Failed(words::open_problem(&error)),
+pub(super) fn practice(fill: Fill) -> (Opened, Vec<HouseId>) {
+    match fixture::make(fill) {
+        Ok(made) => (
+            Opened::Ready(Book::new(made.store, Some(made.scratch))),
+            made.houses,
+        ),
+        Err(error) => (
+            Opened::Failed(Trouble {
+                words: "The practice book could not be made.",
+                hint: error.to_string(),
+            }),
+            Vec::new(),
+        ),
     }
 }
 
@@ -243,9 +270,14 @@ pub(super) fn today() -> Option<Date> {
 }
 
 impl State {
-    pub(super) fn new(book: Opened) -> State {
+    pub(super) fn new(opener: Opener) -> State {
+        State::opened(opener.open(), opener)
+    }
+
+    pub(super) fn opened(book: Opened, opener: Opener) -> State {
         State {
             book,
+            opener,
             page: Page::Houses,
             line: LineDraft::default(),
             heading: HeadingDraft::default(),
@@ -283,7 +315,7 @@ impl State {
     }
 
     pub(super) fn retry(&mut self) {
-        self.book = open();
+        self.book = self.opener.open();
         self.page = Page::Houses;
     }
 

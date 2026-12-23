@@ -16,7 +16,7 @@ mod words;
 pub use state::State;
 
 use fixture::Fill;
-use state::{Opened, Page};
+use state::{Opened, Opener, Page};
 
 #[cfg(test)]
 use crate::ledger::{
@@ -27,18 +27,16 @@ use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::open_in;
-#[cfg(test)]
 use state::{Ask, Back, Form};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
-        return State::new(state::open());
+        return State::new(Opener::Home(std::env::var_os));
     }
     if rune::tooling::Args::parse().scene.is_some() {
         return scenes::practice(Fill::Empty).0;
     }
-    State::new(state::open_for_agent())
+    State::new(Opener::Agent(std::env::var_os))
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
