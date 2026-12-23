@@ -960,3 +960,21 @@ fn a_refund_draws_no_block_beside_the_payments() {
         .count();
     assert_eq!(blocks, 2);
 }
+
+#[test]
+fn settings_that_cannot_be_read_are_told_and_the_book_still_opens() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("settings.json")).unwrap();
+    let state = State::new(Opener::Folder(folder.path().to_path_buf()));
+    let mut rt = app()
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    assert!(matches!(rt.state.book, Opened::Ready(_)));
+    assert!(rt.find("notice").is_some());
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|t| t.starts_with("The order of recent houses could not be read"))
+    );
+}

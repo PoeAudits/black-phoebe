@@ -6,7 +6,7 @@ use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
     HeadingId, House, HouseId, Ledger, Line, Miles, Money,
 };
-use black_phoebe::store::{ApplyError, BackupError, OpenError, SaveError, Store};
+use black_phoebe::store::{ApplyError, BackupError, OpenError, SaveError, SettingsError, Store};
 
 const VERSION_1_BOOK: &str = r#"{
   "app": "black-phoebe",
@@ -338,4 +338,75 @@ fn a_failed_copy_does_not_stop_the_save_and_is_reported() {
         Store::open(dir.path().to_owned()).unwrap()
     };
     assert_eq!(reopened.ledger().houses().count(), 2);
+}
+
+fn settings_file(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+
+#[test]
+fn no_settings_yet_is_no_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    assert!(store.settings_problem().is_none());
+}
+
+#[test]
+fn settings_that_cannot_be_read_open_the_book_and_say_so() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(settings_file(dir.path())).unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    assert!(matches!(
+        store.settings_problem(),
+        Some(SettingsError::Read { .. })
+    ));
+}
+
+#[test]
+fn settings_that_are_not_settings_open_the_book_and_say_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let houses = {
+        let mut store = Store::open(dir.path().to_owned()).unwrap();
+        let first = add_house(&mut store, "1 First");
+        let second = add_house(&mut store, "2 Second");
+        vec![first, second]
+    };
+    fs::write(settings_file(dir.path()), "not json").unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    assert!(matches!(
+        store.settings_problem(),
+        Some(SettingsError::Parse { .. })
+    ));
+    assert_eq!(store.houses_by_recency().len(), houses.len());
+}
+
+#[test]
+fn settings_that_cannot_be_written_still_save_the_change_and_say_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
+    add_house(&mut store, "1 First");
+    assert!(matches!(
+        store.settings_problem(),
+        Some(SettingsError::Write(SaveError::WriteTemp { .. }))
+    ));
+    let reopened = {
+        drop(store);
+        Store::open(dir.path().to_owned()).unwrap()
+    };
+    assert_eq!(reopened.ledger().houses().count(), 1);
+}
+
+#[test]
+fn a_settings_write_that_works_again_clears_the_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    let blocker = dir.path().join("settings.json.tmp");
+    fs::create_dir(&blocker).unwrap();
+    let first = add_house(&mut store, "1 First");
+    assert!(store.settings_problem().is_some());
+    fs::remove_dir(&blocker).unwrap();
+    add_house(&mut store, "2 Second");
+    store.apply(Action::OpenHouse(first)).unwrap();
+    assert!(store.settings_problem().is_none());
 }

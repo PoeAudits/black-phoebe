@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::ledger::{ActionError, Amount, CheckError, Date, Line, Miles, Money, MoneyError};
 use crate::location::LocationError;
-use crate::store::{ApplyError, OpenError};
+use crate::store::{ApplyError, OpenError, SettingsError};
 
 pub fn whole(money: Money) -> String {
     let dollars = (money.cents().unsigned_abs() + 50) / 100;
@@ -199,6 +199,17 @@ pub fn parse_date(text: &str) -> Result<Option<Date>, DateTextError> {
     Date::new(year, month, day)
         .map(Some)
         .map_err(|_| DateTextError::NoSuchDay)
+}
+
+pub fn settings_problem(error: &SettingsError) -> &'static str {
+    match error {
+        SettingsError::Read { .. } | SettingsError::Parse { .. } => {
+            "The order of recent houses could not be read, so they are shown in the usual order. Your work is safe."
+        }
+        SettingsError::Encode(_) | SettingsError::Write(_) => {
+            "The order of recent houses could not be saved. Your work is still saved."
+        }
+    }
 }
 
 pub fn money_problem(error: &MoneyError) -> &'static str {

@@ -1,7 +1,7 @@
 use rune::{Align, El, ScrollSpec, TextEdit, TextStyle, col, el, row, text, text_input};
 
 use super::state::State;
-use super::words::Trouble;
+use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
 use crate::ledger::{Heading, HouseId};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, Srgb, WHITE};
@@ -230,7 +230,11 @@ fn notice(state: &State) -> Option<El> {
     let backup = state.store().and_then(Store::backup_problem).map(|_| {
         "Today's spare copy of the book could not be made. Your work is still saved.".to_owned()
     });
-    let words = state.notice.clone().or(backup)?;
+    let settings = state
+        .store()
+        .and_then(Store::settings_problem)
+        .map(|problem| words::settings_problem(problem).to_owned());
+    let words = state.notice.clone().or(backup).or(settings)?;
     Some(
         row().key("notice").w_full().px(SIDE).pb(12.0).child(
             row()

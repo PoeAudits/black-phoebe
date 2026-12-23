@@ -22,6 +22,7 @@ pub struct Store {
     ledger: Ledger,
     recent: Recent,
     backup: Option<BackupError>,
+    settings: Option<Box<SettingsError>>,
     _lock: File,
 }
 
@@ -61,6 +62,21 @@ pub enum ApplyError {
     Rejected(#[from] ActionError),
     #[error("the change was not saved, so it was not made: {0}")]
     NotSaved(#[from] SaveError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("could not read {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error("{path} cannot be read as settings: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("could not write the settings as JSON: {0}")]
+    Encode(serde_json::Error),
+    #[error("could not save the settings: {0}")]
+    Write(SaveError),
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -103,16 +119,16 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ledger::default(),
             Err(source) => return Err(OpenError::Read { path, source }),
         };
-        let recent = fs::read_to_string(dir.join(SETTINGS))
-            .ok()
-            .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-            .unwrap_or_default()
-            .recent;
+        let (recent, settings) = match read_settings(&dir) {
+            Ok(settings) => (settings.recent, None),
+            Err(problem) => (Recent::default(), Some(Box::new(problem))),
+        };
         Ok(Store {
             dir,
             ledger,
             recent,
             backup: None,
+            settings,
             _lock: lock,
         })
     }
@@ -123,6 +139,10 @@ impl Store {
 
     pub fn backup_problem(&self) -> Option<&BackupError> {
         self.backup.as_ref()
+    }
+
+    pub fn settings_problem(&self) -> Option<&SettingsError> {
+        self.settings.as_deref()
     }
 
     pub fn houses_by_recency(&self) -> Vec<(HouseId, &House)> {
@@ -141,15 +161,28 @@ impl Store {
             self.ledger = next;
         }
         if self.recent.note(applied) {
-            let settings = Settings {
-                recent: self.recent.clone(),
-            };
-            if let Ok(text) = serde_json::to_string(&settings) {
-                let _ = write(&self.dir, SETTINGS, &text);
-            }
+            self.settings = save_settings(&self.dir, &self.recent).err().map(Box::new);
         }
         Ok(applied)
     }
+}
+
+fn read_settings(dir: &Path) -> Result<Settings, SettingsError> {
+    let path = dir.join(SETTINGS);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(source) => return Err(SettingsError::Read { path, source }),
+    };
+    serde_json::from_str(&text).map_err(|source| SettingsError::Parse { path, source })
+}
+
+fn save_settings(dir: &Path, recent: &Recent) -> Result<(), SettingsError> {
+    let settings = Settings {
+        recent: recent.clone(),
+    };
+    let text = serde_json::to_string(&settings).map_err(SettingsError::Encode)?;
+    write(dir, SETTINGS, &text).map_err(SettingsError::Write)
 }
 
 fn write(dir: &Path, name: &str, text: &str) -> Result<(), SaveError> {
