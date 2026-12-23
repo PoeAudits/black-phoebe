@@ -81,48 +81,40 @@ pub(super) fn view(state: &State, house: HouseId, form: Form) -> El {
         .radius(28.0)
         .fill(PAPER.color())
         .border(1.0, look::line())
-        .child(
-            col()
-                .gap(14.0)
-                .child(parts::label("Name"))
-                .child(parts::field(
-                    "heading-name",
-                    &draft.name,
-                    "Like Repairs, Materials or Taxes",
-                    |s: &mut State| &mut s.heading.name,
-                )),
-        )
-        .child(
-            col().gap(14.0).child(parts::label("Colour")).child(
-                el().w(386.0)
-                    .equal_columns(5)
-                    .gaps(14.0, 14.0)
-                    .children(swatches),
+        .child(parts::labelled(
+            parts::label("Name"),
+            parts::field(
+                "heading-name",
+                &draft.name,
+                "Like Repairs, Materials or Taxes",
+                |s: &mut State| &mut s.heading.name,
             ),
-        )
-        .child(
-            col().gap(14.0).child(parts::label("Drawing")).child(
-                el().w_full()
-                    .equal_columns(4)
-                    .gaps(12.0, 12.0)
-                    .children(tiles),
+        ))
+        .child(parts::labelled(
+            parts::label("Colour"),
+            el().w(386.0)
+                .equal_columns(5)
+                .gaps(14.0, 14.0)
+                .children(swatches),
+        ))
+        .child(parts::labelled(
+            parts::label("Drawing"),
+            el().w_full()
+                .equal_columns(4)
+                .gaps(12.0, 12.0)
+                .children(tiles),
+        ))
+        .child(parts::save_row(
+            row().grow(1.0).children(
+                (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
             ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(20.0)
-                .center_y()
-                .child(row().grow(1.0).children(
-                    (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
-                ))
-                .child(parts::save_button(
-                    "save-heading",
-                    "Save heading",
-                    !blank,
-                    move |s: &mut State| s.save_heading(house, form),
-                )),
-        );
+            parts::save_button(
+                "save-heading",
+                "Save heading",
+                !blank,
+                move |s: &mut State| s.save_heading(house, form),
+            ),
+        ));
     let shown = if blank {
         "New heading".to_owned()
     } else {

@@ -48,7 +48,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
     );
     let rows = rows(store, house);
     if rows.is_empty() {
-        return parts::list_screen(state, header, empty());
+        return parts::frame(state, header, empty());
     }
     let list = col().key("every-line").scroll(ScrollSpec::default()).child(
         col()
@@ -59,7 +59,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
             .pb(56.0)
             .children(rows.iter().map(|r| shown(state, r))),
     );
-    parts::list_screen(state, header, list)
+    parts::frame(state, header, list)
 }
 
 type Section<'a> = (HeadingId, &'a Heading, Vec<(LineId, &'a Line)>);

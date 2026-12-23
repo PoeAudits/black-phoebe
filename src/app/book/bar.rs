@@ -1,8 +1,7 @@
 use rune::{El, col, el, row, text};
 
-use super::super::state::State;
 use super::super::words;
-use super::{INK_LINE, Share, ring_disc, widths};
+use super::{INK_LINE, Share, heading_button, ring_disc, wash, widths};
 use crate::ledger::{HeadingId, HouseId};
 use crate::look::{self, INK, INK_2, Srgb};
 
@@ -112,35 +111,35 @@ pub(super) fn view(
 
 fn callout(house: HouseId, piece: &Piece, from_right: f32) -> El {
     let share = piece.share;
-    let id = share.id;
     let full = look::heading(share.heading.colour);
-    row()
-        .key(words::key("bar-label", id))
-        .label(format!("{} {}", share.heading.name, piece.percent))
-        .focusable(true)
-        .hover_group_shared(words::key("heading", id))
-        .h(CALLOUT)
-        .gap(8.0)
-        .center_y()
-        .pr(from_right + 10.0)
-        .on_press(move |s: &mut State| s.pick_heading(house, id))
-        .child(
-            el().size(14.0, 14.0)
-                .radius(4.0)
-                .fill(full.color())
-                .border(2.0, INK_LINE.color()),
-        )
-        .child(
-            text(share.heading.name.clone())
-                .font(look::style(15.0, 520.0))
-                .color(INK_2.color())
-                .max_lines(1),
-        )
-        .child(
-            text(piece.percent.clone())
-                .font(look::style(15.0, 720.0))
-                .color(INK.color()),
-        )
+    heading_button(
+        row(),
+        "bar-label",
+        house,
+        share.id,
+        format!("{} {}", share.heading.name, piece.percent),
+    )
+    .h(CALLOUT)
+    .gap(8.0)
+    .center_y()
+    .pr(from_right + 10.0)
+    .child(
+        el().size(14.0, 14.0)
+            .radius(4.0)
+            .fill(full.color())
+            .border(2.0, INK_LINE.color()),
+    )
+    .child(
+        text(share.heading.name.clone())
+            .font(look::style(15.0, 520.0))
+            .color(INK_2.color())
+            .max_lines(1),
+    )
+    .child(
+        text(piece.percent.clone())
+            .font(look::style(15.0, 720.0))
+            .color(INK.color()),
+    )
 }
 
 fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, last: bool) -> El {
@@ -195,20 +194,17 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
         .fill(INK_LINE.color())
         .child(label.fill(face.color()))
         .child(el().w_full().h(lip_h - 2.0).fill(lip.color()));
-    let block = col()
-        .key(words::key("bar-segment", id))
-        .label(format!("{} {}", share.heading.name, piece.percent))
-        .focusable(true)
-        .hover_group_shared(words::key("heading", id))
-        .w(piece.width)
-        .fill(INK_LINE.color())
-        .on_press(move |s: &mut State| s.pick_heading(house, id))
-        .child(inside)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(INK.alpha(0.08))
-                .group_opacity(0.0, 1.0),
-        );
+    let block = heading_button(
+        col(),
+        "bar-segment",
+        house,
+        id,
+        format!("{} {}", share.heading.name, piece.percent),
+    )
+    .w(piece.width)
+    .fill(INK_LINE.color())
+    .child(inside)
+    .child(wash(0.08));
     match picked {
         true => block
             .corners(ends(9.0))

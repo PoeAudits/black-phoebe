@@ -1,4 +1,4 @@
-use rune::{Align, El, ScrollSpec, TextEdit, TextStyle, col, el, row, text, text_input};
+use rune::{Align, Color, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
 use super::state::State;
 use super::words::{self, Trouble};
@@ -12,23 +12,38 @@ pub(super) const BOTTOM: f32 = 28.0;
 const SLOT: f32 = 300.0;
 
 pub(super) fn screen(state: &State, header: El, body: El) -> El {
+    frame(
+        state,
+        header,
+        col()
+            .key("page")
+            .scroll(ScrollSpec::default())
+            .child(body.w_full().px(SIDE).pb(BOTTOM)),
+    )
+}
+
+pub(super) fn frame(state: &State, header: El, middle: El) -> El {
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
-        .gradient(Srgb::hex(0xf7eadb).color(), CREAM.color())
+        .gradient(look::DAWN.color(), CREAM.color())
         .child(header)
         .children(notice(state))
-        .child(
-            col()
-                .key("page")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(body.w_full().px(SIDE).pb(BOTTOM)),
-        )
+        .child(middle.w_full().grow(1.0).min_h(0.0))
         .children(done(state))
+}
+
+fn dismiss(key: &str, hover: Color, ink: Color, size: f32, go: fn(&mut State)) -> El {
+    el().key(key)
+        .label("Dismiss")
+        .focusable(true)
+        .size(40.0, 40.0)
+        .radius(20.0)
+        .center()
+        .hover_fill(hover)
+        .on_press(go)
+        .child(art::icon(Icon::Close, ink).size(size, size))
 }
 
 fn done(state: &State) -> Option<El> {
@@ -57,17 +72,13 @@ fn done(state: &State) -> Option<El> {
                 .min_w(0.0)
                 .wrap(),
         )
-        .child(
-            el().key("done-close")
-                .label("Dismiss")
-                .focusable(true)
-                .size(40.0, 40.0)
-                .radius(20.0)
-                .center()
-                .hover_fill(CREAM.alpha(0.14))
-                .on_press(|s: &mut State| s.done = None)
-                .child(art::icon(Icon::Close, CREAM.color()).size(20.0, 20.0)),
-        );
+        .child(dismiss(
+            "done-close",
+            CREAM.alpha(0.14),
+            CREAM.color(),
+            20.0,
+            |s| s.done = None,
+        ));
     Some(
         row()
             .pin(Some(beside), Some(20.0), Some(beside), None)
@@ -122,7 +133,7 @@ pub(super) fn dark_button(
         .gap(14.0)
         .center_y()
         .fill(INK.color())
-        .hover_fill(Srgb::hex(0x3a322d).color())
+        .hover_fill(look::DARK_HOVER.color())
         .press_scale(0.98)
         .on_press(go)
         .child(
@@ -159,23 +170,7 @@ pub(super) fn save_button(
         .press_scale(0.98)
         .on_press(go)
         .child(art::icon(Icon::Check, ink).size(24.0, 24.0))
-        .child(text(words).font(style_button_big()).color(ink))
-}
-
-pub(super) fn list_screen(state: &State, header: El, list: El) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .gradient(Srgb::hex(0xf7eadb).color(), CREAM.color())
-        .child(header)
-        .children(notice(state))
-        .child(list.w_full().grow(1.0).min_h(0.0))
-        .children(done(state))
-}
-
-const fn style_button_big() -> TextStyle {
-    look::style(22.0, 650.0)
+        .child(text(words).font(look::style(22.0, 650.0)).color(ink))
 }
 
 pub(super) fn eyebrow(words: impl Into<String>) -> El {
@@ -186,6 +181,19 @@ pub(super) fn eyebrow(words: impl Into<String>) -> El {
 
 pub(super) fn label(words: &str) -> El {
     text(words).font(look::STRONG).color(INK.color())
+}
+
+pub(super) fn labelled(label: El, field: El) -> El {
+    col().gap(14.0).child(label).child(field)
+}
+
+pub(super) fn save_row(status: El, button: El) -> El {
+    row()
+        .w_full()
+        .gap(20.0)
+        .center_y()
+        .child(status)
+        .child(button)
 }
 
 pub(super) fn field(
@@ -248,17 +256,13 @@ fn notice(state: &State) -> Option<El> {
                         .wrap()
                         .grow(1.0),
                 )
-                .child(
-                    el().key("notice-close")
-                        .label("Dismiss")
-                        .focusable(true)
-                        .size(40.0, 40.0)
-                        .radius(20.0)
-                        .center()
-                        .hover_fill(INK.alpha(0.08))
-                        .on_press(|s: &mut State| s.notice = None)
-                        .child(art::icon(Icon::Close, INK_2.color()).size(22.0, 22.0)),
-                ),
+                .child(dismiss(
+                    "notice-close",
+                    INK.alpha(0.08),
+                    INK_2.color(),
+                    22.0,
+                    |s| s.notice = None,
+                )),
         ),
     )
 }
@@ -289,13 +293,16 @@ pub(super) fn trouble(trouble: &Trouble) -> El {
         ))
 }
 
-pub(super) fn thumb(store: &Store, house: HouseId, size: f32) -> El {
-    let look = store
+pub(super) fn house_look(store: &Store, house: HouseId) -> HouseLook {
+    store
         .ledger()
         .houses()
         .position(|(id, _)| id == house)
-        .map_or(HouseLook::Craftsman, HouseLook::nth);
-    art::house(look, Frame::Thumb)
+        .map_or(HouseLook::Craftsman, HouseLook::nth)
+}
+
+pub(super) fn thumb(store: &Store, house: HouseId, size: f32) -> El {
+    art::house(house_look(store, house), Frame::Thumb)
         .size(size, size)
         .radius(size / 2.0)
         .clip_rounded(size / 2.0)

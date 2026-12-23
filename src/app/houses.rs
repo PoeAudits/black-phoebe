@@ -37,16 +37,15 @@ pub(super) fn view(state: &State, store: &Store) -> El {
     let body = if houses.is_empty() {
         empty()
     } else {
-        let look_of = |id: HouseId| {
-            store
-                .ledger()
-                .houses()
-                .position(|(other, _)| other == id)
-                .map_or(HouseLook::Craftsman, HouseLook::nth)
-        };
         let cards = houses.iter().map(|(id, house)| {
             let basis = store.ledger().totals(&Filter::house(*id)).basis();
-            card(*id, look_of(*id), &house.name, &house.town, basis)
+            card(
+                *id,
+                parts::house_look(store, *id),
+                &house.name,
+                &house.town,
+                basis,
+            )
         });
         el().w_full()
             .equal_columns(3)
@@ -69,7 +68,7 @@ fn continue_pill(id: HouseId, name: &str) -> El {
         .gap(18.0)
         .center_y()
         .fill(INK.color())
-        .hover_fill(Srgb::hex(0x3a322d).color())
+        .hover_fill(look::DARK_HOVER.color())
         .press_scale(0.98)
         .on_press(move |s: &mut State| s.open_house(id))
         .child(

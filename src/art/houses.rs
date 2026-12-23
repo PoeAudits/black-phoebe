@@ -2,7 +2,7 @@ use rune::{Color, Shape};
 
 use super::pen::{Affine, Pen};
 use super::{Frame, HouseLook};
-use crate::look::Srgb;
+use crate::look::{self, Srgb};
 
 const G: f32 = 236.0;
 
@@ -27,7 +27,7 @@ fn palette() -> Palette {
         hill: Srgb::hex(0xe5c6ac).color(),
         ground: Srgb::hex(0xd9ad8e).color(),
         wall: Srgb::hex(0xfbf3ea).color(),
-        roof: Srgb::hex(0xb65c3d).color(),
+        roof: look::ACCENT.color(),
         roof_dark: Srgb::hex(0x8c432c).color(),
         window: Srgb::hex(0xebc2a3).color(),
         door: Srgb::hex(0x6e3725).color(),

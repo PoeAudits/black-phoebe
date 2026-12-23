@@ -16,6 +16,20 @@ mod payees;
 const INK_LINE: Srgb = look::OUTLINE;
 const WIDE: f32 = 1312.0;
 
+fn heading_button(base: El, kind: &str, house: HouseId, id: HeadingId, label: String) -> El {
+    base.key(words::key(kind, id))
+        .label(label)
+        .focusable(true)
+        .hover_group_shared(words::key("heading", id))
+        .on_press(move |s: &mut State| s.pick_heading(house, id))
+}
+
+fn wash(alpha: f32) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(INK.alpha(alpha))
+        .group_opacity(0.0, 1.0)
+}
+
 fn widths(parts: &[i64], room: f32, least: f32) -> Vec<f32> {
     let count = parts.len().max(1) as f32;
     let least = least.min(room / count);

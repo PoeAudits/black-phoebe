@@ -23,49 +23,36 @@ pub(super) fn view(state: &State, store: &Store) -> El {
         .radius(28.0)
         .fill(PAPER.color())
         .border(1.0, look::line())
-        .child(
-            col()
-                .gap(14.0)
-                .child(parts::label("Name"))
-                .child(parts::field(
-                    "house-name",
-                    &draft.name,
-                    "The street address works well",
-                    |s: &mut State| &mut s.house.name,
-                )),
-        )
-        .child(
-            col()
-                .gap(14.0)
-                .child(
-                    row()
-                        .gap(10.0)
-                        .items_end()
-                        .child(parts::label("Town"))
-                        .child(text("optional").font(look::SMALL).color(INK_3.color())),
-                )
-                .child(parts::field(
-                    "house-town",
-                    &draft.town,
-                    "Town or city",
-                    |s: &mut State| &mut s.house.town,
-                )),
-        )
-        .child(
+        .child(parts::labelled(
+            parts::label("Name"),
+            parts::field(
+                "house-name",
+                &draft.name,
+                "The street address works well",
+                |s: &mut State| &mut s.house.name,
+            ),
+        ))
+        .child(parts::labelled(
             row()
-                .w_full()
-                .gap(20.0)
-                .center_y()
-                .child(row().grow(1.0).children(
-                    (blank && draft.tried).then(|| parts::problem("Give the house a name.")),
-                ))
-                .child(parts::save_button(
-                    "save-house",
-                    "Save house",
-                    !blank,
-                    |s: &mut State| s.save_house(),
-                )),
-        );
+                .gap(10.0)
+                .items_end()
+                .child(parts::label("Town"))
+                .child(text("optional").font(look::SMALL).color(INK_3.color())),
+            parts::field(
+                "house-town",
+                &draft.town,
+                "Town or city",
+                |s: &mut State| &mut s.house.town,
+            ),
+        ))
+        .child(parts::save_row(
+            row()
+                .grow(1.0)
+                .children((blank && draft.tried).then(|| parts::problem("Give the house a name."))),
+            parts::save_button("save-house", "Save house", !blank, |s: &mut State| {
+                s.save_house()
+            }),
+        ));
     let preview = col()
         .key("preview")
         .w(420.0)

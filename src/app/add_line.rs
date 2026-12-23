@@ -197,19 +197,17 @@ fn house_picker(store: &Store, chosen: HouseId) -> El {
             )
             .children(picked.then(|| art::icon(Icon::Check, ink).size(20.0, 20.0)))
     });
-    col()
-        .key("house-picker")
-        .gap(14.0)
-        .child(parts::label("House"))
-        .child(
-            row()
-                .role("radiogroup")
-                .label("House")
-                .w_full()
-                .flex_wrap()
-                .gaps(10.0, 10.0)
-                .children(houses),
-        )
+    parts::labelled(
+        parts::label("House"),
+        row()
+            .role("radiogroup")
+            .label("House")
+            .w_full()
+            .flex_wrap()
+            .gaps(10.0, 10.0)
+            .children(houses),
+    )
+    .key("house-picker")
 }
 
 fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
@@ -374,22 +372,18 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 .border(1.5, INK.alpha(0.16))
                 .border_dash(8.0, 7.0),
         )
-        .child(
-            row()
-                .w_full()
-                .gap(20.0)
-                .center_y()
-                .child(status)
-                .child(parts::save_button(
-                    "save",
-                    match form {
-                        Form::Add { .. } => "Save",
-                        Form::Edit { .. } => "Save changes",
-                    },
-                    result.is_ok(),
-                    |s: &mut State| s.save_line(),
-                )),
-        )
+        .child(parts::save_row(
+            status,
+            parts::save_button(
+                "save",
+                match form {
+                    Form::Add { .. } => "Save",
+                    Form::Edit { .. } => "Save changes",
+                },
+                result.is_ok(),
+                |s: &mut State| s.save_line(),
+            ),
+        ))
 }
 
 fn kind_choice(kind: Kind) -> El {
