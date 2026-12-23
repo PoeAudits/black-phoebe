@@ -150,8 +150,7 @@ impl Store {
     }
 
     pub fn apply(&mut self, action: Action) -> Result<Applied, ApplyError> {
-        let mut next = self.ledger.clone();
-        let applied = next.apply(action)?;
+        let (next, applied) = self.ledger.applied(action)?;
         if next != self.ledger {
             let text = format::encode(&next).map_err(SaveError::Encode)?;
             self.backup = backup::today()

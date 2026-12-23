@@ -135,11 +135,16 @@ pub struct Filter {
 
 impl Ledger {
     pub fn apply(&mut self, action: Action) -> Result<Applied, ActionError> {
+        let (next, applied) = self.applied(action)?;
+        *self = next;
+        Ok(applied)
+    }
+
+    pub fn applied(&self, action: Action) -> Result<(Ledger, Applied), ActionError> {
         let mut next = self.clone();
         let applied = next.change(action)?;
         next.check()?;
-        *self = next;
-        Ok(applied)
+        Ok((next, applied))
     }
 
     pub fn check(&self) -> Result<(), CheckError> {

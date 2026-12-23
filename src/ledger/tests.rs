@@ -89,6 +89,28 @@ fn bad_miles_say_why() {
 }
 
 #[test]
+fn an_applied_change_leaves_the_ledger_it_came_from() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let before = ledger.clone();
+    let Ok((next, Applied::HeadingAdded(heading))) =
+        ledger.applied(Action::AddHeading(self::heading("Labor")))
+    else {
+        panic!("the heading was not added");
+    };
+    assert_eq!(ledger, before);
+    assert!(next.heading(heading).is_some());
+    assert_eq!(
+        ledger.applied(Action::DeleteLine(super::LineId(9))),
+        Err(ActionError::NoSuchLine(super::LineId(9)))
+    );
+    assert_eq!(
+        ledger.applied(Action::OpenHouse(house)),
+        Ok((before, Applied::HouseOpened(house)))
+    );
+}
+
+#[test]
 fn a_new_heading_looks_unlike_the_ones_before_it() {
     let mut ledger = Ledger::default();
     assert_eq!(ledger.unused_look(), (Colour::Red, Drawing::Keys));
