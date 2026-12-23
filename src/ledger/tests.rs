@@ -426,10 +426,7 @@ fn a_running_total_for_a_person_is_added_up_from_their_lines() {
             line(house, labor, Amount::Money(money(cents)), payee),
         );
     }
-    assert_eq!(
-        ledger.totals(&Filter::payee("marco")).basis(),
-        money(1_100)
-    );
+    assert_eq!(ledger.totals(&Filter::payee("marco")).basis(), money(1_100));
     let marco_at_b = Filter {
         house: Some(b),
         ..Filter::payee("Marco")
@@ -442,14 +439,7 @@ fn payees_are_suggested_once_each_most_recent_first_in_his_wording() {
     let mut ledger = Ledger::default();
     let house = add_house(&mut ledger, "15 Willow Lane");
     let labor = add_heading(&mut ledger, "Labor");
-    for payee in [
-        "Home  Depot",
-        "Marco",
-        " ",
-        "home depot",
-        "Lowe's",
-        "MARCO",
-    ] {
+    for payee in ["Home  Depot", "Marco", " ", "home depot", "Lowe's", "MARCO"] {
         add_line(
             &mut ledger,
             line(house, labor, Amount::Money(money(1)), payee),
