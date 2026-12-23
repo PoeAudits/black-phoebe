@@ -1,9 +1,9 @@
-use proptest::prop_assert_eq;
 use proptest::proptest;
+use proptest::{prop_assert, prop_assert_eq};
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
-    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, person,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Paid, person,
 };
 
 fn money(cents: i64) -> Money {
@@ -420,13 +420,15 @@ fn paid_joins_spellings_of_one_payee_and_leaves_miles_out() {
     let paid = ledger.paid(&Filter::house(house));
     assert_eq!(paid.len(), 1);
     assert_eq!(paid[0].name, "home depot");
-    assert_eq!(paid[0].money, money(1_250));
+    assert_eq!(paid[0].paid, money(1_250));
+    assert_eq!(paid[0].credit, Money::default());
     assert_eq!(paid[0].lines, 2);
+    assert_eq!(paid[0].heading, labor);
 }
 
 proptest! {
     #[test]
-    fn paid_splits_every_dollar_of_a_house_by_payee_and_heading(
+    fn paid_groups_every_dollar_of_a_house_by_payee(
         rows in proptest::collection::vec((0usize..2, 0usize..6, 0i64..500_000, 0usize..3, proptest::bool::ANY), 0..40)
     ) {
         let mut ledger = Ledger::default();
@@ -452,21 +454,34 @@ proptest! {
                 Amount::Miles(_) => None,
             })
             .collect();
-        prop_assert_eq!(paid.iter().map(|p| p.money).sum::<Money>(), ledger.totals(&filter).basis());
+        prop_assert_eq!(paid.iter().map(Paid::money).sum::<Money>(), ledger.totals(&filter).basis());
         prop_assert_eq!(paid.iter().map(|p| p.lines).sum::<usize>(), money_lines.len());
+        for pair in paid.windows(2) {
+            prop_assert!(pair[0].money().cents() >= pair[1].money().cents());
+            prop_assert!(pair[0].person != pair[1].person);
+        }
         for a in &paid {
             prop_assert_eq!(&a.person, &person(&a.name));
-            let theirs: Vec<Money> = money_lines
+            let theirs: Vec<(HeadingId, Money)> = money_lines
                 .iter()
-                .filter(|(h, who, _)| *h == a.heading && *who == a.person)
-                .map(|(_, _, m)| *m)
+                .filter(|(_, who, _)| *who == a.person)
+                .map(|(h, _, m)| (*h, *m))
                 .collect();
             prop_assert_eq!(a.lines, theirs.len());
-            prop_assert_eq!(a.money, theirs.into_iter().sum::<Money>());
-            for b in &paid {
-                if a.person == b.person {
-                    prop_assert_eq!(&a.name, &b.name);
-                }
+            prop_assert_eq!(a.paid, theirs.iter().map(|(_, m)| *m).filter(|m| !m.is_credit()).sum::<Money>());
+            prop_assert_eq!(a.credit, theirs.iter().map(|(_, m)| *m).filter(|m| m.is_credit()).sum::<Money>());
+            prop_assert!(!a.paid.is_credit());
+            let under = |h: HeadingId| theirs.iter().filter(|(at, _)| *at == h).map(|(_, m)| *m).sum::<Money>();
+            let most = under(a.heading);
+            prop_assert!(theirs.iter().any(|(h, _)| *h == a.heading));
+            for (h, _) in &theirs {
+                prop_assert!(under(*h).cents() < most.cents() || (under(*h) == most && *h >= a.heading));
+            }
+        }
+        for heading in headings {
+            let narrow = Filter { heading: Some(heading), ..filter.clone() };
+            for p in ledger.paid(&narrow) {
+                prop_assert_eq!(p.heading, heading);
             }
         }
     }

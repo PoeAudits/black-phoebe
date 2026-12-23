@@ -100,7 +100,6 @@ pub(super) fn view(
             state,
             store,
             house,
-            &shares,
             open,
             room("payee-strip", 700.0),
         ))

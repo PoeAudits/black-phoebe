@@ -105,9 +105,24 @@ pub enum CheckError {
 pub struct Paid {
     pub person: String,
     pub name: String,
-    pub heading: HeadingId,
-    pub money: Money,
+    pub paid: Money,
+    pub credit: Money,
     pub lines: usize,
+    pub heading: HeadingId,
+}
+
+impl Paid {
+    pub fn money(&self) -> Money {
+        self.paid + self.credit
+    }
+}
+
+struct Person<'a> {
+    name: &'a str,
+    paid: Money,
+    credit: Money,
+    lines: usize,
+    by_heading: BTreeMap<HeadingId, Money>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -225,29 +240,48 @@ impl Ledger {
     }
 
     pub fn paid(&self, filter: &Filter) -> Vec<Paid> {
-        let mut names: BTreeMap<String, &str> = BTreeMap::new();
-        let mut sums: BTreeMap<(String, HeadingId), (Money, usize)> = BTreeMap::new();
+        let mut people: BTreeMap<String, Person> = BTreeMap::new();
         for (_, line) in self.lines(filter) {
             let Amount::Money(money) = line.amount else {
                 continue;
             };
-            let who = person(&line.payee);
-            names.insert(who.clone(), line.payee.trim());
-            let (sum, count) = sums.entry((who, line.heading)).or_default();
-            *sum = *sum + money;
-            *count += 1;
+            let sum = people.entry(person(&line.payee)).or_insert(Person {
+                name: "",
+                paid: Money::default(),
+                credit: Money::default(),
+                lines: 0,
+                by_heading: BTreeMap::new(),
+            });
+            sum.name = line.payee.trim();
+            match money.is_credit() {
+                true => sum.credit = sum.credit + money,
+                false => sum.paid = sum.paid + money,
+            }
+            sum.lines += 1;
+            let under = sum.by_heading.entry(line.heading).or_default();
+            *under = *under + money;
         }
-        sums.into_iter()
-            .map(|((who, heading), (money, lines))| Paid {
-                name: names
-                    .get(&who)
-                    .map_or_else(String::new, |n| (*n).to_owned()),
-                person: who,
-                heading,
-                money,
-                lines,
+        let mut rows: Vec<Paid> = people
+            .into_iter()
+            .filter_map(|(who, sum)| {
+                let (heading, _) = (sum.by_heading.iter())
+                    .min_by_key(|(_, money)| std::cmp::Reverse(money.cents()))?;
+                Some(Paid {
+                    person: who,
+                    name: sum.name.to_owned(),
+                    paid: sum.paid,
+                    credit: sum.credit,
+                    lines: sum.lines,
+                    heading: *heading,
+                })
             })
-            .collect()
+            .collect();
+        rows.sort_by(|a, b| {
+            (b.money().cents())
+                .cmp(&a.money().cents())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        rows
     }
 
     fn change(&mut self, action: Action) -> Result<Applied, ActionError> {

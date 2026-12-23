@@ -14,6 +14,8 @@ const ROW: f32 = 48.0;
 struct Group {
     name: String,
     money: Money,
+    paid: Money,
+    credit: Money,
     lines: usize,
     fill: Srgb,
     ink: Srgb,
@@ -23,11 +25,10 @@ pub(super) fn view(
     state: &State,
     store: &Store,
     house: HouseId,
-    shares: &[Share],
     open: Option<&Share>,
     room: f32,
 ) -> El {
-    let groups = groups(store, house, shares, open);
+    let groups = groups(store, house, open);
     let lines: usize = groups.iter().map(|g| g.lines).sum();
     let many = groups.len() > SHOWN + 1;
     let all = many && state.payees == Payees::All;
@@ -112,72 +113,36 @@ pub(super) fn view(
         .child(body)
 }
 
-fn groups(store: &Store, house: HouseId, shares: &[Share], open: Option<&Share>) -> Vec<Group> {
-    let paid = store.ledger().paid(&Filter {
+fn groups(store: &Store, house: HouseId, open: Option<&Share>) -> Vec<Group> {
+    let ledger = store.ledger();
+    let filter = Filter {
         heading: open.map(|s| s.id),
         ..Filter::house(house)
-    });
-    let mut groups: Vec<Group> = Vec::new();
-    match open {
-        Some(share) => {
-            let full = look::heading(share.heading.colour);
-            groups.extend(paid.into_iter().map(|p| Group {
-                name: p.name,
-                money: p.money,
-                lines: p.lines,
-                fill: full,
-                ink: full,
-            }));
-        }
-        None => {
-            let mut biggest: Vec<Money> = Vec::new();
-            let mut people: Vec<String> = Vec::new();
-            for p in paid {
-                let colour = shares
-                    .iter()
-                    .find(|s| s.id == p.heading)
-                    .map_or(INK_3, |s| look::heading(s.heading.colour));
-                match people.iter().position(|who| *who == p.person) {
-                    Some(at) => {
-                        let group = &mut groups[at];
-                        group.money = group.money + p.money;
-                        group.lines += p.lines;
-                        if p.money.cents() > biggest[at].cents() {
-                            biggest[at] = p.money;
-                            group.fill = colour;
-                            group.ink = colour;
-                        }
-                    }
-                    None => {
-                        biggest.push(p.money);
-                        people.push(p.person);
-                        groups.push(Group {
-                            name: p.name,
-                            money: p.money,
-                            lines: p.lines,
-                            fill: colour,
-                            ink: colour,
-                        });
-                    }
+    };
+    (ledger.paid(&filter).into_iter().enumerate())
+        .map(|(at, p)| {
+            let (fill, ink) = match open {
+                Some(share) => {
+                    let full = look::heading(share.heading.colour);
+                    (full.tint(TONES[at.min(SHOWN - 1)]), full)
                 }
+                None => {
+                    let colour = (ledger.heading(p.heading))
+                        .map_or(INK_3, |heading| look::heading(heading.colour));
+                    (colour, colour)
+                }
+            };
+            Group {
+                money: p.money(),
+                name: p.name,
+                paid: p.paid,
+                credit: p.credit,
+                lines: p.lines,
+                fill,
+                ink,
             }
-        }
-    }
-    groups.sort_by(|a, b| {
-        b.money
-            .cents()
-            .cmp(&a.money.cents())
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    if open.is_some() {
-        for (group, tone) in groups.iter_mut().zip(TONES) {
-            group.fill = group.fill.tint(tone);
-        }
-        for group in groups.iter_mut().skip(SHOWN) {
-            group.fill = group.fill.tint(TONES[SHOWN - 1]);
-        }
-    }
-    groups
+        })
+        .collect()
 }
 
 fn shown_name(name: &str) -> String {
@@ -544,37 +509,25 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
         heading: open.map(|s| s.id),
         ..Filter::house(house)
     };
-    let spent: Vec<(Money, String)> = ledger
+    let paid_lines: Vec<(Money, String)> = ledger
         .lines(&filter)
         .filter_map(|(_, l)| match l.amount {
-            Amount::Money(m) => Some((
+            Amount::Money(m) if m.cents() > 0 => Some((
                 m,
                 match l.note.is_empty() {
                     true => shown_name(&l.payee),
                     false => l.note.clone(),
                 },
             )),
-            Amount::Miles(_) => None,
+            Amount::Money(_) | Amount::Miles(_) => None,
         })
         .collect();
-    let paid: Money = spent
-        .iter()
-        .map(|(m, _)| *m)
-        .filter(|m| m.cents() > 0)
-        .sum();
-    let credit: Money = spent
-        .iter()
-        .map(|(m, _)| *m)
-        .filter(|m| m.is_credit())
-        .sum();
-    let paid_lines: Vec<&(Money, String)> = spent.iter().filter(|(m, _)| m.cents() > 0).collect();
+    let (paid, credit) = (group.paid, group.credit);
     let (full, on_full, share, share_ink) = match paid.cents() > 0 {
-        true => (
-            group.ink,
-            on(group.ink, group.ink),
-            format!("100% of {scope}"),
-            on(group.ink, group.ink),
-        ),
+        true => {
+            let ink = on(group.ink, group.ink);
+            (group.ink, ink, format!("100% of {scope}"), ink)
+        }
         false => (PAPER, INK, group.money.to_string(), CREDIT),
     };
     let face = row()
