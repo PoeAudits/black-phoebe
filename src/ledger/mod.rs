@@ -210,11 +210,11 @@ impl Ledger {
         let colour = Colour::ALL
             .into_iter()
             .find(|c| self.headings.values().all(|h| h.colour != *c))
-            .unwrap_or(Colour::ALL[0]);
+            .unwrap_or(Colour::Blue);
         let drawing = Drawing::ALL
             .into_iter()
             .find(|d| self.headings.values().all(|h| h.drawing != *d))
-            .unwrap_or(Drawing::ALL[0]);
+            .unwrap_or(Drawing::Keys);
         (colour, drawing)
     }
 

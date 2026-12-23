@@ -131,7 +131,7 @@ fn a_new_heading_looks_unlike_the_ones_before_it() {
                 || ledger.headings().count() >= Drawing::ALL.len()
         );
     }
-    assert_eq!(ledger.unused_look(), (Colour::Red, Drawing::Keys));
+    assert_eq!(ledger.unused_look(), (Colour::Blue, Drawing::Keys));
 }
 
 fn money(cents: i64) -> Money {
