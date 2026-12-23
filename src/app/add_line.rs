@@ -265,11 +265,12 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 .child(parts::label("Date"))
                 .child(text("if known").font(look::SMALL).color(INK_3.color()))
                 .child(el().grow(1.0))
-                .children(state.today.map(|today| {
-                    let shown = today.to_string();
-                    let chosen = draft.date.text.trim() == shown;
-                    chip("today", "Today", chosen, move |s: &mut State| {
-                        s.line.date.replace_text(&shown)
+                .children(state.today().map(|today| {
+                    let chosen = draft.date.text.trim() == today.to_string();
+                    chip("today", "Today", chosen, |s: &mut State| {
+                        if let Some(today) = s.today() {
+                            s.line.date.replace_text(today.to_string());
+                        }
                     })
                 })),
         )

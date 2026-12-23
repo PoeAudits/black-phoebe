@@ -21,7 +21,7 @@ pub struct State {
     pub(super) house: HouseDraft,
     pub(super) notice: Option<String>,
     pub(super) done: Option<String>,
-    pub(super) today: Option<Date>,
+    pub(super) clock: Clock,
     pub(super) sheet: usize,
     pub(super) reveal: Option<LineId>,
     pub(super) payees: Payees,
@@ -276,7 +276,9 @@ pub(super) fn practice(fill: Fill) -> (Opened, Vec<HouseId>) {
     }
 }
 
-pub(super) fn today() -> Option<Date> {
+pub(super) type Clock = fn() -> Option<Date>;
+
+fn calendar() -> Option<Date> {
     let now = jiff::Zoned::now().date();
     Date::new(
         u16::try_from(now.year()).ok()?,
@@ -301,11 +303,15 @@ impl State {
             house: HouseDraft::default(),
             notice: None,
             done: None,
-            today: today(),
+            clock: calendar,
             sheet: 0,
             reveal: None,
             payees: Payees::Chart,
         }
+    }
+
+    pub(super) fn today(&self) -> Option<Date> {
+        (self.clock)()
     }
 
     pub(super) fn store(&self) -> Option<&Store> {

@@ -842,3 +842,27 @@ fn back_from_a_filled_in_add_form_asks_and_an_empty_one_does_not() {
     assert!(matches!(played.rt.state.page, Page::Book { .. }));
     assert!(money_lines(&played.saved()).is_empty());
 }
+
+fn shows_words(rt: &Runtime<State>, words: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| e.text.as_deref() == Some(words))
+}
+
+#[test]
+fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
+    let (mut rt, houses) = runtime(Fill::Few);
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 21).ok());
+    settle(&mut rt);
+    assert!(shows_words(&rt, "MONDAY, DECEMBER 21"));
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 22).ok());
+    settle(&mut rt);
+    assert!(shows_words(&rt, "TUESDAY, DECEMBER 22"));
+    assert!(!shows_words(&rt, "MONDAY, DECEMBER 21"));
+    rt.update(|s, _| s.start_line(houses[0]));
+    settle(&mut rt);
+    rt.update(|s, _| s.clock = || Date::new(2026, 12, 23).ok());
+    settle(&mut rt);
+    tap(&mut rt, "today");
+    assert_eq!(rt.state.line.date.text, "12/23/2026");
+}
