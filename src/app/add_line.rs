@@ -309,10 +309,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .placeholder("What it was for", INK_3.color())
                         .on_edit(|s: &mut State| &mut s.line.note),
                     1,
-                    match form {
-                        Form::Add { .. } => 5,
-                        Form::Edit { .. } => 12,
-                    },
+                    12,
                 )),
         );
     let when_and_why = match form {
