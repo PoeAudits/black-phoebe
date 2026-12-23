@@ -465,7 +465,11 @@ impl State {
         match self.page {
             Page::Line { house, form } if self.unsaved(house, form) => self.ask(Ask::Leave),
             Page::Line { house, form } => self.discard(house, form),
-            _ => {}
+            Page::Houses
+            | Page::AddHouse
+            | Page::Book { .. }
+            | Page::AddHeading { .. }
+            | Page::Lines { .. } => {}
         }
     }
 

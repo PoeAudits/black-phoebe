@@ -56,7 +56,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
             tx.close_window();
         })),
         (Ask::Delete, Some(line)) => Some(delete_question(line)),
-        _ => None,
+        (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
     let left = col().w(620.0).child(sheet(state, store, house, form));
     let right = col()

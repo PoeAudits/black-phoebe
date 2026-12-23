@@ -111,7 +111,12 @@ fn house(store: &mut Store, name: &str, town: &str) -> Result<HouseId, FixtureEr
     };
     match store.apply(Action::AddHouse(house))? {
         Applied::HouseAdded(id) => Ok(id),
-        _ => Err(FixtureError::Unexpected),
+        Applied::HouseOpened(_)
+        | Applied::HeadingAdded(_)
+        | Applied::HeadingEdited(_)
+        | Applied::LineAdded(_)
+        | Applied::LineEdited(_)
+        | Applied::LineDeleted(_) => Err(FixtureError::Unexpected),
     }
 }
 
@@ -128,7 +133,12 @@ fn heading(
     };
     match store.apply(Action::AddHeading(heading))? {
         Applied::HeadingAdded(id) => Ok(id),
-        _ => Err(FixtureError::Unexpected),
+        Applied::HouseAdded(_)
+        | Applied::HouseOpened(_)
+        | Applied::HeadingEdited(_)
+        | Applied::LineAdded(_)
+        | Applied::LineEdited(_)
+        | Applied::LineDeleted(_) => Err(FixtureError::Unexpected),
     }
 }
 
