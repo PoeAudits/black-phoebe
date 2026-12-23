@@ -4,6 +4,7 @@ use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
     Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, scenes, spec, words,
 };
+use super::{Kind, LineDraft};
 
 fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
     runtime_at(fill, 900.0)
@@ -703,6 +704,43 @@ fn the_bar_everyone_else_script_opens_and_closes_the_full_list() {
     let end = play("bar-everyone-else");
     assert_eq!(end.text("payees-title").as_deref(), Some("Repairs"));
     assert_eq!(end.text("panel-title").as_deref(), Some("Repairs"));
+}
+
+#[test]
+fn a_typed_credit_saves_as_a_credit_whichever_way_the_toggle_points() {
+    use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof};
+    let (rt, houses) = runtime(Fill::Few);
+    let house = houses[0];
+    let heading = first_heading(&rt);
+    let mut runner = proptest::test_runner::TestRunner::default();
+    let marks = prop_oneof![Just(""), Just("-"), Just("Credit "), Just("credit $")];
+    runner
+        .run(
+            &(1..=Money::LIMIT_CENTS, any::<bool>(), marks),
+            |(cents, toggled, mark)| {
+                let mut draft = LineDraft {
+                    kind: if toggled { Kind::Credit } else { Kind::Expense },
+                    heading: Some(heading),
+                    ..Default::default()
+                };
+                draft
+                    .amount
+                    .replace_text(format!("{mark}{}.{:02}", cents / 100, cents % 100));
+                draft.date.replace_text("12/20/2026");
+                let credit = toggled || !mark.is_empty();
+                let expected = if credit { -cents } else { cents };
+                let Ok(line) = draft.line(house) else {
+                    panic!("the draft did not make a line");
+                };
+                prop_assert_eq!(
+                    line.amount,
+                    Amount::Money(Money::from_cents(expected).unwrap())
+                );
+                prop_assert_eq!(draft.shown_kind() == Kind::Credit, credit);
+                Ok(())
+            },
+        )
+        .unwrap();
 }
 
 const FAKE_HOME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/try-again-home");

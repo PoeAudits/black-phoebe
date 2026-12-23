@@ -39,7 +39,10 @@ impl Money {
         }
         let (credit, rest) = match trimmed.get(..6) {
             Some(head) if head.eq_ignore_ascii_case("credit") => (true, &trimmed[6..]),
-            _ => (false, trimmed),
+            _ => match trimmed.strip_prefix('-') {
+                Some(rest) => (true, rest),
+                None => (false, trimmed),
+            },
         };
         let rest = rest.trim_start();
         let digits: String = rest.strip_prefix('$').unwrap_or(rest).replace(',', "");

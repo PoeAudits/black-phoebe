@@ -247,7 +247,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 )
                 .children(miles.then(|| text("miles").font(look::HEADING).color(INK_3.color()))),
         )
-        .children((!miles).then(|| kind_choice(draft.kind)));
+        .children((!miles).then(|| kind_choice(draft.shown_kind())));
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
@@ -347,7 +347,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                     .fill(look::heading(h.colour).color()),
             )
             .child(
-                text(match draft.kind {
+                text(match draft.shown_kind() {
                     Kind::Credit => "Takes off",
                     Kind::Expense | Kind::Miles => "Adds to",
                 })

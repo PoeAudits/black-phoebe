@@ -27,7 +27,7 @@ use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::{Ask, Back, Form};
+use state::{Ask, Back, Form, Kind, LineDraft};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {

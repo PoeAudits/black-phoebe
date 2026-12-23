@@ -350,6 +350,8 @@ fn money_reads_what_he_types() {
     assert_eq!(Money::parse("12.5"), Ok(money(1_250)));
     assert_eq!(Money::parse(".75"), Ok(money(75)));
     assert_eq!(Money::parse("credit $25"), Ok(money(-2_500)));
+    assert_eq!(Money::parse("-5"), Ok(money(-500)));
+    assert_eq!(Money::parse("-$1,250.75"), Ok(money(-125_075)));
 }
 
 #[test]
@@ -360,8 +362,8 @@ fn money_names_each_way_it_cannot_read() {
         Err(MoneyError::NotAnAmount("ten".to_owned()))
     );
     assert_eq!(
-        Money::parse("-5"),
-        Err(MoneyError::NotAnAmount("-5".to_owned()))
+        Money::parse("credit -5"),
+        Err(MoneyError::NotAnAmount("credit -5".to_owned()))
     );
     assert_eq!(
         Money::parse("1.234"),

@@ -178,12 +178,21 @@ impl LineDraft {
         if typed.cents() == 0 {
             return Err(LineDraftError::Zero);
         }
-        let cents = typed.cents().abs();
-        let signed = match self.kind {
-            Kind::Credit => -cents,
-            Kind::Expense | Kind::Miles => cents,
-        };
-        Money::from_cents(signed).map_err(LineDraftError::Amount)
+        match self.shown_kind() {
+            Kind::Credit if typed.is_credit() => Ok(typed),
+            Kind::Credit => Money::from_cents(-typed.cents()).map_err(LineDraftError::Amount),
+            Kind::Expense | Kind::Miles => Ok(typed),
+        }
+    }
+
+    pub(super) fn shown_kind(&self) -> Kind {
+        let typed_credit = Money::parse(&self.amount.text).is_ok_and(Money::is_credit);
+        match self.kind {
+            Kind::Expense | Kind::Credit if typed_credit => Kind::Credit,
+            Kind::Expense => Kind::Expense,
+            Kind::Credit => Kind::Credit,
+            Kind::Miles => Kind::Miles,
+        }
     }
 
     fn amount(&self) -> Result<Amount, LineDraftError> {
