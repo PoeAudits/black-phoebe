@@ -38,6 +38,8 @@ pub enum BackupError {
     ListFolder { path: PathBuf, source: io::Error },
     #[error("could not remove the old copy {path}: {source}")]
     RemoveOld { path: PathBuf, source: io::Error },
+    #[error("the copy {path} is named for a day that is not on the calendar: {source}")]
+    CopyDay { path: PathBuf, source: DateError },
 }
 
 pub fn today() -> Result<Date, BackupError> {
@@ -105,15 +107,24 @@ pub fn copies(dir: &Path, book: &str) -> Result<Vec<(Date, PathBuf)>, BackupErro
             source,
         })?;
         let name = entry.file_name();
-        let day = name
+        let Some(day) = name
             .to_str()
             .and_then(|name| name.strip_prefix(stem))
             .and_then(|rest| rest.strip_prefix('.'))
             .and_then(|rest| rest.strip_suffix(extension))
             .and_then(|rest| rest.strip_suffix('.'))
-            .and_then(|day| Date::try_from(day.to_owned()).ok());
-        if let Some(day) = day {
-            found.push((day, entry.path()));
+        else {
+            continue;
+        };
+        match Date::try_from(day.to_owned()) {
+            Ok(day) => found.push((day, entry.path())),
+            Err(DateError::NotIsoDate(_)) => {}
+            Err(source) => {
+                return Err(BackupError::CopyDay {
+                    path: entry.path(),
+                    source,
+                });
+            }
         }
     }
     found.sort();

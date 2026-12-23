@@ -114,6 +114,16 @@ fn a_book_that_cannot_be_copied_fails_with_a_named_error() {
 }
 
 #[test]
+fn a_copy_named_for_a_day_not_on_the_calendar_fails_with_a_named_error() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("ledger.2026-02-30.json"), "book").unwrap();
+    assert!(matches!(
+        copies(dir.path(), BOOK),
+        Err(super::BackupError::CopyDay { .. })
+    ));
+}
+
+#[test]
 fn copies_are_the_book_before_the_first_save_of_each_of_the_last_three_days() {
     let few = Config {
         cases: 3,
