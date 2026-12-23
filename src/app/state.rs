@@ -279,13 +279,7 @@ pub(super) fn practice(fill: Fill) -> (Opened, Vec<HouseId>) {
 pub(super) type Clock = fn() -> Option<Date>;
 
 fn calendar() -> Option<Date> {
-    let now = jiff::Zoned::now().date();
-    Date::new(
-        u16::try_from(now.year()).ok()?,
-        u8::try_from(now.month()).ok()?,
-        u8::try_from(now.day()).ok()?,
-    )
-    .ok()
+    Date::today().ok()
 }
 
 impl State {

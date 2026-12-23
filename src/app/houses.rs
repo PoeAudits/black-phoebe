@@ -12,7 +12,7 @@ pub(super) fn view(state: &State, store: &Store) -> El {
     let houses = store.houses_by_recency();
     let greeting = col()
         .gap(10.0)
-        .children(state.today().and_then(words::day_name).map(parts::eyebrow))
+        .children(state.today().map(words::day_name).map(parts::eyebrow))
         .child(
             text(if houses.is_empty() {
                 "Welcome to your house book"

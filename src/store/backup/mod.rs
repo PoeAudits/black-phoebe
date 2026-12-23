@@ -18,12 +18,6 @@ pub enum Kept {
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
-    #[error("the clock says the year is {0}, so no copy was made")]
-    ClockYear(i16),
-    #[error("the clock says the month is {0}, so no copy was made")]
-    ClockMonth(i8),
-    #[error("the clock says the day is {0}, so no copy was made")]
-    ClockDay(i8),
     #[error("the clock gave a day that is not a date, so no copy was made: {0}")]
     ClockDate(DateError),
     #[error("could not look at the book {path}: {source}")]
@@ -43,11 +37,7 @@ pub enum BackupError {
 }
 
 pub fn today() -> Result<Date, BackupError> {
-    let now = jiff::Zoned::now().date();
-    let year = u16::try_from(now.year()).map_err(|_| BackupError::ClockYear(now.year()))?;
-    let month = u8::try_from(now.month()).map_err(|_| BackupError::ClockMonth(now.month()))?;
-    let day = u8::try_from(now.day()).map_err(|_| BackupError::ClockDay(now.day()))?;
-    Date::new(year, month, day).map_err(BackupError::ClockDate)
+    Date::today().map_err(BackupError::ClockDate)
 }
 
 pub fn keep(dir: &Path, book: &str, today: Date) -> Result<Kept, BackupError> {

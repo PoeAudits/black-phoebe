@@ -297,26 +297,21 @@ fn an_unreadable_book_is_a_read_error() {
     ));
 }
 
-fn today_copy(dir: &Path) -> PathBuf {
-    let today = jiff::Zoned::now().date();
-    dir.join(format!(
-        "ledger.{:04}-{:02}-{:02}.json",
-        today.year(),
-        today.month(),
-        today.day()
-    ))
+fn copy_on(dir: &Path, day: Date) -> PathBuf {
+    dir.join(format!("ledger.{}.json", String::from(day)))
 }
 
 #[test]
 fn the_first_save_of_the_day_keeps_a_copy_of_the_book_before_it() {
     let dir = tempfile::tempdir().unwrap();
+    let today_copy = copy_on(dir.path(), Date::today().unwrap());
     let mut store = Store::open(dir.path().to_owned()).unwrap();
     add_house(&mut store, "1 First");
-    assert!(!today_copy(dir.path()).exists());
+    assert!(!today_copy.exists());
     let before = fs::read_to_string(book_file(dir.path())).unwrap();
     add_house(&mut store, "2 Second");
     add_house(&mut store, "3 Third");
-    assert_eq!(fs::read_to_string(today_copy(dir.path())).unwrap(), before);
+    assert_eq!(fs::read_to_string(today_copy).unwrap(), before);
     assert!(store.backup_problem().is_none());
 }
 
@@ -325,7 +320,7 @@ fn a_failed_copy_does_not_stop_the_save_and_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
     add_house(&mut store, "1 First");
-    let mut blocker = today_copy(dir.path()).into_os_string();
+    let mut blocker = copy_on(dir.path(), Date::today().unwrap()).into_os_string();
     blocker.push(".tmp");
     fs::create_dir(&blocker).unwrap();
     add_house(&mut store, "2 Second");

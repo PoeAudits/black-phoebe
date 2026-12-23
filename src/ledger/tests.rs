@@ -498,4 +498,12 @@ proptest! {
             prop_assert_eq!(Date::try_from(String::from(date)), Ok(date));
         }
     }
+
+    #[test]
+    fn a_date_survives_the_calendar(year in 1u16..=9999, month in 1u8..=12, day in 1u8..=31) {
+        if let Ok(date) = Date::new(year, month, day) {
+            prop_assert_eq!((date.year(), date.month(), date.day()), (year, month, day));
+            prop_assert_eq!(Date::try_from(jiff::civil::Date::from(date)), Ok(date));
+        }
+    }
 }

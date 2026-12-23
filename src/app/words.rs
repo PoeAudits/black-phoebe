@@ -73,12 +73,10 @@ pub fn short(money: Money) -> String {
     }
 }
 
-pub fn day_name(date: Date) -> Option<String> {
-    let year = i16::try_from(date.year()).ok()?;
-    let month = i8::try_from(date.month()).ok()?;
-    let day = i8::try_from(date.day()).ok()?;
-    let civil = jiff::civil::Date::new(year, month, day).ok()?;
-    Some(civil.strftime("%A, %B %-d").to_string())
+pub fn day_name(date: Date) -> String {
+    jiff::civil::Date::from(date)
+        .strftime("%A, %B %-d")
+        .to_string()
 }
 
 pub fn typed_money(money: Money) -> String {

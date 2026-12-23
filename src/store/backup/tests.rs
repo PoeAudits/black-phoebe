@@ -11,15 +11,11 @@ use super::{Date, Kept, copies, keep};
 const BOOK: &str = "ledger.json";
 
 fn day(offset: i64) -> Date {
-    let civil = jiff::civil::date(2026, 1, 1)
+    jiff::civil::date(2026, 1, 1)
         .checked_add(jiff::Span::new().days(offset))
-        .unwrap();
-    Date::new(
-        u16::try_from(civil.year()).unwrap(),
-        u8::try_from(civil.month()).unwrap(),
-        u8::try_from(civil.day()).unwrap(),
-    )
-    .unwrap()
+        .unwrap()
+        .try_into()
+        .unwrap()
 }
 
 fn on_disk(dir: &Path) -> BTreeMap<Date, String> {
