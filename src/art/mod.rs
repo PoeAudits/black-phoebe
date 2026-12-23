@@ -41,7 +41,7 @@ pub enum Icon {
     Back,
     Plus,
     Check,
-    Calendar,
+    Trash,
     Car,
     Close,
 }
@@ -63,7 +63,9 @@ pub fn icon(icon: Icon, color: Color) -> El {
         Icon::Back => "M19 12 H5 M11 6 L5 12 L11 18",
         Icon::Plus => "M12 5 V19 M5 12 H19",
         Icon::Check => "M5 12.5 L10 17.5 L19 7",
-        Icon::Calendar => "M5 7 H19 V19 H5 Z M5 11 H19 M9 4 V8 M15 4 V8",
+        Icon::Trash => {
+            "M4 7 H20 M9 7 V4.5 H15 V7 M6.5 7 L7.5 19.5 H16.5 L17.5 7 M10 11 V16 M14 11 V16"
+        }
         Icon::Car => "M4 16 V12 L6.5 7.5 H17.5 L20 12 V16 Z M7 16 V18.5 M17 16 V18.5 M4 12 H20",
         Icon::Close => "M7 7 L17 17 M17 7 L7 17",
     };

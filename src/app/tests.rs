@@ -1,8 +1,8 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
-    Amount, Colour, Date, Drawing, Fill, Filter, HeadingId, HouseId, LONG_NOTE, Ledger, Line,
-    Money, Page, State, Store, open_in, scenes, spec, words,
+    Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
+    Ledger, Line, LineId, Money, Page, State, Store, open_in, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Vec<HouseId>) {
@@ -44,13 +44,14 @@ fn settle(rt: &mut Runtime<State>) {
 }
 
 fn reach(rt: &mut Runtime<State>, key: &str) {
-    let Some((_, y)) = rt.find(key) else {
+    let elements = rt.elements();
+    let Some(found) = elements.iter().find(|e| e.key.as_deref() == Some(key)) else {
         return;
     };
-    let Some(page) = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("page"))
+    let y = found.rect[1] + found.rect[3] / 2.0;
+    let Some(page) = elements
+        .iter()
+        .find(|e| matches!(e.key.as_deref(), Some("every-line" | "page")))
         .map(|e| e.rect)
     else {
         return;
@@ -60,6 +61,19 @@ fn reach(rt: &mut Runtime<State>, key: &str) {
         rt.wheel(page[0] + page[2] / 2.0, page[1] + 40.0, bottom - 80.0 - y);
         settle(rt);
     }
+}
+
+fn first_panel_line(rt: &Runtime<State>) -> String {
+    let [_, top, _, h] = rect(rt, "lines");
+    let Some(key) = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.rect[1] >= top && e.rect[1] < top + h)
+        .find_map(|e| e.key.filter(|k| k.starts_with("line/")))
+    else {
+        panic!("the panel shows no lines");
+    };
+    key
 }
 
 fn tap(rt: &mut Runtime<State>, key: &str) {
@@ -181,7 +195,13 @@ fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
     type_into(&mut rt, "amount", "40");
     tap(&mut rt, "save");
 
-    assert!(matches!(rt.state.page, Page::AddLine { .. }));
+    assert!(matches!(
+        rt.state.page,
+        Page::Line {
+            form: Form::Add,
+            ..
+        }
+    ));
     assert!(rt.state.line.tried);
     assert_eq!(lines(&rt).len(), before);
 }
@@ -243,30 +263,114 @@ fn the_pages_of_lines_turn_and_stop_at_both_ends() {
 }
 
 #[test]
-fn a_page_of_lines_holds_at_least_twelve_and_more_in_a_taller_window() {
+fn the_whole_book_page_fits_a_window_of_1440_by_900() {
+    for fill in [Fill::Many, Fill::Long] {
+        let (mut rt, houses) = runtime(fill);
+        tap(&mut rt, &words::key("house", houses[0]));
+        for key in ["basis-row", "bar", "who-got-paid", "heading-cards", "panel"] {
+            let [_, y, _, h] = rect(&rt, key);
+            assert!(y + h <= 900.0, "{key} ends at {}", y + h);
+        }
+    }
+}
+
+#[test]
+fn a_taller_window_shows_more_lines_on_a_page() {
     let (mut short, houses) = runtime_at(Fill::Long, 760.0);
     tap(&mut short, &words::key("house", houses[0]));
     let (mut tall, houses) = runtime_at(Fill::Long, 1500.0);
     tap(&mut tall, &words::key("house", houses[0]));
-    assert_eq!(panel_rows(&short), 12);
-    assert!(panel_rows(&tall) > 12);
+    assert!(panel_rows(&short) >= 3);
+    assert!(panel_rows(&tall) > panel_rows(&short));
+}
+
+fn line_with_note(rt: &Runtime<State>, note: &str) -> (LineId, HouseId) {
+    let Some(found) = rt.state.store().and_then(|s| {
+        s.ledger()
+            .lines(&Filter::default())
+            .find(|(_, l)| l.note == note)
+            .map(|(id, l)| (id, l.house))
+    }) else {
+        panic!("the practice book has no line with the note {note}");
+    };
+    found
+}
+
+#[test]
+fn tapping_a_line_opens_it_with_every_field_filled_in() {
+    let (mut rt, _) = runtime(Fill::Long);
+    let (id, house) = line_with_note(&rt, LONG_NOTE);
+    tap(&mut rt, &words::key("house", house));
+    tap(&mut rt, "every-line");
+    tap(&mut rt, &words::key("line", id));
+    assert!(matches!(
+        rt.state.page,
+        Page::Line {
+            form: Form::Edit { line, .. },
+            ..
+        } if line == id
+    ));
+    assert_eq!(rt.state.line.note.text, LONG_NOTE);
+    assert_eq!(rt.state.line.payee.text, "Oak & Iron Lumber");
+    assert_eq!(rt.state.line.amount.text, "843.10");
+    assert!(rt.find("delete-line").is_some());
+    assert!(rt.find("house-picker").is_some());
+}
+
+#[test]
+fn leaving_an_untouched_line_goes_straight_back() {
+    let (mut rt, houses) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", houses[0]));
+    let key = first_panel_line(&rt);
+    tap(&mut rt, &key);
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    assert!(rt.find(&key).is_some());
+}
+
+#[test]
+fn leaving_a_changed_line_asks_first_and_discarding_keeps_the_old_line() {
+    let (mut rt, houses) = runtime(Fill::Many);
+    tap(&mut rt, &words::key("house", houses[0]));
+    let key = first_panel_line(&rt);
+    let before = lines(&rt);
+    tap(&mut rt, &key);
+    type_into(&mut rt, "note", " and rollers");
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-stay");
+    assert!(rt.find("leave-question").is_none());
+    assert!(rt.state.line.note.text.ends_with("and rollers"));
+    tap(&mut rt, "back");
+    tap(&mut rt, "leave-discard");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    assert_eq!(lines(&rt), before);
+}
+
+#[test]
+fn a_saved_change_returns_to_the_book_with_the_line_in_view() {
+    let (mut rt, _) = runtime(Fill::Long);
+    let (id, house) = line_with_note(&rt, LONG_NOTE);
+    tap(&mut rt, &words::key("house", house));
+    rt.update(|s, _| s.start_edit(id, Back::Book { house, open: None }));
+    settle(&mut rt);
+    type_into(&mut rt, "payee", " Co.");
+    let [x, y, w, h] = rect(&rt, "page");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
+    tap(&mut rt, "save");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    let [_, top, _, h] = rect(&rt, "lines");
+    let [_, y, _, _] = rect(&rt, &words::key("line", id));
+    assert!(y >= top && y < top + h);
+    let saved = lines(&rt);
+    assert!(saved.iter().any(|l| l.payee == "Oak & Iron Lumber Co."));
 }
 
 #[test]
 fn the_end_of_the_master_list_shows_its_last_line_and_padding() {
     let (mut rt, houses) = runtime(Fill::Long);
     tap(&mut rt, &words::key("house", houses[0]));
-    let Some(open) = rt.state.store().and_then(|s| {
-        s.ledger()
-            .lines(&Filter::default())
-            .find(|(_, l)| l.note == LONG_NOTE)
-            .map(|(id, _)| id)
-    }) else {
-        panic!("the long practice book has no long note");
-    };
     tap(&mut rt, "every-line");
-    rt.state.unfold(open);
-    settle(&mut rt);
     let [x, y, w, h] = rect(&rt, "every-line");
     rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
     settle(&mut rt);
@@ -318,6 +422,21 @@ fn play_to(script: &str, stop: &str) -> Played {
                     });
                     rt.frame(0.02);
                 }
+            }
+            Some("key") => {
+                let name = event["name"].as_str().unwrap();
+                let key = match event["cmd"].as_bool() {
+                    Some(true) => Key::Command(name.chars().next().unwrap()),
+                    _ => Key::Text(name.to_string()),
+                };
+                rt.key(KeyEvent {
+                    key,
+                    mods: Mods {
+                        cmd: event["cmd"].as_bool().unwrap_or(false),
+                        ..Mods::default()
+                    },
+                });
+                rt.frame(0.02);
             }
             Some("mark") => {
                 settle(&mut rt);
@@ -377,7 +496,13 @@ fn the_add_house_script_saves_a_house_and_shows_its_empty_book() {
 #[test]
 fn the_add_heading_script_saves_a_heading_and_returns_to_the_add_page() {
     let played = play("add-heading");
-    assert!(matches!(played.rt.state.page, Page::AddLine { .. }));
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Line {
+            form: Form::Add,
+            ..
+        }
+    ));
     assert!(played.shows("pick/2"));
     let ledger = played.saved();
     let headings: Vec<_> = ledger.headings().map(|(_, h)| h.clone()).collect();
@@ -439,15 +564,108 @@ fn the_master_list_script_shows_the_heading_band_and_its_line() {
     assert!(matches!(played.rt.state.page, Page::Lines { .. }));
     assert!(played.shows("band/2"));
     assert!(played.shows("line/3"));
+    let opened = play_to("master-list", "opened");
+    assert!(matches!(
+        opened.rt.state.page,
+        Page::Line {
+            form: Form::Edit {
+                from: Back::Lines { .. },
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(opened.rt.state.line.payee.text, "Test Plumbing");
+}
+
+#[test]
+fn the_edit_line_script_changes_the_amount_payee_and_heading_in_place() {
+    let changed = play_to("edit-line", "changed");
+    assert!(changed.shows("pick/4"));
+    assert_eq!(changed.rt.state.line.amount.text, "980.40");
+    let played = play("edit-line");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: Some(open), .. } if words::key("heading", open) == "heading/4"
+    ));
+    assert!(played.shows("line/3"));
+    assert!(played.shows("panel-total"));
+    let ledger = played.saved();
+    let saved: Vec<_> = ledger.lines(&Filter::default()).collect();
+    assert_eq!(saved.len(), 1);
+    let (id, line) = saved[0];
+    assert_eq!(words::key("line", id), "line/3");
     assert_eq!(
-        played
-            .rt
-            .state
-            .unfolded
-            .map(|id| words::key("line", id))
-            .as_deref(),
-        Some("line/3")
+        line.amount,
+        Amount::Money(Money::from_cents(98_040).unwrap())
     );
+    assert_eq!(line.payee, "Ace Plumbing");
+    assert_eq!(
+        ledger.heading(line.heading).map(|h| h.name.as_str()),
+        Some("Plumbing")
+    );
+}
+
+#[test]
+fn the_move_line_script_moves_the_line_to_the_other_house() {
+    let picked = play_to("move-line", "picked");
+    let Page::Line {
+        house,
+        form:
+            Form::Edit {
+                line,
+                from: Back::Lines { house: from },
+                ask: Ask::Nothing,
+            },
+    } = picked.rt.state.page
+    else {
+        panic!("the move-line script is not editing a line from the master list");
+    };
+    assert_eq!(words::key("house", house), "house/4");
+    assert_eq!(words::key("line", line), "line/3");
+    assert_eq!(words::key("house", from), "house/1");
+    assert!(picked.shows("house-pick/4"));
+    let played = play("move-line");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Lines { house } if words::key("house", house) == "house/4"
+    ));
+    assert!(played.shows("line/3"));
+    let ledger = played.saved();
+    let saved: Vec<_> = ledger.lines(&Filter::default()).collect();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(words::key("house", saved[0].1.house), "house/4");
+    assert_eq!(words::key("heading", saved[0].1.heading), "heading/2");
+    assert_eq!(saved[0].1.payee, "Test Plumbing");
+}
+
+#[test]
+fn the_delete_line_script_asks_in_plain_words_then_deletes_the_line() {
+    let asked = play_to("delete-line", "asked");
+    assert_eq!(
+        asked.text("delete-question-words").as_deref(),
+        Some("Delete Test Plumbing, $1,250.75? This can't be undone.")
+    );
+    assert!(asked.shows("delete-keep"));
+    let played = play("delete-line");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(!played.shows("line/3"));
+    assert_eq!(
+        played.text("done-words").as_deref(),
+        Some("Test Plumbing, $1,250.75, was deleted.")
+    );
+    assert!(money_lines(&played.saved()).is_empty());
+}
+
+#[test]
+fn the_delete_keep_script_keeps_the_line() {
+    let kept = play_to("delete-keep", "kept");
+    assert!(kept.shows("delete-line"));
+    assert!(!kept.shows("delete-question"));
+    let played = play("delete-keep");
+    assert!(matches!(played.rt.state.page, Page::Book { .. }));
+    assert!(played.shows("line/3"));
+    assert_eq!(money_lines(&played.saved()).len(), 1);
 }
 
 #[test]

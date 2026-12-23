@@ -9,7 +9,7 @@ use crate::store::Store;
 
 const SHOWN: usize = 7;
 const TONES: [f32; SHOWN] = [1.0, 0.76, 0.6, 0.47, 0.36, 0.27, 0.2];
-const ROW: f32 = 58.0;
+const ROW: f32 = 48.0;
 
 struct Group {
     name: String,
@@ -100,10 +100,10 @@ pub(super) fn view(
     col()
         .key("who-got-paid")
         .w_full()
-        .pt(20.0)
-        .pb(22.0)
+        .pt(16.0)
+        .pb(14.0)
         .px(24.0)
-        .gap(18.0)
+        .gap(12.0)
         .radius(22.0)
         .fill(PAPER.color())
         .border(2.0, INK_LINE.color())
@@ -259,7 +259,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
             let ink = on(group.fill, group.ink);
             let mut face = row()
                 .w_full()
-                .h(40.0)
+                .h(34.0)
                 .gap(10.0)
                 .center()
                 .fill(group.fill.color());
@@ -300,7 +300,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
                 .grow(1.0)
                 .h_full()
                 .border_sides([0.0, 0.0, 0.0, 2.0], INK_LINE.color())
-                .child(hatch(base, open.is_some()).w_full().h(40.0))
+                .child(hatch(base, open.is_some()).w_full().h(34.0))
                 .child(
                     el().w_full()
                         .h(10.0)
@@ -312,7 +312,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
     let strip = row()
         .key("payee-strip")
         .w_full()
-        .h(54.0)
+        .h(48.0)
         .padding(2.0)
         .radius(12.0)
         .clip_rounded(12.0)
@@ -348,7 +348,7 @@ fn chart(groups: &[Group], open: Option<&Share>, room: f32) -> El {
             rest_money,
         ));
     }
-    col().w_full().gap(16.0).child(strip).child(scale).child(
+    col().w_full().gap(12.0).child(strip).child(scale).child(
         el().key("payee-legend")
             .w_full()
             .auto_fill_columns(290.0)

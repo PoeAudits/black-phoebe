@@ -109,10 +109,10 @@ pub(super) fn view(
     let room = |key: &str, fallback: f32| cx.layout(key).map_or(fallback, |r| r[2]);
     let left = col()
         .key("book-left")
-        .w(720.0)
+        .w(740.0)
         .shrink()
         .min_w(0.0)
-        .gap(26.0)
+        .gap(16.0)
         .child(payees::view(
             state,
             store,
@@ -123,7 +123,7 @@ pub(super) fn view(
         ))
         .child(cards::view(house, &shares, basis_cents, open.map(|s| s.id)));
     let body = body
-        .gap(28.0)
+        .gap(20.0)
         .child(bar::view(
             house,
             &shares,
@@ -135,7 +135,7 @@ pub(super) fn view(
         .child(
             row()
                 .w_full()
-                .gap(28.0)
+                .gap(24.0)
                 .items_start()
                 .child(left)
                 .child(panel::view(
@@ -143,7 +143,11 @@ pub(super) fn view(
                     store,
                     house,
                     open,
-                    panel::per_sheet(cx.layout("page"), cx.layout("lines")),
+                    panel::per_sheet(
+                        cx.layout("page"),
+                        cx.layout("book-left"),
+                        cx.layout("lines"),
+                    ),
                 )),
         );
     parts::screen(state, header, body)
@@ -161,15 +165,21 @@ fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
                 .color(INK_3.color())
                 .pb(8.0),
         );
-    let mut line = row().flex_wrap().gaps(8.0, 20.0).center_y().child(figure);
+    let mut line = row()
+        .key("basis-row")
+        .flex_wrap()
+        .gaps(6.0, 20.0)
+        .center_y()
+        .child(parts::eyebrow("Total Basis").pt(6.0))
+        .child(figure);
     if miles.tenths() > 0 {
         line = line.child(
             row()
                 .key("miles")
-                .h(48.0)
-                .px(20.0)
+                .h(42.0)
+                .px(18.0)
                 .gap(10.0)
-                .radius(24.0)
+                .radius(21.0)
                 .center_y()
                 .fill(SAND.color())
                 .child(art::icon(Icon::Car, INK_2.color()).size(24.0, 24.0))
@@ -191,11 +201,7 @@ fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
             .font(look::BODY)
             .color(INK_3.color())
     });
-    col()
-        .key("basis-row")
-        .gap(4.0)
-        .child(parts::eyebrow("Total Basis"))
-        .child(line.children(count))
+    line.children(count)
 }
 
 fn empty(house: HouseId) -> El {

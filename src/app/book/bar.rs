@@ -6,8 +6,8 @@ use super::{INK_LINE, Share, ring_disc, widths};
 use crate::ledger::{HeadingId, HouseId};
 use crate::look::{self, INK, INK_2, Srgb};
 
-const FACE: f32 = 70.0;
-const DEPTH: f32 = 14.0;
+const FACE: f32 = 62.0;
+const DEPTH: f32 = 12.0;
 const LIFT: f32 = 10.0;
 const EDGE: f32 = 2.5;
 const ROUND: f32 = 18.0;
@@ -15,8 +15,8 @@ const LEAST: f32 = 16.0;
 const NARROW: f32 = 64.0;
 const DRAWN: f32 = 112.0;
 const NAMED: f32 = 236.0;
-const CALLOUT: f32 = 26.0;
-const ABOVE: f32 = 18.0;
+const CALLOUT: f32 = 22.0;
+const ABOVE: f32 = 12.0;
 
 struct Piece<'a> {
     share: &'a Share<'a>,
@@ -127,13 +127,13 @@ fn callout(house: HouseId, piece: &Piece, from_right: f32) -> El {
         )
         .child(
             text(share.heading.name.clone())
-                .font(look::style(16.0, 520.0))
+                .font(look::style(15.0, 520.0))
                 .color(INK_2.color())
                 .max_lines(1),
         )
         .child(
             text(piece.percent.clone())
-                .font(look::style(16.0, 720.0))
+                .font(look::style(15.0, 720.0))
                 .color(INK.color()),
         )
 }

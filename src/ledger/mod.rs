@@ -183,6 +183,10 @@ impl Ledger {
         self.headings.iter().map(|(id, heading)| (*id, heading))
     }
 
+    pub fn line(&self, id: LineId) -> Option<&Line> {
+        self.lines.get(&id)
+    }
+
     pub fn lines<'a>(
         &'a self,
         filter: &Filter,

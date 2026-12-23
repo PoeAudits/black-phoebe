@@ -15,5 +15,7 @@
   {"t": 3.98, "type": "tap", "key": "save"},
   {"t": 4.28, "type": "tap", "key": "every-line"},
   {"t": 5.28, "type": "tap", "key": "line/3"},
-  {"t": 6.28, "type": "mark", "name": "end"}
+  {"t": 5.88, "type": "mark", "name": "opened"},
+  {"t": 6.28, "type": "tap", "key": "back"},
+  {"t": 7.28, "type": "mark", "name": "end"}
 ]

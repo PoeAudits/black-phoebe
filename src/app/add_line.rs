@@ -1,24 +1,33 @@
-use rune::{Align, El, col, el, row, text, text_input};
+use rune::{Align, El, Tx, col, el, row, text, text_input};
 
 use super::parts;
-use super::state::State;
+use super::state::{Ask, Back, Form, Kind, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId};
-use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line};
+use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, Srgb, WHITE};
 use crate::store::Store;
 
 const SUGGESTIONS: usize = 6;
 
-pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
+pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let name = store
         .ledger()
         .house(house)
         .map_or(String::new(), |h| h.name.clone());
+    let (back, title) = match form {
+        Form::Add => ("Back to the book", "Add an expense"),
+        Form::Edit {
+            from: Back::Book { .. },
+            ..
+        } => ("Back to the book", "Edit this line"),
+        Form::Edit {
+            from: Back::Lines { .. },
+            ..
+        } => ("Back to every line", "Edit this line"),
+    };
     let header = parts::header(
-        parts::back("back", "Back to the book", move |s: &mut State| {
-            s.show_book(house, None)
-        }),
+        parts::back("back", back, |s: &mut State| s.leave()),
         row()
             .gap(18.0)
             .center_y()
@@ -32,25 +41,188 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
                             .color(ACCENT.color())
                             .max_lines(1),
                     )
-                    .child(
-                        text("Add an expense")
-                            .font(look::HEADING)
-                            .color(INK.color()),
-                    ),
+                    .child(text(title).font(look::HEADING).color(INK.color())),
             ),
-        el(),
+        stored_line(state).map_or_else(el, |_| delete_button()),
     );
-    let body = row()
-        .w_full()
-        .gap(40.0)
-        .items_start()
-        .child(sheet(state, store, house))
-        .child(picker(state, store, house));
+    let stored = stored_line(state);
+    let ask = match form {
+        Form::Edit { ask, .. } => ask,
+        Form::Add => Ask::Nothing,
+    };
+    let question = match (ask, stored) {
+        (Ask::Leave, _) => Some(leave_question()),
+        (Ask::Delete, Some(line)) => Some(delete_question(line)),
+        _ => None,
+    };
+    let left = col().w(620.0).child(sheet(state, store, house, form));
+    let right = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(28.0)
+        .children(stored.map(|_| house_picker(store, house)))
+        .child(picker(state, store, house, form));
+    let body = col().w_full().gap(20.0).children(question).child(
+        row()
+            .w_full()
+            .gap(40.0)
+            .items_start()
+            .child(left)
+            .child(right),
+    );
     parts::screen(state, header, body)
 }
 
-fn sheet(state: &State, store: &Store, house: HouseId) -> El {
+fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
+    col()
+        .key(key)
+        .role("alertdialog")
+        .label(words.clone())
+        .w_full()
+        .padding(24.0)
+        .gap(18.0)
+        .radius(22.0)
+        .fill(PAPER.color())
+        .border(2.0, INK.alpha(0.7))
+        .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key))
+        .child(
+            text(words)
+                .key(format!("{key}-words"))
+                .font(look::STRONG)
+                .color(INK.color())
+                .wrap(),
+        )
+        .child(row().gap(12.0).children(buttons))
+}
+
+fn answer(key: &str, words: &str, fill: Srgb, go: impl Fn(&mut State) + 'static) -> El {
+    let ink = if fill == PAPER { INK } else { CREAM };
+    row()
+        .key(key)
+        .role("button")
+        .label(words)
+        .focusable(true)
+        .h(52.0)
+        .px(26.0)
+        .radius(26.0)
+        .center()
+        .fill(fill.color())
+        .border(1.5, INK.alpha(0.2))
+        .press_scale(0.97)
+        .on_press(go)
+        .child(text(words).font(look::BUTTON).color(ink.color()))
+}
+
+fn leave_question() -> El {
+    question(
+        "leave-question",
+        "You changed this line. Leave without saving the changes?".to_owned(),
+        [
+            answer("leave-stay", "Keep editing", INK, |s: &mut State| {
+                s.keep_editing()
+            }),
+            answer(
+                "leave-discard",
+                "Discard changes",
+                PAPER,
+                |s: &mut State| s.discard_changes(),
+            ),
+        ],
+    )
+}
+
+fn stored_line(state: &State) -> Option<&Line> {
+    state.editing().map(|(_, line)| line)
+}
+
+fn delete_question(line: &Line) -> El {
+    question(
+        "delete-question",
+        words::delete_question(line),
+        [
+            answer("delete-confirm", "Delete", look::ALARM, |s: &mut State| {
+                s.delete_line()
+            }),
+            answer("delete-keep", "Keep it", PAPER, |s: &mut State| {
+                s.keep_editing()
+            }),
+        ],
+    )
+}
+
+fn delete_button() -> El {
+    row()
+        .key("delete-line")
+        .role("button")
+        .label("Delete this line")
+        .focusable(true)
+        .h(52.0)
+        .px(24.0)
+        .gap(10.0)
+        .radius(26.0)
+        .center_y()
+        .border(1.5, look::ALARM.alpha(0.45))
+        .hover_fill(look::ALARM.alpha(0.06))
+        .press_scale(0.97)
+        .on_press(|s: &mut State| s.ask_delete())
+        .child(art::icon(Icon::Trash, look::ALARM.color()).size(22.0, 22.0))
+        .child(
+            text("Delete this line")
+                .font(look::BUTTON)
+                .color(look::ALARM.color()),
+        )
+}
+
+fn house_picker(store: &Store, chosen: HouseId) -> El {
+    let houses = store.ledger().houses().map(|(id, house)| {
+        let picked = id == chosen;
+        let (fill, ink) = match picked {
+            true => (INK.color(), CREAM.color()),
+            false => (PAPER.color(), INK.color()),
+        };
+        row()
+            .key(words::key("house-pick", id))
+            .role("radio")
+            .label(house.name.clone())
+            .checked(picked)
+            .focusable(true)
+            .h(56.0)
+            .pl(8.0)
+            .pr(20.0)
+            .gap(12.0)
+            .radius(28.0)
+            .center_y()
+            .fill(fill)
+            .border(1.0, look::line())
+            .press_scale(0.97)
+            .on_press(move |s: &mut State| s.pick_house(id))
+            .child(parts::thumb(store, id, 40.0))
+            .child(
+                text(house.name.clone())
+                    .font(look::BUTTON)
+                    .color(ink)
+                    .max_lines(1),
+            )
+            .children(picked.then(|| art::icon(Icon::Check, ink).size(20.0, 20.0)))
+    });
+    col()
+        .key("house-picker")
+        .gap(14.0)
+        .child(parts::label("House"))
+        .child(
+            row()
+                .role("radiogroup")
+                .label("House")
+                .w_full()
+                .flex_wrap()
+                .gaps(10.0, 10.0)
+                .children(houses),
+        )
+}
+
+fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let draft = &state.line;
+    let miles = draft.kind == Kind::Miles;
     let amount = col()
         .gap(10.0)
         .child(parts::label("Amount"))
@@ -61,7 +233,7 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                 .gap(10.0)
                 .center_y()
                 .border_sides([0.0, 0.0, 2.5, 0.0], INK.alpha(0.18))
-                .child(text("$").font(look::ENTRY).color(INK_3.color()))
+                .children((!miles).then(|| text("$").font(look::ENTRY).color(INK_3.color())))
                 .child(
                     text_input(&draft.amount, look::ENTRY)
                         .single_line()
@@ -72,9 +244,10 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
                         .on_edit(|s: &mut State| &mut s.line.amount),
-                ),
+                )
+                .children(miles.then(|| text("miles").font(look::HEADING).color(INK_3.color()))),
         )
-        .child(kind_choice(draft.credit));
+        .children((!miles).then(|| kind_choice(draft.kind)));
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
@@ -141,9 +314,25 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                         .placeholder("What it was for", INK_3.color())
                         .on_edit(|s: &mut State| &mut s.line.note),
                     1,
-                    5,
+                    match form {
+                        Form::Add => 5,
+                        Form::Edit { .. } => 12,
+                    },
                 )),
         );
+    let when_and_why = match form {
+        Form::Add => row()
+            .w_full()
+            .gap(16.0)
+            .items_start()
+            .child(date)
+            .child(note),
+        Form::Edit { .. } => col()
+            .w_full()
+            .gap(16.0)
+            .child(date.w_full())
+            .child(note.w_full()),
+    };
     let result = draft.line(house);
     let heading = draft
         .heading
@@ -158,10 +347,13 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                     .fill(look::heading(h.colour).color()),
             )
             .child(
-                text(if draft.credit { "Takes off" } else { "Adds to" })
-                    .key("status-verb")
-                    .font(look::BODY)
-                    .color(INK_2.color()),
+                text(match draft.kind {
+                    Kind::Credit => "Takes off",
+                    Kind::Expense | Kind::Miles => "Adds to",
+                })
+                .key("status-verb")
+                .font(look::BODY)
+                .color(INK_2.color()),
             )
             .child(
                 text(h.name.clone())
@@ -185,14 +377,7 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
         .border(1.0, look::line())
         .child(amount)
         .child(payee)
-        .child(
-            row()
-                .w_full()
-                .gap(16.0)
-                .items_start()
-                .child(date)
-                .child(note),
-        )
+        .child(when_and_why)
         .child(
             el().w_full()
                 .h(0.0)
@@ -207,14 +392,18 @@ fn sheet(state: &State, store: &Store, house: HouseId) -> El {
                 .child(status)
                 .child(parts::save_button(
                     "save",
-                    "Save",
+                    match form {
+                        Form::Add => "Save",
+                        Form::Edit { .. } => "Save changes",
+                    },
                     result.is_ok(),
-                    move |s: &mut State| s.save_line(house),
+                    |s: &mut State| s.save_line(),
                 )),
         )
 }
 
-fn kind_choice(credit: bool) -> El {
+fn kind_choice(kind: Kind) -> El {
+    let credit = kind == Kind::Credit;
     row()
         .key("kind")
         .role("radiogroup")
@@ -225,11 +414,16 @@ fn kind_choice(credit: bool) -> El {
         .radius(32.0)
         .fill(SAND.color())
         .border(1.5, INK.alpha(0.1))
-        .child(kind_option("expense", "Expense", !credit, false))
-        .child(kind_option("credit", "Credit / refund", credit, true))
+        .child(kind_option("expense", "Expense", !credit, Kind::Expense))
+        .child(kind_option(
+            "credit",
+            "Credit / refund",
+            credit,
+            Kind::Credit,
+        ))
 }
 
-fn kind_option(key: &str, words: &str, chosen: bool, credit: bool) -> El {
+fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
     let (fill, ink) = match chosen {
         true => (INK.color(), CREAM.color()),
         false => (INK.alpha(0.0), INK_2.color()),
@@ -252,7 +446,7 @@ fn kind_option(key: &str, words: &str, chosen: bool, credit: bool) -> El {
             false => WHITE.alpha(0.7),
         })
         .press_scale(0.97)
-        .on_press(move |s: &mut State| s.line.credit = credit)
+        .on_press(move |s: &mut State| s.line.kind = kind)
         .child(
             el().size(30.0, 30.0)
                 .radius(15.0)
@@ -322,11 +516,11 @@ fn chip(key: &str, words: &str, chosen: bool, go: impl Fn(&mut State) + 'static)
     )
 }
 
-fn picker(state: &State, store: &Store, house: HouseId) -> El {
+fn picker(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let totals = store.ledger().totals(&Filter::house(house));
     let headings: Vec<(HeadingId, &Heading)> = store.ledger().headings().collect();
     let chosen = state.line.heading;
-    let new_card = new_heading_card(house, headings.is_empty());
+    let new_card = new_heading_card(house, form, headings.is_empty());
     let title = row().gap(10.0).items_end().child(parts::label("Heading"));
     if headings.is_empty() {
         return col()
@@ -415,7 +609,7 @@ fn picker(state: &State, store: &Store, house: HouseId) -> El {
     )
 }
 
-fn new_heading_card(house: HouseId, first: bool) -> El {
+fn new_heading_card(house: HouseId, form: Form, first: bool) -> El {
     col()
         .key("new-heading")
         .role("button")
@@ -434,7 +628,7 @@ fn new_heading_card(house: HouseId, first: bool) -> El {
         .border(2.5, INK.alpha(0.18))
         .border_dash(10.0, 8.0)
         .hover_fill(PAPER.alpha(0.8))
-        .on_press(move |s: &mut State| s.start_heading(house))
+        .on_press(move |s: &mut State| s.start_heading(house, form))
         .child(
             el().size(64.0, 64.0)
                 .radius(32.0)

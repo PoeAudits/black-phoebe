@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::ledger::{ActionError, CheckError, Date, Money, MoneyError};
+use crate::ledger::{ActionError, Amount, CheckError, Date, Line, Miles, Money, MoneyError};
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError};
 
@@ -77,6 +77,91 @@ pub fn day_name(date: Date) -> Option<String> {
     Some(civil.strftime("%A, %B %-d").to_string())
 }
 
+pub fn typed_money(money: Money) -> String {
+    let cents = money.cents().unsigned_abs();
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+pub fn typed_miles(miles: Miles) -> String {
+    format!("{}.{}", miles.tenths() / 10, miles.tenths() % 10)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MilesTextError {
+    #[error("Type how many miles it was.")]
+    Empty,
+    #[error("Type the miles as a number, like 12.5.")]
+    NotANumber,
+    #[error("Use at most one number after the dot.")]
+    TooManyTenths,
+    #[error("That is too many miles.")]
+    TooMany,
+    #[error("Type miles above zero.")]
+    Zero,
+}
+
+pub fn parse_miles(text: &str) -> Result<Miles, MilesTextError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(MilesTextError::Empty);
+    }
+    let (whole, tenth) = text.split_once('.').unwrap_or((text, ""));
+    if tenth.len() > 1 {
+        return Err(MilesTextError::TooManyTenths);
+    }
+    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if (whole.is_empty() && tenth.is_empty()) || !all_digits(whole) || !all_digits(tenth) {
+        return Err(MilesTextError::NotANumber);
+    }
+    let number = |s: &str| match s {
+        "" => Ok(0),
+        digits => digits.parse::<u32>().map_err(|_| MilesTextError::TooMany),
+    };
+    let tenth = number(tenth)?;
+    let tenths = number(whole)?
+        .checked_mul(10)
+        .and_then(|t| t.checked_add(tenth))
+        .ok_or(MilesTextError::TooMany)?;
+    if tenths == 0 {
+        return Err(MilesTextError::Zero);
+    }
+    Ok(Miles::from_tenths(tenths))
+}
+
+pub fn amount(amount: Amount) -> String {
+    match amount {
+        Amount::Money(money) => money.to_string(),
+        Amount::Miles(miles) => miles.to_string(),
+    }
+}
+
+fn named(line: &Line) -> String {
+    match line.payee.as_str() {
+        "" => "this line".to_owned(),
+        payee => payee.to_owned(),
+    }
+}
+
+pub fn delete_question(line: &Line) -> String {
+    format!(
+        "Delete {}, {}? This can't be undone.",
+        named(line),
+        amount(line.amount)
+    )
+}
+
+pub fn deleted(line: &Line) -> String {
+    let payee = match line.payee.as_str() {
+        "" => "The line".to_owned(),
+        payee => payee.to_owned(),
+    };
+    format!("{payee}, {}, was deleted.", amount(line.amount))
+}
+
+pub fn missing_line() -> String {
+    "That line is not in the book any more, so nothing was changed.".to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DateTextError {
     #[error("Write the date like 12/20/2026.")]
@@ -124,9 +209,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => {
             "That heading is not in the book any more, so nothing was saved.".to_owned()
         }
-        ApplyError::Rejected(ActionError::NoSuchLine(_)) => {
-            "That line is not in the book any more, so nothing was changed.".to_owned()
-        }
+        ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
             "That could not be saved, so nothing was changed. Try again in a moment. ({save})"

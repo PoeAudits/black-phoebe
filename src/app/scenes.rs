@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use super::fixture::{self, Fill};
-use super::state::{Book, Opened, Page, Payees, State};
+use super::state::{Back, Book, Form, Kind, Opened, Page, Payees, State};
 use super::words::{self, Trouble};
-use crate::ledger::{Filter, HeadingId, HouseId, LineId};
+use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId};
 use crate::store::{OpenError, Store};
 
 pub(super) type Scene = (&'static str, fn(&mut State));
@@ -79,11 +79,6 @@ pub(super) const ALL: &[Scene] = &[
         book(s, &houses, deck);
         s.show_payees(Payees::All);
     }),
-    ("book-long-note", |s| {
-        let houses = load(s, Fill::Long);
-        book(s, &houses, None);
-        s.unfolded = long_note(s);
-    }),
     ("book-long-last-page", |s| {
         let houses = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
@@ -106,10 +101,47 @@ pub(super) const ALL: &[Scene] = &[
         let houses = load(s, Fill::Long);
         lines(s, &houses);
     }),
-    ("lines-long-note", |s| {
+    ("lines-long-edited", |s| {
         let houses = load(s, Fill::Long);
         lines(s, &houses);
-        s.unfolded = long_note(s);
+        s.reveal = find_line(s, |line| line.note == fixture::LONG_NOTE);
+    }),
+    ("book-many-edited", |s| {
+        let houses = load(s, Fill::Many);
+        book(s, &houses, None);
+        s.reveal = find_line(s, |line| line.note == "Paint");
+    }),
+    ("edit-line", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Paint");
+    }),
+    ("edit-credit", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Returned nails");
+    }),
+    ("edit-miles", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| matches!(line.amount, Amount::Miles(_)));
+    }),
+    ("edit-long-note", |s| {
+        load(s, Fill::Long);
+        edit(s, |line| line.note == fixture::LONG_NOTE);
+    }),
+    ("edit-delete", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Paint");
+        s.ask_delete();
+    }),
+    ("edit-leave", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Paint");
+        s.line.amount.replace_text("329.99");
+        s.leave();
+    }),
+    ("book-deleted", |s| {
+        load(s, Fill::Many);
+        edit(s, |line| line.note == "Paint");
+        s.delete_line();
     }),
     ("add-empty", |s| {
         let houses = load(s, Fill::Bare);
@@ -132,7 +164,7 @@ pub(super) const ALL: &[Scene] = &[
         let houses = load(s, Fill::Many);
         add(s, &houses);
         fill_line(s);
-        s.line.credit = true;
+        s.line.kind = Kind::Credit;
         s.line.note.replace_text("Returned two doors");
     }),
     ("add-long-note", |s| {
@@ -150,13 +182,13 @@ pub(super) const ALL: &[Scene] = &[
     ("heading-empty", |s| {
         let houses = load(s, Fill::Bare);
         if let Some(house) = houses.first() {
-            s.start_heading(*house);
+            s.start_heading(*house, Form::Add);
         }
     }),
     ("heading-many", |s| {
         let houses = load(s, Fill::Many);
         if let Some(house) = houses.first() {
-            s.start_heading(*house);
+            s.start_heading(*house, Form::Add);
             s.heading.name.replace_text("Insurance");
         }
     }),
@@ -204,14 +236,23 @@ fn lines(state: &mut State, houses: &[HouseId]) {
     }
 }
 
-fn long_note(state: &State) -> Option<LineId> {
+fn find_line(state: &State, wanted: fn(&Line) -> bool) -> Option<LineId> {
     state.store().and_then(|store| {
         store
             .ledger()
             .lines(&Filter::default())
-            .find(|(_, line)| line.note == fixture::LONG_NOTE)
+            .find(|(_, line)| wanted(line))
             .map(|(id, _)| id)
     })
+}
+
+fn edit(state: &mut State, wanted: fn(&Line) -> bool) {
+    let found =
+        find_line(state, wanted).and_then(|id| Some((id, state.store()?.ledger().line(id)?.house)));
+    if let Some((id, house)) = found {
+        state.start_edit(id, Back::Book { house, open: None });
+        state.line.amount.focused = false;
+    }
 }
 
 fn add(state: &mut State, houses: &[HouseId]) {

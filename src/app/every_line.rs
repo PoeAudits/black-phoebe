@@ -2,7 +2,7 @@ use rune::{El, ScrollSpec, Span, col, el, rich, row, text};
 
 use super::entry::{self, Entry, Width};
 use super::parts::{self, SIDE, ring_disc};
-use super::state::State;
+use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line, LineId};
@@ -209,17 +209,22 @@ fn line_row(state: &State, id: LineId, line: &Line, heading: &Heading, last: boo
         false => (0.0, 0.0),
     };
     let inner = (bottom - EDGE).max(0.0);
-    let row = entry::view(Entry {
-        id,
-        line,
-        heading: Some(heading),
-        with_disc: false,
-        unfolded: state.unfolded == Some(id),
-        width: Width::Page,
-    })
-    .px(22.0)
-    .radius(0.0)
-    .children((!last).then(entry::rule));
+    let row = col()
+        .w_full()
+        .child(
+            entry::view(Entry {
+                id,
+                line,
+                heading: Some(heading),
+                with_disc: false,
+                marked: state.reveal == Some(id),
+                from: Back::Lines { house: line.house },
+                width: Width::Page,
+            })
+            .px(22.0)
+            .radius(0.0),
+        )
+        .children((!last).then(entry::rule));
     col().w_full().px(INSET).child(
         col()
             .w_full()

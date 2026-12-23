@@ -1,15 +1,17 @@
 use rune::{El, col, el, row, text};
 
 use super::parts;
-use super::state::State;
+use super::state::{Form, State};
 use crate::art::{self, Icon};
 use crate::ledger::{Colour, Drawing, HouseId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
-pub(super) fn view(state: &State, house: HouseId) -> El {
+pub(super) fn view(state: &State, house: HouseId, form: Form) -> El {
     let draft = &state.heading;
     let header = parts::header(
-        parts::back("back", "Back", move |s: &mut State| s.back_to_line(house)),
+        parts::back("back", "Back", move |s: &mut State| {
+            s.back_to_line(house, form)
+        }),
         text("New heading").font(look::HEADING).color(INK.color()),
         el(),
     );
@@ -120,7 +122,7 @@ pub(super) fn view(state: &State, house: HouseId) -> El {
                     "save-heading",
                     "Save heading",
                     !blank,
-                    move |s: &mut State| s.save_heading(house),
+                    move |s: &mut State| s.save_heading(house, form),
                 )),
         );
     let shown = if blank {

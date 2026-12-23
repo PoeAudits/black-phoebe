@@ -8,6 +8,8 @@ use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, Srgb, WHITE};
 use crate::store::Store;
 
 pub(super) const SIDE: f32 = 64.0;
+pub(super) const BOTTOM: f32 = 28.0;
+const SLOT: f32 = 300.0;
 
 pub(super) fn screen(state: &State, header: El, body: El) -> El {
     col()
@@ -24,21 +26,68 @@ pub(super) fn screen(state: &State, header: El, body: El) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
-                .child(body.w_full().px(SIDE).pb(56.0)),
+                .child(body.w_full().px(SIDE).pb(BOTTOM)),
         )
+        .children(done(state))
+}
+
+fn done(state: &State) -> Option<El> {
+    let words = state.done.clone()?;
+    let beside = SIDE + SLOT + 24.0;
+    let toast = row()
+        .key("done")
+        .role("status")
+        .min_w(0.0)
+        .shrink()
+        .pl(20.0)
+        .pr(8.0)
+        .py(8.0)
+        .radius(26.0)
+        .gap(12.0)
+        .center_y()
+        .fill(INK.color())
+        .shadow(4.0, 0.0, INK.alpha(0.18))
+        .child(art::icon(Icon::Check, CREAM.color()).size(22.0, 22.0))
+        .child(
+            text(words)
+                .key("done-words")
+                .font(look::STRONG)
+                .color(CREAM.color())
+                .shrink()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            el().key("done-close")
+                .role("button")
+                .label("Dismiss")
+                .focusable(true)
+                .size(40.0, 40.0)
+                .radius(20.0)
+                .center()
+                .hover_fill(CREAM.alpha(0.14))
+                .on_press(|s: &mut State| s.done = None)
+                .child(art::icon(Icon::Close, CREAM.color()).size(20.0, 20.0)),
+        );
+    Some(
+        row()
+            .pin(Some(beside), Some(20.0), Some(beside), None)
+            .justify_center()
+            .child(toast),
+    )
 }
 
 pub(super) fn header(left: El, middle: El, right: El) -> El {
     row()
         .w_full()
         .px(SIDE)
-        .pt(28.0)
-        .pb(20.0)
+        .pt(18.0)
+        .pb(10.0)
         .center_y()
         .gap(24.0)
-        .child(row().w(300.0).child(left))
+        .child(row().w(SLOT).child(left))
         .child(row().grow(1.0).justify_center().child(middle))
-        .child(row().w(300.0).justify_end().child(right))
+        .child(row().w(SLOT).justify_end().child(right))
 }
 
 pub(super) fn back(key: &str, words: &str, go: impl Fn(&mut State) + 'static) -> El {
@@ -126,6 +175,7 @@ pub(super) fn list_screen(state: &State, header: El, list: El) -> El {
         .child(header)
         .children(notice(state))
         .child(list.w_full().grow(1.0).min_h(0.0))
+        .children(done(state))
 }
 
 const fn style_button_big() -> TextStyle {
