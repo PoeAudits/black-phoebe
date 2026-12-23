@@ -124,7 +124,7 @@ fn shown(state: &State, row_data: &Row) -> El {
             heading,
             last,
         } => line_row(state, *id, line, heading, *last),
-        Row::Gap(id) => el().key(words::key("gap", id)).w_full().h(30.0),
+        Row::Gap(id) => el().key(words::key("gap", *id)).w_full().h(30.0),
     }
 }
 

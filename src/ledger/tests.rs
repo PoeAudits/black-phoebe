@@ -57,6 +57,26 @@ fn bad_dates_say_why() {
 }
 
 #[test]
+fn ids_count_up_and_show_their_number() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let heading = add_heading(&mut ledger, "Labor");
+    let added = ledger.apply(Action::AddLine(line(
+        house,
+        heading,
+        Amount::Money(money(100)),
+        "Ana",
+    )));
+    let Ok(Applied::LineAdded(line)) = added else {
+        panic!("expected a new line, got {added:?}");
+    };
+    assert_eq!((house.number(), heading.number(), line.number()), (1, 2, 3));
+    assert_eq!(house.to_string(), "house 1");
+    assert_eq!(heading.to_string(), "heading 2");
+    assert_eq!(line.to_string(), "line 3");
+}
+
+#[test]
 fn bad_miles_say_why() {
     assert_eq!(Miles::parse(" 12.5 "), Ok(Miles::from_tenths(125)));
     assert_eq!(Miles::parse(".5"), Ok(Miles::from_tenths(5)));

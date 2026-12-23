@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use crate::ledger::{
-    ActionError, CheckError, Date, Line, Miles, MilesError, Money, MoneyError, TypedDateError,
+    ActionError, CheckError, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money,
+    MoneyError, TypedDateError,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError, SettingsError};
@@ -221,10 +222,41 @@ pub fn agent_location_problem(error: &LocationError) -> Trouble {
     }
 }
 
-pub fn key(kind: &str, id: impl std::fmt::Display) -> String {
-    let shown = id.to_string();
-    let number = shown.rsplit(' ').next().unwrap_or(&shown);
-    format!("{kind}/{number}")
+pub trait Numbered {
+    type Number: std::fmt::Display;
+    fn number(self) -> Self::Number;
+}
+
+impl Numbered for HouseId {
+    type Number = u64;
+    fn number(self) -> u64 {
+        HouseId::number(self)
+    }
+}
+
+impl Numbered for HeadingId {
+    type Number = u64;
+    fn number(self) -> u64 {
+        HeadingId::number(self)
+    }
+}
+
+impl Numbered for LineId {
+    type Number = u64;
+    fn number(self) -> u64 {
+        LineId::number(self)
+    }
+}
+
+impl Numbered for usize {
+    type Number = usize;
+    fn number(self) -> usize {
+        self
+    }
+}
+
+pub fn key(kind: &str, item: impl Numbered) -> String {
+    format!("{kind}/{}", item.number())
 }
 
 pub fn page_of(page: usize, pages: usize) -> String {

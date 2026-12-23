@@ -83,8 +83,8 @@ fn short_totals_round_to_a_few_figures() {
 
 proptest! {
     #[test]
-    fn a_key_is_its_kind_and_the_id_number(kind in "[a-z-]{1,12}", number in 0u64..u64::MAX) {
-        prop_assert_eq!(key(&kind, format!("line {number}")), format!("{kind}/{number}"));
+    fn a_key_is_its_kind_and_the_number(kind in "[a-z-]{1,12}", number in 0usize..usize::MAX) {
+        prop_assert_eq!(key(&kind, number), format!("{kind}/{number}"));
     }
 
     #[test]

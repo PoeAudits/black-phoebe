@@ -383,6 +383,24 @@ fn person(name: &str) -> String {
         .join(" ")
 }
 
+impl HouseId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+impl HeadingId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+impl LineId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 impl fmt::Display for HouseId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "house {}", self.0)
