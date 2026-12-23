@@ -41,17 +41,25 @@ pub fn percent(part: i64, whole: i64) -> String {
     format!("{}%", (tenths + 5) / 10)
 }
 
-pub fn lines(count: usize) -> String {
-    match count {
-        1 => "1 line".to_owned(),
-        n => format!("{n} lines"),
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
     }
 }
 
-pub fn payees(count: usize) -> String {
-    match count {
-        1 => "1 payee".to_owned(),
-        n => format!("{n} payees"),
+pub fn lines(n: usize) -> String {
+    count(n, "line", "lines")
+}
+
+pub fn payees(n: usize) -> String {
+    count(n, "payee", "payees")
+}
+
+pub fn shown_name(name: &str) -> String {
+    match name.trim() {
+        "" => "No name".to_owned(),
+        name => name.to_owned(),
     }
 }
 
@@ -92,9 +100,9 @@ pub fn miles_problem(error: &MilesError) -> &'static str {
     }
 }
 
-fn named(line: &Line) -> String {
+fn named(line: &Line, blank: &str) -> String {
     match line.payee.as_str() {
-        "" => "this line".to_owned(),
+        "" => blank.to_owned(),
         payee => payee.to_owned(),
     }
 }
@@ -102,17 +110,13 @@ fn named(line: &Line) -> String {
 pub fn delete_question(line: &Line) -> String {
     format!(
         "Delete {}, {}? This can't be undone.",
-        named(line),
+        named(line, "this line"),
         line.amount
     )
 }
 
 pub fn deleted(line: &Line) -> String {
-    let payee = match line.payee.as_str() {
-        "" => "The line".to_owned(),
-        payee => payee.to_owned(),
-    };
-    format!("{payee}, {}, was deleted.", line.amount)
+    format!("{}, {}, was deleted.", named(line, "The line"), line.amount)
 }
 
 pub fn missing_line() -> String {

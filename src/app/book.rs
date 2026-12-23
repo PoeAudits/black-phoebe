@@ -195,14 +195,14 @@ fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
         );
     }
     let count = (lines > 0).then(|| {
-        let under = match headings {
-            1 => "1 heading".to_owned(),
-            n => format!("{n} headings"),
-        };
-        text(format!("{} under {under}", words::lines(lines)))
-            .key("basis-count")
-            .font(look::BODY)
-            .color(INK_3.color())
+        text(format!(
+            "{} under {}",
+            words::lines(lines),
+            words::count(headings, "heading", "headings")
+        ))
+        .key("basis-count")
+        .font(look::BODY)
+        .color(INK_3.color())
     });
     line.children(count)
 }

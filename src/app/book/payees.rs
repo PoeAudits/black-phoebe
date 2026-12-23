@@ -1,7 +1,7 @@
 use rune::{El, LineCap, ScrollSpec, Shape, Span, canvas_with, col, el, rich, row, text};
 
 use super::super::state::{Payees, State};
-use super::super::words;
+use super::super::words::{self, shown_name};
 use super::{INK_LINE, Share, parts, ring_disc, widths};
 use crate::ledger::{Amount, Filter, HouseId, Money};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, Srgb};
@@ -143,13 +143,6 @@ fn groups(store: &Store, house: HouseId, open: Option<&Share>) -> Vec<Group> {
             }
         })
         .collect()
-}
-
-fn shown_name(name: &str) -> String {
-    match name.is_empty() {
-        true => "No name".to_owned(),
-        false => name.to_owned(),
-    }
 }
 
 const CREDIT: Srgb = Srgb::hex(0x2f7c4a);

@@ -2,8 +2,23 @@ use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
-    Miles, Money, key, page_of, percent, short, split_cents, typed_miles, typed_money, whole,
+    Miles, Money, count, key, page_of, percent, short, shown_name, split_cents, typed_miles,
+    typed_money, whole,
 };
+
+#[test]
+fn a_blank_name_shows_as_no_name() {
+    assert_eq!(shown_name(""), "No name");
+    assert_eq!(shown_name("   "), "No name");
+    assert_eq!(shown_name("  Ollie Pratt "), "Ollie Pratt");
+}
+
+#[test]
+fn one_of_a_thing_is_singular() {
+    assert_eq!(count(1, "heading", "headings"), "1 heading");
+    assert_eq!(count(0, "heading", "headings"), "0 headings");
+    assert_eq!(count(12, "line", "lines"), "12 lines");
+}
 
 fn money() -> impl Strategy<Value = Money> {
     (-99_999_999_999i64..99_999_999_999).prop_map(|cents| Money::from_cents(cents).unwrap())

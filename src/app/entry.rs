@@ -76,14 +76,11 @@ pub(super) fn view(entry: Entry) -> El {
             INK.tint(0.04).color(),
         ),
     };
-    let name = match line.payee.is_empty() {
-        true => "No name".to_owned(),
-        false => line.payee.trim().to_owned(),
-    };
+    let name = words::shown_name(&line.payee);
     let who = text(name.clone())
         .key("payee")
         .font(fonts.payee)
-        .color(match line.payee.is_empty() {
+        .color(match line.payee.trim().is_empty() {
             true => INK_3.color(),
             false => INK.color(),
         })
