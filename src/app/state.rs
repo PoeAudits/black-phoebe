@@ -521,8 +521,8 @@ impl State {
             return;
         }
         let house = House {
-            name: self.house.name.text.trim().to_owned(),
-            town: self.house.town.text.trim().to_owned(),
+            name: self.house.name.text.clone(),
+            town: self.house.town.text.clone(),
         };
         if let Some(Applied::HouseAdded(id)) = self.apply(Action::AddHouse(house)) {
             self.house = HouseDraft::default();
@@ -601,7 +601,7 @@ impl State {
             return;
         }
         let heading = Heading {
-            name: self.heading.name.text.trim().to_owned(),
+            name: self.heading.name.text.clone(),
             colour: self.heading.colour,
             drawing: self.heading.drawing,
         };
