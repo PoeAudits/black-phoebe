@@ -8,7 +8,8 @@ use black_phoebe::ledger::{
 };
 use black_phoebe::recent::Recent;
 use black_phoebe::store::Store;
-use common::{line_ids, play, steps};
+use common::{line_ids, play, step, steps};
+use proptest::collection::vec;
 
 fn stored_line(ledger: &Ledger, id: LineId) -> Option<Line> {
     ledger
@@ -272,7 +273,7 @@ fn a_reopened_store_holds_every_change() {
         cases: 3,
         ..Config::default()
     };
-    let outcome = TestRunner::new(few).run(&steps(), |steps| {
+    let outcome = TestRunner::new(few).run(&vec(step(), 0..12), |steps| {
         let dir = tempfile::tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
         let path = dir.path().join("book");
         let ledger = {

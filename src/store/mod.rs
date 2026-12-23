@@ -1,5 +1,5 @@
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -154,7 +154,7 @@ impl Store {
         if next != self.ledger {
             let text = format::encode(&next).map_err(SaveError::Encode)?;
             self.backup = backup::today()
-                .and_then(|today| backup::keep(&self.dir, BOOK, today))
+                .and_then(|today| backup::keep(&self.dir, today))
                 .err();
             write(&self.dir, BOOK, &text)?;
             self.ledger = next;
@@ -185,23 +185,40 @@ fn save_settings(dir: &Path, recent: &Recent) -> Result<(), SettingsError> {
 }
 
 fn write(dir: &Path, name: &str, text: &str) -> Result<(), SaveError> {
-    let temp = dir.join(format!("{name}.tmp"));
-    let mut file = File::create(&temp)
-        .and_then(|mut file| file.write_all(text.as_bytes()).map(|()| file))
-        .map_err(|source| SaveError::WriteTemp {
-            path: temp.clone(),
-            source,
-        })?;
-    file.flush()
-        .and_then(|()| file.sync_all())
-        .map_err(|source| SaveError::SyncTemp {
-            path: temp.clone(),
-            source,
-        })?;
-    drop(file);
-    let path = dir.join(name);
-    fs::rename(&temp, &path).map_err(|source| SaveError::Replace { path, source })?;
+    replace(dir, name, |temp| fs::write(temp, text)).map_err(|error| match error {
+        ReplaceError::Fill { path, source } => SaveError::WriteTemp { path, source },
+        ReplaceError::Sync { path, source } => SaveError::SyncTemp { path, source },
+        ReplaceError::Rename { path, source } => SaveError::Replace { path, source },
+    })?;
     sync_dir(dir)
+}
+
+enum ReplaceError {
+    Fill { path: PathBuf, source: io::Error },
+    Sync { path: PathBuf, source: io::Error },
+    Rename { path: PathBuf, source: io::Error },
+}
+
+fn replace(
+    dir: &Path,
+    name: &str,
+    fill: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), ReplaceError> {
+    let temp = dir.join(format!("{name}.tmp"));
+    fill(&temp).map_err(|source| ReplaceError::Fill {
+        path: temp.clone(),
+        source,
+    })?;
+    File::options()
+        .write(true)
+        .open(&temp)
+        .and_then(|file| file.sync_all())
+        .map_err(|source| ReplaceError::Sync {
+            path: temp.clone(),
+            source,
+        })?;
+    let path = dir.join(name);
+    fs::rename(&temp, &path).map_err(|source| ReplaceError::Rename { path, source })
 }
 
 #[cfg(unix)]

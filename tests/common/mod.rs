@@ -82,7 +82,7 @@ fn resolve<T: Copy>(pick: &Pick<T>, existing: &[T]) -> T {
     }
 }
 
-fn step() -> impl Strategy<Value = Step> {
+pub fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         2 => house().prop_map(Step::AddHouse),
         1 => pick().prop_map(Step::Open),
