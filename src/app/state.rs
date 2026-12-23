@@ -4,10 +4,10 @@ use std::path::PathBuf;
 use rune::TextEdit;
 
 use super::fixture::{self, Fill, Scratch};
-use super::words::{self, DateTextError, MilesTextError, Trouble};
+use super::words::{self, Trouble};
 use crate::ledger::{
     Action, Amount, Applied, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Line,
-    LineId, Money, MoneyError,
+    LineId, Miles, MilesError, Money, MoneyError, TypedDateError,
 };
 use crate::location;
 use crate::store::Store;
@@ -148,10 +148,10 @@ pub(super) enum LineDraftError {
     Amount(MoneyError),
     #[error("Type an amount above zero.")]
     Zero,
-    #[error("{0}")]
-    Miles(MilesTextError),
-    #[error("{0}")]
-    Date(DateTextError),
+    #[error("{}", words::miles_problem(.0))]
+    Miles(MilesError),
+    #[error("{}", words::date_problem(.0))]
+    Date(TypedDateError),
     #[error("Pick a heading.")]
     NoHeading,
 }
@@ -205,7 +205,7 @@ impl LineDraft {
 
     fn amount(&self) -> Result<Amount, LineDraftError> {
         match self.kind {
-            Kind::Miles => words::parse_miles(&self.amount.text)
+            Kind::Miles => Miles::parse(&self.amount.text)
                 .map(Amount::Miles)
                 .map_err(LineDraftError::Miles),
             Kind::Expense | Kind::Credit => self.money().map(Amount::Money),
@@ -214,7 +214,7 @@ impl LineDraft {
 
     pub(super) fn line(&self, house: HouseId) -> Result<Line, LineDraftError> {
         let amount = self.amount()?;
-        let date = words::parse_date(&self.date.text).map_err(LineDraftError::Date)?;
+        let date = Date::parse(&self.date.text).map_err(LineDraftError::Date)?;
         let heading = self.heading.ok_or(LineDraftError::NoHeading)?;
         Ok(Line {
             house,

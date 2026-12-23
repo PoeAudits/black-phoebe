@@ -2,7 +2,7 @@ use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
-    Date, DateTextError, Money, key, page_of, parse_date, percent, short, split_cents, whole,
+    Miles, Money, key, page_of, percent, short, split_cents, typed_miles, typed_money, whole,
 };
 
 fn money() -> impl Strategy<Value = Money> {
@@ -11,10 +11,6 @@ fn money() -> impl Strategy<Value = Money> {
 
 fn credit() -> impl Strategy<Value = Money> {
     (-99_999_999_999i64..=-50).prop_map(|cents| Money::from_cents(cents).unwrap())
-}
-
-fn four_digit_year_date() -> impl Strategy<Value = Date> {
-    (1000u16..=9999, 1u8..=12, 1u8..=28).prop_map(|(y, m, d)| Date::new(y, m, d).unwrap())
 }
 
 proptest! {
@@ -45,26 +41,15 @@ proptest! {
     }
 
     #[test]
-    fn a_shown_date_reads_back_as_itself(date in four_digit_year_date()) {
-        prop_assert_eq!(parse_date(&date.to_string()), Ok(Some(date)));
+    fn typed_money_reads_back_as_its_size(money in money()) {
+        let back = Money::parse(&typed_money(money)).unwrap();
+        prop_assert_eq!(back.cents(), money.cents().abs());
     }
 
     #[test]
-    fn a_year_first_date_reads_as_year_month_day(date in four_digit_year_date()) {
-        let written = format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day());
-        prop_assert_eq!(parse_date(&written), Ok(Some(date)));
-    }
-
-    #[test]
-    fn a_year_before_1000_is_too_early(year in 0u16..1000, month in 1u8..=12, day in 1u8..=28) {
-        prop_assert_eq!(
-            parse_date(&format!("{month}/{day}/{year:04}")),
-            Err(DateTextError::YearTooEarly)
-        );
-        prop_assert_eq!(
-            parse_date(&format!("{year:04}-{month:02}-{day:02}")),
-            Err(DateTextError::YearTooEarly)
-        );
+    fn typed_miles_read_back_as_themselves(tenths in 1u32..u32::MAX) {
+        let miles = Miles::from_tenths(tenths);
+        prop_assert_eq!(Miles::parse(&typed_miles(miles)), Ok(miles));
     }
 
     #[test]
@@ -75,26 +60,6 @@ proptest! {
             prop_assert!(value <= 100);
         }
     }
-}
-
-#[test]
-fn a_blank_date_is_no_date() {
-    assert_eq!(parse_date("   "), Ok(None));
-}
-
-#[test]
-fn short_years_are_this_century() {
-    assert_eq!(
-        parse_date("3/4/26"),
-        Ok(Some(Date::new(2026, 3, 4).unwrap()))
-    );
-}
-
-#[test]
-fn bad_dates_say_why() {
-    assert_eq!(parse_date("soon"), Err(DateTextError::NotADate));
-    assert_eq!(parse_date("2/30/2026"), Err(DateTextError::NoSuchDay));
-    assert_eq!(parse_date("13/1/2026"), Err(DateTextError::NoSuchDay));
 }
 
 #[test]

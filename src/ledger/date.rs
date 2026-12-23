@@ -19,6 +19,16 @@ pub enum DateError {
     NotIsoDate(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TypedDateError {
+    #[error("the text is not a date")]
+    NotADate,
+    #[error("the day is not on the calendar")]
+    NoSuchDay,
+    #[error("the year is before 1000")]
+    YearTooEarly,
+}
+
 impl Date {
     pub fn new(year: u16, month: u8, day: u8) -> Result<Date, DateError> {
         let out_of_year = || DateError::YearOutOfRange(i32::from(year));
@@ -37,6 +47,31 @@ impl Date {
         )
         .map(Date)
         .map_err(|_| no_day())
+    }
+
+    pub fn parse(text: &str) -> Result<Option<Date>, TypedDateError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let parts: Vec<&str> = text.split(['/', '-', '.']).map(str::trim).collect();
+        let (month, day, year) = match parts[..] {
+            [year, month, day] if year.len() == 4 => (month, day, year),
+            [month, day, year] => (month, day, year),
+            _ => return Err(TypedDateError::NotADate),
+        };
+        let number = |part: &str| part.parse::<u16>().map_err(|_| TypedDateError::NotADate);
+        let year = match (year.len(), number(year)?) {
+            (2, short) => 2000 + short,
+            (4, full) if full >= 1000 => full,
+            (4, _) => return Err(TypedDateError::YearTooEarly),
+            _ => return Err(TypedDateError::NotADate),
+        };
+        let month = u8::try_from(number(month)?).map_err(|_| TypedDateError::NoSuchDay)?;
+        let day = u8::try_from(number(day)?).map_err(|_| TypedDateError::NoSuchDay)?;
+        Date::new(year, month, day)
+            .map(Some)
+            .map_err(|_| TypedDateError::NoSuchDay)
     }
 
     pub fn today() -> Result<Date, DateError> {

@@ -115,7 +115,7 @@ pub(super) fn view(entry: Entry) -> El {
     };
     shown
         .role("button")
-        .label(format!("{name}, {}", words::amount(line.amount)))
+        .label(format!("{name}, {}", line.amount))
         .focusable(true)
         .w_full()
         .h(width.height())

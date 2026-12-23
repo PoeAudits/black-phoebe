@@ -1,35 +1,32 @@
 use std::path::Path;
 
-use crate::ledger::{ActionError, Amount, CheckError, Date, Line, Miles, Money, MoneyError};
+use crate::ledger::{
+    ActionError, CheckError, Date, Line, Miles, MilesError, Money, MoneyError, TypedDateError,
+};
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError, SettingsError};
 
 pub fn whole(money: Money) -> String {
-    let dollars = (money.cents().unsigned_abs() + 50) / 100;
-    if money.is_credit() && dollars > 0 {
-        return format!("Credit ${}", commas(dollars));
+    let dollars = money.rounded_dollars();
+    credited(money, dollars, format!("${}", Money::grouped(dollars)))
+}
+
+fn credited(money: Money, dollars: u64, shown: String) -> String {
+    match money.is_credit() && dollars > 0 {
+        true => format!("Credit {shown}"),
+        false => shown,
     }
-    format!("${}", commas(dollars))
 }
 
 pub fn split_cents(money: Money) -> (String, String) {
-    let shown = money.to_string();
-    match shown.rsplit_once('.') {
-        Some((dollars, cents)) => (dollars.to_owned(), format!(".{cents}")),
-        None => (shown, String::new()),
-    }
-}
-
-fn commas(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    let prefix = match money.is_credit() {
+        true => "Credit ",
+        false => "",
+    };
+    (
+        format!("{prefix}${}", Money::grouped(money.dollars())),
+        format!(".{:02}", money.cents_part()),
+    )
 }
 
 pub fn percent(part: i64, whole: i64) -> String {
@@ -58,7 +55,7 @@ pub fn payees(count: usize) -> String {
 }
 
 pub fn short(money: Money) -> String {
-    let dollars = (money.cents().unsigned_abs() + 50) / 100;
+    let dollars = money.rounded_dollars();
     let shown = match dollars {
         0..1_000 => format!("${dollars}"),
         1_000..999_500 => format!("${}k", (dollars + 500) / 1_000),
@@ -67,10 +64,7 @@ pub fn short(money: Money) -> String {
             format!("${}.{:02}M", hundredths / 100, hundredths % 100)
         }
     };
-    match money.is_credit() && dollars > 0 {
-        true => format!("Credit {shown}"),
-        false => shown,
-    }
+    credited(money, dollars, shown)
 }
 
 pub fn day_name(date: Date) -> String {
@@ -80,60 +74,20 @@ pub fn day_name(date: Date) -> String {
 }
 
 pub fn typed_money(money: Money) -> String {
-    let cents = money.cents().unsigned_abs();
-    format!("{}.{:02}", cents / 100, cents % 100)
+    format!("{}.{:02}", money.dollars(), money.cents_part())
 }
 
 pub fn typed_miles(miles: Miles) -> String {
     format!("{}.{}", miles.tenths() / 10, miles.tenths() % 10)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum MilesTextError {
-    #[error("Type how many miles it was.")]
-    Empty,
-    #[error("Type the miles as a number, like 12.5.")]
-    NotANumber,
-    #[error("Use at most one number after the dot.")]
-    TooManyTenths,
-    #[error("That is too many miles.")]
-    TooMany,
-    #[error("Type miles above zero.")]
-    Zero,
-}
-
-pub fn parse_miles(text: &str) -> Result<Miles, MilesTextError> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Err(MilesTextError::Empty);
-    }
-    let (whole, tenth) = text.split_once('.').unwrap_or((text, ""));
-    if tenth.len() > 1 {
-        return Err(MilesTextError::TooManyTenths);
-    }
-    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if (whole.is_empty() && tenth.is_empty()) || !all_digits(whole) || !all_digits(tenth) {
-        return Err(MilesTextError::NotANumber);
-    }
-    let number = |s: &str| match s {
-        "" => Ok(0),
-        digits => digits.parse::<u32>().map_err(|_| MilesTextError::TooMany),
-    };
-    let tenth = number(tenth)?;
-    let tenths = number(whole)?
-        .checked_mul(10)
-        .and_then(|t| t.checked_add(tenth))
-        .ok_or(MilesTextError::TooMany)?;
-    if tenths == 0 {
-        return Err(MilesTextError::Zero);
-    }
-    Ok(Miles::from_tenths(tenths))
-}
-
-pub fn amount(amount: Amount) -> String {
-    match amount {
-        Amount::Money(money) => money.to_string(),
-        Amount::Miles(miles) => miles.to_string(),
+pub fn miles_problem(error: &MilesError) -> &'static str {
+    match error {
+        MilesError::Empty => "Type how many miles it was.",
+        MilesError::NotANumber => "Type the miles as a number, like 12.5.",
+        MilesError::TooManyTenths => "Use at most one number after the dot.",
+        MilesError::TooMany => "That is too many miles.",
+        MilesError::Zero => "Type miles above zero.",
     }
 }
 
@@ -148,7 +102,7 @@ pub fn delete_question(line: &Line) -> String {
     format!(
         "Delete {}, {}? This can't be undone.",
         named(line),
-        amount(line.amount)
+        line.amount
     )
 }
 
@@ -157,46 +111,21 @@ pub fn deleted(line: &Line) -> String {
         "" => "The line".to_owned(),
         payee => payee.to_owned(),
     };
-    format!("{payee}, {}, was deleted.", amount(line.amount))
+    format!("{payee}, {}, was deleted.", line.amount)
 }
 
 pub fn missing_line() -> String {
     "That line is not in the book any more, so nothing was changed.".to_owned()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum DateTextError {
-    #[error("Write the date like 12/20/2026.")]
-    NotADate,
-    #[error("That day is not on the calendar.")]
-    NoSuchDay,
-    #[error("That year is too early. Write it with four numbers, like 2026.")]
-    YearTooEarly,
-}
-
-pub fn parse_date(text: &str) -> Result<Option<Date>, DateTextError> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
+pub fn date_problem(error: &TypedDateError) -> &'static str {
+    match error {
+        TypedDateError::NotADate => "Write the date like 12/20/2026.",
+        TypedDateError::NoSuchDay => "That day is not on the calendar.",
+        TypedDateError::YearTooEarly => {
+            "That year is too early. Write it with four numbers, like 2026."
+        }
     }
-    let parts: Vec<&str> = text.split(['/', '-', '.']).map(str::trim).collect();
-    let (month, day, year) = match parts[..] {
-        [year, month, day] if year.len() == 4 => (month, day, year),
-        [month, day, year] => (month, day, year),
-        _ => return Err(DateTextError::NotADate),
-    };
-    let number = |part: &str| part.parse::<u16>().map_err(|_| DateTextError::NotADate);
-    let year = match (year.len(), number(year)?) {
-        (2, short) => 2000 + short,
-        (4, full) if full >= 1000 => full,
-        (4, _) => return Err(DateTextError::YearTooEarly),
-        _ => return Err(DateTextError::NotADate),
-    };
-    let month = u8::try_from(number(month)?).map_err(|_| DateTextError::NoSuchDay)?;
-    let day = u8::try_from(number(day)?).map_err(|_| DateTextError::NoSuchDay)?;
-    Date::new(year, month, day)
-        .map(Some)
-        .map_err(|_| DateTextError::NoSuchDay)
 }
 
 pub fn settings_problem(error: &SettingsError) -> &'static str {

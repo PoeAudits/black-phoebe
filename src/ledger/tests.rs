@@ -1,10 +1,72 @@
-use proptest::proptest;
-use proptest::{prop_assert, prop_assert_eq};
+use proptest::strategy::Strategy;
+use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
-    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Paid, person,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Paid,
+    TypedDateError, person,
 };
+
+fn four_digit_year_date() -> impl Strategy<Value = Date> {
+    (1000u16..=9999, 1u8..=12, 1u8..=28).prop_map(|(y, m, d)| Date::new(y, m, d).unwrap())
+}
+
+proptest! {
+    #[test]
+    fn a_shown_date_reads_back_as_itself(date in four_digit_year_date()) {
+        prop_assert_eq!(Date::parse(&date.to_string()), Ok(Some(date)));
+    }
+
+    #[test]
+    fn a_year_first_date_reads_as_year_month_day(date in four_digit_year_date()) {
+        let written = format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day());
+        prop_assert_eq!(Date::parse(&written), Ok(Some(date)));
+    }
+
+    #[test]
+    fn a_year_before_1000_is_too_early(year in 0u16..1000, month in 1u8..=12, day in 1u8..=28) {
+        prop_assert_eq!(
+            Date::parse(&format!("{month}/{day}/{year:04}")),
+            Err(TypedDateError::YearTooEarly)
+        );
+        prop_assert_eq!(
+            Date::parse(&format!("{year:04}-{month:02}-{day:02}")),
+            Err(TypedDateError::YearTooEarly)
+        );
+    }
+}
+
+#[test]
+fn a_blank_date_is_no_date() {
+    assert_eq!(Date::parse("   "), Ok(None));
+}
+
+#[test]
+fn short_years_are_this_century() {
+    assert_eq!(
+        Date::parse("3/4/26"),
+        Ok(Some(Date::new(2026, 3, 4).unwrap()))
+    );
+}
+
+#[test]
+fn bad_dates_say_why() {
+    assert_eq!(Date::parse("soon"), Err(TypedDateError::NotADate));
+    assert_eq!(Date::parse("2/30/2026"), Err(TypedDateError::NoSuchDay));
+    assert_eq!(Date::parse("13/1/2026"), Err(TypedDateError::NoSuchDay));
+}
+
+#[test]
+fn bad_miles_say_why() {
+    assert_eq!(Miles::parse(" 12.5 "), Ok(Miles::from_tenths(125)));
+    assert_eq!(Miles::parse(".5"), Ok(Miles::from_tenths(5)));
+    assert_eq!(Miles::parse("  "), Err(MilesError::Empty));
+    assert_eq!(Miles::parse("."), Err(MilesError::NotANumber));
+    assert_eq!(Miles::parse("ten"), Err(MilesError::NotANumber));
+    assert_eq!(Miles::parse("1.25"), Err(MilesError::TooManyTenths));
+    assert_eq!(Miles::parse("429496729.6"), Err(MilesError::TooMany));
+    assert_eq!(Miles::parse("0.0"), Err(MilesError::Zero));
+}
 
 fn money(cents: i64) -> Money {
     Money::from_cents(cents).unwrap()

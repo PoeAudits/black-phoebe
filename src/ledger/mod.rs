@@ -5,12 +5,13 @@ use serde::{Deserialize, Serialize};
 
 mod amount;
 mod date;
+mod decimal;
 mod heading;
 mod money;
 mod totals;
 
-pub use amount::{Amount, Miles};
-pub use date::{Date, DateError};
+pub use amount::{Amount, Miles, MilesError};
+pub use date::{Date, DateError, TypedDateError};
 pub use heading::{Colour, Drawing, Heading};
 pub use money::{Money, MoneyError};
 pub use totals::{Subtotal, Totals};

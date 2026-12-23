@@ -4,6 +4,8 @@ use std::ops::Add;
 
 use serde::{Deserialize, Serialize};
 
+use super::decimal::{self, DecimalError};
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -45,29 +47,13 @@ impl Money {
             },
         };
         let rest = rest.trim_start();
-        let digits: String = rest.strip_prefix('$').unwrap_or(rest).replace(',', "");
-        let not_an_amount = || MoneyError::NotAnAmount(trimmed.to_owned());
-        let (whole, fraction) = digits.split_once('.').unwrap_or((&digits, ""));
-        if fraction.len() > 2 {
-            return Err(MoneyError::TooManyCentsDigits(trimmed.to_owned()));
-        }
-        let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-        if (whole.is_empty() && fraction.is_empty()) || !all_digits(whole) || !all_digits(fraction)
-        {
-            return Err(not_an_amount());
-        }
-        let dollars: i64 = if whole.is_empty() {
-            0
-        } else {
-            whole.parse().map_err(|_| MoneyError::OutOfRange)?
-        };
-        let cents: i64 = format!("{fraction:0<2}")
-            .parse()
-            .map_err(|_| not_an_amount())?;
-        let magnitude = dollars
-            .checked_mul(100)
-            .and_then(|d| d.checked_add(cents))
-            .ok_or(MoneyError::OutOfRange)?;
+        let digits = rest.strip_prefix('$').unwrap_or(rest).replace(',', "");
+        let magnitude = decimal::parse(&digits, 2).map_err(|error| match error {
+            DecimalError::NotANumber => MoneyError::NotAnAmount(trimmed.to_owned()),
+            DecimalError::TooManyPlaces => MoneyError::TooManyCentsDigits(trimmed.to_owned()),
+            DecimalError::TooBig => MoneyError::OutOfRange,
+        })?;
+        let magnitude = i64::try_from(magnitude).map_err(|_| MoneyError::OutOfRange)?;
         Money::from_cents(if credit { -magnitude } else { magnitude })
     }
 
@@ -77,6 +63,30 @@ impl Money {
 
     pub fn is_credit(self) -> bool {
         self.0 < 0
+    }
+
+    pub fn dollars(self) -> u64 {
+        self.0.unsigned_abs() / 100
+    }
+
+    pub fn cents_part(self) -> u64 {
+        self.0.unsigned_abs() % 100
+    }
+
+    pub fn rounded_dollars(self) -> u64 {
+        (self.0.unsigned_abs() + 50) / 100
+    }
+
+    pub fn grouped(dollars: u64) -> String {
+        let digits = dollars.to_string();
+        let mut grouped = String::new();
+        for (i, digit) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                grouped.push(',');
+            }
+            grouped.push(digit);
+        }
+        grouped
     }
 }
 
@@ -110,16 +120,12 @@ impl Sum for Money {
 
 impl fmt::Display for Money {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let magnitude = self.0.unsigned_abs();
-        let dollars = (magnitude / 100).to_string();
-        let mut grouped = String::new();
-        for (i, digit) in dollars.chars().enumerate() {
-            if i > 0 && (dollars.len() - i).is_multiple_of(3) {
-                grouped.push(',');
-            }
-            grouped.push(digit);
-        }
         let prefix = if self.is_credit() { "Credit " } else { "" };
-        write!(f, "{prefix}${grouped}.{:02}", magnitude % 100)
+        write!(
+            f,
+            "{prefix}${}.{:02}",
+            Money::grouped(self.dollars()),
+            self.cents_part()
+        )
     }
 }

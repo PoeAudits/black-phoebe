@@ -5,6 +5,7 @@ use std::ops::Add;
 use serde::{Deserialize, Serialize};
 
 use super::Money;
+use super::decimal::{self, DecimalError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Amount {
@@ -20,9 +21,39 @@ pub enum Amount {
 #[serde(transparent)]
 pub struct Miles(u32);
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MilesError {
+    #[error("no miles were typed")]
+    Empty,
+    #[error("the miles are not a number")]
+    NotANumber,
+    #[error("the miles have more than one digit after the dot")]
+    TooManyTenths,
+    #[error("the miles are too many to keep")]
+    TooMany,
+    #[error("the miles are zero")]
+    Zero,
+}
+
 impl Miles {
     pub fn from_tenths(tenths: u32) -> Miles {
         Miles(tenths)
+    }
+
+    pub fn parse(text: &str) -> Result<Miles, MilesError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(MilesError::Empty);
+        }
+        let tenths = decimal::parse(text, 1).map_err(|error| match error {
+            DecimalError::NotANumber => MilesError::NotANumber,
+            DecimalError::TooManyPlaces => MilesError::TooManyTenths,
+            DecimalError::TooBig => MilesError::TooMany,
+        })?;
+        match u32::try_from(tenths).map_err(|_| MilesError::TooMany)? {
+            0 => Err(MilesError::Zero),
+            tenths => Ok(Miles(tenths)),
+        }
     }
 
     pub fn tenths(self) -> u32 {
@@ -47,5 +78,14 @@ impl Sum for Miles {
 impl fmt::Display for Miles {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{} mi", self.0 / 10, self.0 % 10)
+    }
+}
+
+impl fmt::Display for Amount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Amount::Money(money) => money.fmt(f),
+            Amount::Miles(miles) => miles.fmt(f),
+        }
     }
 }
