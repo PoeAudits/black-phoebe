@@ -25,7 +25,10 @@ pub(super) fn per_sheet(
     };
     let bottom = (page[1] + page[3] - parts::BOTTOM).max(left[1] + left[3]);
     let room = bottom - lines[1] - BELOW + 1.0;
-    ((room / STRIDE).floor().max(0.0) as usize).max(FEWEST)
+    (FEWEST..)
+        .take_while(|n| f32::from(u16::try_from(*n).unwrap_or(u16::MAX)) * STRIDE <= room)
+        .last()
+        .unwrap_or(FEWEST)
 }
 
 pub(super) fn view(
