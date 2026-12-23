@@ -194,7 +194,7 @@ impl Ledger {
         self.houses.get(&id)
     }
 
-    pub fn houses(&self) -> impl Iterator<Item = (HouseId, &House)> {
+    pub fn houses(&self) -> impl DoubleEndedIterator<Item = (HouseId, &House)> {
         self.houses.iter().map(|(id, house)| (*id, house))
     }
 

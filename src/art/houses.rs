@@ -39,7 +39,6 @@ fn palette() -> Palette {
 pub fn draw(look: HouseLook, frame: Frame, [w, h]: [f32; 2]) -> Shape {
     let [vx, vy, vw, vh] = match frame {
         Frame::Wide => [44.0, -60.0, 472.0, 330.0],
-        Frame::Narrow => [84.0, -180.0, 406.0, 460.0],
         Frame::Thumb => [150.0, 60.0, 260.0, 200.0],
     };
     let s = (w / vw).max(h / vh);

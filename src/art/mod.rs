@@ -1,7 +1,6 @@
 use rune::{Color, El, el};
 
 use crate::ledger::{Colour, Drawing};
-use crate::look::Srgb;
 
 mod headings;
 mod houses;
@@ -31,7 +30,6 @@ impl HouseLook {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Frame {
     Wide,
-    Narrow,
     Thumb,
 }
 
@@ -46,10 +44,8 @@ pub enum Icon {
     Close,
 }
 
-pub const SKY: Srgb = houses::SKY;
-
 pub fn house(look: HouseLook, frame: Frame) -> El {
-    el().fill(SKY.color())
+    el().fill(houses::SKY.color())
         .shape_with(move |size, _| houses::draw(look, frame, size))
 }
 

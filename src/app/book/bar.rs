@@ -20,7 +20,7 @@ const ABOVE: f32 = 12.0;
 
 struct Piece<'a> {
     share: &'a Share<'a>,
-    left: f32,
+    from_right: f32,
     width: f32,
     percent: String,
 }
@@ -48,7 +48,7 @@ pub(super) fn view(
         .map(|(share, width)| {
             let piece = Piece {
                 share,
-                left,
+                from_right: room - EDGE - left - width / 2.0,
                 width,
                 percent: words::percent(share.sub.money.cents(), of),
             };
@@ -73,18 +73,17 @@ pub(super) fn view(
         el().pin(
             None,
             None,
-            Some(room - EDGE - piece.left - piece.width / 2.0 - 1.0),
+            Some(piece.from_right - 1.0),
             Some(slab_h + lifted),
         )
         .w(2.0)
         .h(rise)
         .fill(INK_LINE.color())
     });
-    let callouts = col().items_end().pb(ABOVE).children(
-        narrow
-            .iter()
-            .map(|piece| callout(house, piece, room - EDGE - piece.left - piece.width / 2.0)),
-    );
+    let callouts = col()
+        .items_end()
+        .pb(ABOVE)
+        .children(narrow.iter().map(|piece| callout(house, piece)));
     let top = row()
         .w_full()
         .items_end()
@@ -109,7 +108,7 @@ pub(super) fn view(
     col().w_full().child(top).child(slab).children(leaders)
 }
 
-fn callout(house: HouseId, piece: &Piece, from_right: f32) -> El {
+fn callout(house: HouseId, piece: &Piece) -> El {
     let share = piece.share;
     let full = look::heading(share.heading.colour);
     heading_button(
@@ -122,7 +121,7 @@ fn callout(house: HouseId, piece: &Piece, from_right: f32) -> El {
     .h(CALLOUT)
     .gap(8.0)
     .center_y()
-    .pr(from_right + 10.0)
+    .pr(piece.from_right + 10.0)
     .child(
         el().size(14.0, 14.0)
             .radius(4.0)

@@ -29,14 +29,13 @@ impl Recent {
     }
 
     pub fn houses<'a>(&self, ledger: &'a Ledger) -> Vec<(HouseId, &'a House)> {
-        let newest_first: Vec<(HouseId, &House)> = ledger.houses().collect();
         let opened = self
             .0
             .iter()
             .filter_map(|id| ledger.house(*id).map(|house| (*id, house)));
         let mut seen = BTreeSet::new();
         opened
-            .chain(newest_first.into_iter().rev())
+            .chain(ledger.houses().rev())
             .filter(|(id, _)| seen.insert(*id))
             .collect()
     }
