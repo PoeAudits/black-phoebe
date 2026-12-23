@@ -87,7 +87,7 @@ pub(super) fn view(
                     .gap(3.0)
                     .child(disc(share.heading, 40.0, chosen))
                     .child(
-                        text(words::percent(share.money.cents().max(0), basis))
+                        text(words::percent(share.sub.money.cents().max(0), basis))
                             .key("share")
                             .font(look::style(13.0, 700.0))
                             .color(full.shade(0.35).color()),
@@ -106,11 +106,11 @@ pub(super) fn view(
                             .max_lines(2),
                     )
                     .child(
-                        text(words::whole(share.money))
+                        text(words::whole(share.sub.money))
                             .key("total")
                             .font(
                                 look::style(
-                                    match share.money.is_credit() {
+                                    match share.sub.money.is_credit() {
                                         true => 16.0,
                                         false => 20.0,
                                     },

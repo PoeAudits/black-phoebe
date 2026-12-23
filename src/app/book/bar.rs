@@ -34,14 +34,14 @@ pub(super) fn view(
     room: f32,
     head: El,
 ) -> El {
-    let parts: Vec<&Share> = shares.iter().filter(|s| s.money.cents() > 0).collect();
-    let whole: i64 = parts.iter().map(|s| s.money.cents()).sum();
+    let parts: Vec<&Share> = shares.iter().filter(|s| s.sub.money.cents() > 0).collect();
+    let whole: i64 = parts.iter().map(|s| s.sub.money.cents()).sum();
     if whole <= 0 {
         return head;
     }
     let of = basis.max(whole);
     let inner = room - 2.0 * EDGE;
-    let cents: Vec<i64> = parts.iter().map(|s| s.money.cents()).collect();
+    let cents: Vec<i64> = parts.iter().map(|s| s.sub.money.cents()).collect();
     let mut left = 0.0;
     let pieces: Vec<Piece> = parts
         .iter()
@@ -51,7 +51,7 @@ pub(super) fn view(
                 share,
                 left,
                 width,
-                percent: words::percent(share.money.cents(), of),
+                percent: words::percent(share.sub.money.cents(), of),
             };
             left += width;
             piece

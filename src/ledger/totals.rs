@@ -6,6 +6,7 @@ use super::{Amount, HeadingId, Miles, Money};
 pub struct Subtotal {
     pub money: Money,
     pub miles: Miles,
+    pub lines: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub struct Totals {
 impl Totals {
     pub(super) fn add(&mut self, heading: HeadingId, amount: Amount) {
         let slot = self.by_heading.entry(heading).or_default();
+        slot.lines += 1;
         match amount {
             Amount::Money(money) => slot.money = slot.money + money,
             Amount::Miles(miles) => slot.miles = slot.miles + miles,
@@ -32,5 +34,9 @@ impl Totals {
 
     pub fn miles(&self) -> Miles {
         self.by_heading.values().map(|sub| sub.miles).sum()
+    }
+
+    pub fn lines(&self) -> usize {
+        self.by_heading.values().map(|sub| sub.lines).sum()
     }
 }

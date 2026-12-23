@@ -113,6 +113,7 @@ pub struct Paid {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     pub house: Option<HouseId>,
+    pub heading: Option<HeadingId>,
     pub payee: Option<String>,
 }
 
@@ -193,11 +194,13 @@ impl Ledger {
         filter: &Filter,
     ) -> impl Iterator<Item = (LineId, &'a Line)> + use<'a> {
         let house = filter.house;
+        let heading = filter.heading;
         let payee = filter.payee.as_deref().map(person);
         self.lines
             .iter()
             .filter(move |(_, line)| {
                 house.is_none_or(|house| house == line.house)
+                    && heading.is_none_or(|heading| heading == line.heading)
                     && payee.as_ref().is_none_or(|who| *who == person(&line.payee))
             })
             .map(|(id, line)| (*id, line))
@@ -315,14 +318,14 @@ impl Filter {
     pub fn house(id: HouseId) -> Filter {
         Filter {
             house: Some(id),
-            payee: None,
+            ..Filter::default()
         }
     }
 
     pub fn payee(name: &str) -> Filter {
         Filter {
-            house: None,
             payee: Some(name.to_owned()),
+            ..Filter::default()
         }
     }
 }

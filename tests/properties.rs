@@ -172,6 +172,7 @@ proptest! {
             let (cents, tenths) = sums(&ledger, &filter);
             prop_assert_eq!(totals.basis().cents(), cents);
             prop_assert_eq!(u64::from(totals.miles().tenths()), tenths.min(u64::from(u32::MAX)));
+            prop_assert_eq!(totals.lines(), ledger.lines(&filter).count());
             for (heading, _) in ledger.headings() {
                 let lines: Vec<_> = ledger.lines(&filter).filter(|(_, line)| line.heading == heading).collect();
                 let money = lines.iter().filter_map(|(_, l)| match l.amount {
@@ -184,6 +185,25 @@ proptest! {
                 }).sum::<Miles>();
                 prop_assert_eq!(totals.heading(heading).money.cents(), money);
                 prop_assert_eq!(totals.heading(heading).miles, miles);
+                prop_assert_eq!(totals.heading(heading).lines, lines.len());
+            }
+        }
+    }
+
+    #[test]
+    fn a_heading_filter_shows_exactly_that_headings_lines(steps in steps()) {
+        let ledger = play(&steps);
+        let houses = ledger.houses().map(|(id, _)| Filter::house(id));
+        for filter in houses.chain([Filter::default(), Filter::payee("marco")]) {
+            for (heading, _) in ledger.headings() {
+                let under = Filter { heading: Some(heading), ..filter.clone() };
+                let wanted: Vec<LineId> = ledger
+                    .lines(&filter)
+                    .filter(|(_, line)| line.heading == heading)
+                    .map(|(id, _)| id)
+                    .collect();
+                let found: Vec<LineId> = ledger.lines(&under).map(|(id, _)| id).collect();
+                prop_assert_eq!(found, wanted);
             }
         }
     }

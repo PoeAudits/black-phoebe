@@ -304,7 +304,7 @@ fn a_running_total_for_a_person_is_added_up_from_their_lines() {
     );
     let marco_at_b = Filter {
         house: Some(b),
-        payee: Some("Marco".to_owned()),
+        ..Filter::payee("Marco")
     };
     assert_eq!(ledger.totals(&marco_at_b).basis(), money(1_000));
 }

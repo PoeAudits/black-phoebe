@@ -36,13 +36,15 @@ pub(super) fn view(
     store: &Store,
     house: HouseId,
     open: Option<&Share>,
+    all_lines: usize,
     per_sheet: usize,
 ) -> El {
     let ledger = store.ledger();
-    let mut lines: Vec<(LineId, &Line)> = ledger
-        .lines(&Filter::house(house))
-        .filter(|(_, l)| open.is_none_or(|s| l.heading == s.id))
-        .collect();
+    let filter = Filter {
+        heading: open.map(|s| s.id),
+        ..Filter::house(house)
+    };
+    let mut lines: Vec<(LineId, &Line)> = ledger.lines(&filter).collect();
     lines.reverse();
     let sheets = lines.len().div_ceil(per_sheet).max(1);
     let revealed = state
@@ -80,7 +82,6 @@ pub(super) fn view(
         Some(share) => look::heading(share.heading.colour).tint(0.2).color(),
         None => INK.alpha(0.04),
     };
-    let all_lines = ledger.lines(&Filter::house(house)).count();
     let inside = col()
         .w_full()
         .radius(20.0)
@@ -110,15 +111,15 @@ pub(super) fn view(
 fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
     let (badge, title, about, total) = match open {
         Some(share) => {
-            let mut about = format!("{} · newest first", words::lines(share.count));
-            if share.miles.tenths() > 0 {
-                about = format!("{about} · {} kept apart", share.miles);
+            let mut about = format!("{} · newest first", words::lines(share.sub.lines));
+            if share.sub.miles.tenths() > 0 {
+                about = format!("{about} · {} kept apart", share.sub.miles);
             }
             (
                 ring_disc(share.heading, 46.0),
                 share.heading.name.clone(),
                 about,
-                Some(share.money.to_string()),
+                Some(share.sub.money.to_string()),
             )
         }
         None => (

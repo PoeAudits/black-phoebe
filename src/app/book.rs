@@ -4,7 +4,7 @@ use super::parts::{self, disc, ring_disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId, Miles, Money};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Miles, Money, Subtotal, Totals};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
 use crate::store::Store;
 
@@ -45,36 +45,20 @@ fn widths(parts: &[i64], room: f32, least: f32) -> Vec<f32> {
 struct Share<'a> {
     id: HeadingId,
     heading: &'a Heading,
-    money: Money,
-    miles: Miles,
-    count: usize,
+    sub: Subtotal,
 }
 
-fn shares(store: &Store, house: HouseId) -> Vec<Share<'_>> {
-    let ledger = store.ledger();
-    let filter = Filter::house(house);
-    let totals = ledger.totals(&filter);
+fn shares<'a>(ledger: &'a Ledger, totals: &Totals) -> Vec<Share<'a>> {
     let mut found: Vec<Share> = ledger
         .headings()
-        .filter_map(|(id, heading)| {
-            let count = ledger
-                .lines(&filter)
-                .filter(|(_, l)| l.heading == id)
-                .count();
-            if count == 0 {
-                return None;
-            }
-            let sub = totals.heading(id);
-            Some(Share {
-                id,
-                heading,
-                money: sub.money,
-                miles: sub.miles,
-                count,
-            })
+        .map(|(id, heading)| Share {
+            id,
+            heading,
+            sub: totals.heading(id),
         })
+        .filter(|share| share.sub.lines > 0)
         .collect();
-    found.sort_by_key(|s| std::cmp::Reverse(s.money.cents()));
+    found.sort_by_key(|s| std::cmp::Reverse(s.sub.money.cents()));
     found
 }
 
@@ -96,11 +80,10 @@ pub(super) fn view(
         ),
     );
     let totals = store.ledger().totals(&Filter::house(house));
-    let shares = shares(store, house);
+    let shares = shares(store.ledger(), &totals);
     let open = shares.iter().find(|s| Some(s.id) == open);
     let body = col().w_full().gap(30.0);
-    let lines: usize = shares.iter().map(|s| s.count).sum();
-    let head = basis(totals.basis(), totals.miles(), lines, shares.len());
+    let head = basis(totals.basis(), totals.miles(), totals.lines(), shares.len());
     if shares.is_empty() {
         let body = body.child(head).child(empty(house));
         return parts::screen(state, header, body);
@@ -149,6 +132,7 @@ pub(super) fn view(
                     store,
                     house,
                     open,
+                    totals.lines(),
                     panel::per_sheet(
                         cx.layout("page"),
                         cx.layout("book-left"),

@@ -66,16 +66,15 @@ type Section<'a> = (HeadingId, &'a Heading, Vec<(LineId, &'a Line)>);
 
 fn rows(store: &Store, house: HouseId) -> Vec<Row> {
     let ledger = store.ledger();
-    let filter = Filter::house(house);
-    let totals = ledger.totals(&filter);
+    let totals = ledger.totals(&Filter::house(house));
     let sections: Vec<Section> = ledger
         .headings()
         .map(|(id, heading)| {
-            let lines = ledger
-                .lines(&filter)
-                .filter(|(_, l)| l.heading == id)
-                .collect();
-            (id, heading, lines)
+            let filter = Filter {
+                heading: Some(id),
+                ..Filter::house(house)
+            };
+            (id, heading, ledger.lines(&filter).collect())
         })
         .filter(|(_, _, lines): &(_, _, Vec<_>)| !lines.is_empty())
         .collect();

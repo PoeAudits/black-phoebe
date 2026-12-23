@@ -113,22 +113,21 @@ pub(super) fn view(
 }
 
 fn groups(store: &Store, house: HouseId, shares: &[Share], open: Option<&Share>) -> Vec<Group> {
-    let paid = store.ledger().paid(&Filter::house(house));
+    let paid = store.ledger().paid(&Filter {
+        heading: open.map(|s| s.id),
+        ..Filter::house(house)
+    });
     let mut groups: Vec<Group> = Vec::new();
     match open {
         Some(share) => {
             let full = look::heading(share.heading.colour);
-            groups.extend(
-                paid.into_iter()
-                    .filter(|p| p.heading == share.id)
-                    .map(|p| Group {
-                        name: p.name,
-                        money: p.money,
-                        lines: p.lines,
-                        fill: full,
-                        ink: full,
-                    }),
-            );
+            groups.extend(paid.into_iter().map(|p| Group {
+                name: p.name,
+                money: p.money,
+                lines: p.lines,
+                fill: full,
+                ink: full,
+            }));
         }
         None => {
             let mut biggest: Vec<Money> = Vec::new();
@@ -541,9 +540,12 @@ fn single(store: &Store, house: HouseId, open: Option<&Share>, group: &Group, ro
     };
     let name = shown_name(&group.name);
     let heading = open.map(|s| s.heading);
+    let filter = Filter {
+        heading: open.map(|s| s.id),
+        ..Filter::house(house)
+    };
     let spent: Vec<(Money, String)> = ledger
-        .lines(&Filter::house(house))
-        .filter(|(_, l)| open.is_none_or(|s| l.heading == s.id))
+        .lines(&filter)
         .filter_map(|(_, l)| match l.amount {
             Amount::Money(m) => Some((
                 m,
