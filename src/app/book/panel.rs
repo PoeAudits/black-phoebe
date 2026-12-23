@@ -175,7 +175,6 @@ fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
 fn footer(house: HouseId, count: usize, sheet: usize, sheets: usize) -> El {
     let every = row()
         .key("every-line")
-        .role("button")
         .label("See every line")
         .focusable(true)
         .grow(1.0)
@@ -238,7 +237,6 @@ fn turn(key: &str, words: &str, icon: Icon, to: Option<usize>) -> El {
         false => INK_3.alpha(0.6),
     };
     el().key(key)
-        .role("button")
         .label(words)
         .focusable(live)
         .disabled(!live)

@@ -155,8 +155,7 @@ fn shown_name(name: &str) -> String {
 const CREDIT: Srgb = Srgb::hex(0x2f7c4a);
 
 fn on(fill: Srgb, base: Srgb) -> Srgb {
-    let light = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    match light(fill.color()) < 0.36 {
+    match fill.color().luminance() < 0.36 {
         true => look::WHITE,
         false => base.shade(0.55),
     }
@@ -165,7 +164,6 @@ fn on(fill: Srgb, base: Srgb) -> Srgb {
 fn pill(key: &str, words: &str, go: Payees) -> El {
     row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(44.0)

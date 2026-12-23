@@ -114,7 +114,6 @@ pub(super) fn view(entry: Entry) -> El {
         false => shown,
     };
     shown
-        .role("button")
         .label(format!("{name}, {}", line.amount))
         .focusable(true)
         .w_full()

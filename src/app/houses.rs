@@ -60,7 +60,6 @@ pub(super) fn view(state: &State, store: &Store) -> El {
 fn continue_pill(id: HouseId, name: &str) -> El {
     row()
         .key("continue")
-        .role("button")
         .label(format!("Continue with {name}"))
         .focusable(true)
         .h(68.0)
@@ -100,7 +99,6 @@ fn continue_pill(id: HouseId, name: &str) -> El {
 fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledger::Money) -> El {
     col()
         .key(super::words::key("house", id))
-        .role("button")
         .label(format!("Open {name}"))
         .focusable(true)
         .w_full()
@@ -166,7 +164,6 @@ fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledg
 fn add_card() -> El {
     col()
         .key("add-house")
-        .role("button")
         .label("Add a house")
         .focusable(true)
         .w_full()

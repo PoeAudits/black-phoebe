@@ -1,3 +1,4 @@
+use rune::color::srgb_decode;
 use rune::{Color, TextStyle};
 
 use crate::ledger::Colour;
@@ -46,17 +47,10 @@ impl Srgb {
     }
 
     pub fn alpha(self, a: f32) -> Color {
-        let linear = |c: f32| {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
         Color {
-            r: linear(self.r),
-            g: linear(self.g),
-            b: linear(self.b),
+            r: srgb_decode(self.r),
+            g: srgb_decode(self.g),
+            b: srgb_decode(self.b),
             a,
         }
     }

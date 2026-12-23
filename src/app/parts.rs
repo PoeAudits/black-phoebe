@@ -59,7 +59,6 @@ fn done(state: &State) -> Option<El> {
         )
         .child(
             el().key("done-close")
-                .role("button")
                 .label("Dismiss")
                 .focusable(true)
                 .size(40.0, 40.0)
@@ -93,7 +92,6 @@ pub(super) fn header(left: El, middle: El, right: El) -> El {
 pub(super) fn back(key: &str, words: &str, go: impl Fn(&mut State) + 'static) -> El {
     row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(52.0)
@@ -115,7 +113,6 @@ pub(super) fn dark_button(
 ) -> El {
     row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(60.0)
@@ -151,7 +148,6 @@ pub(super) fn save_button(
     };
     row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(64.0)
@@ -254,7 +250,6 @@ fn notice(state: &State) -> Option<El> {
                 )
                 .child(
                     el().key("notice-close")
-                        .role("button")
                         .label("Dismiss")
                         .focusable(true)
                         .size(40.0, 40.0)

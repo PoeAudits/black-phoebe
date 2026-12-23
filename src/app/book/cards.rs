@@ -61,7 +61,6 @@ pub(super) fn view(
         let id = share.id;
         let card = row()
             .key(words::key("heading-card", id))
-            .role("button")
             .label(share.heading.name.clone())
             .focusable(true)
             .hover_group_shared(words::key("heading", id))

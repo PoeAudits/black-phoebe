@@ -102,7 +102,6 @@ fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El
     let ink = if fill == PAPER { INK } else { CREAM };
     row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(52.0)
@@ -147,7 +146,6 @@ fn delete_question(line: &Line) -> El {
 fn delete_button() -> El {
     row()
         .key("delete-line")
-        .role("button")
         .label("Delete this line")
         .focusable(true)
         .h(52.0)
@@ -485,7 +483,6 @@ fn chip(key: &str, words: &str, chosen: bool, go: impl Fn(&mut State) + 'static)
     };
     let mut chip = row()
         .key(key)
-        .role("button")
         .label(words)
         .focusable(true)
         .h(46.0)
@@ -534,7 +531,6 @@ fn picker(state: &State, store: &Store, house: HouseId, form: Form) -> El {
         let so_far = totals.heading(id).money;
         let mut card = col()
             .key(words::key("pick", id))
-            .role("button")
             .label(heading.name.clone())
             .checked(picked)
             .focusable(true)
@@ -604,7 +600,6 @@ fn picker(state: &State, store: &Store, house: HouseId, form: Form) -> El {
 fn new_heading_card(house: HouseId, form: Form, first: bool) -> El {
     col()
         .key("new-heading")
-        .role("button")
         .label("New heading")
         .focusable(true)
         .w_full()

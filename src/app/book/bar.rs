@@ -116,7 +116,6 @@ fn callout(house: HouseId, piece: &Piece, from_right: f32) -> El {
     let full = look::heading(share.heading.colour);
     row()
         .key(words::key("bar-label", id))
-        .role("button")
         .label(format!("{} {}", share.heading.name, piece.percent))
         .focusable(true)
         .hover_group_shared(words::key("heading", id))
@@ -198,7 +197,6 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
         .child(el().w_full().h(lip_h - 2.0).fill(lip.color()));
     let block = col()
         .key(words::key("bar-segment", id))
-        .role("button")
         .label(format!("{} {}", share.heading.name, piece.percent))
         .focusable(true)
         .hover_group_shared(words::key("heading", id))
