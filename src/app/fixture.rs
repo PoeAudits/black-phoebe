@@ -66,6 +66,8 @@ pub(super) enum FixtureError {
     Apply(#[from] ApplyError),
     #[error(transparent)]
     Money(#[from] MoneyError),
+    #[error("a fixture day does not fit in a date: {0}")]
+    Day(#[from] std::num::TryFromIntError),
     #[error("the fixture did not get the id it expected")]
     Unexpected,
 }
@@ -367,11 +369,7 @@ fn long(store: &mut Store) -> Result<Vec<HouseId>, FixtureError> {
                 heading: wood,
                 amount: dollars(1_250 + i64::from(n) * 731 % 40_000)?,
                 payee: payees[i % payees.len()],
-                date: Some((
-                    2026,
-                    u8::try_from(1 + i % 12).unwrap_or(1),
-                    u8::try_from(1 + i % 28).unwrap_or(1),
-                )),
+                date: Some((2026, u8::try_from(1 + i % 12)?, u8::try_from(1 + i % 28)?)),
                 note: notes[i % notes.len()],
             },
         )?;
