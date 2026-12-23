@@ -58,6 +58,8 @@ pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards aft
 pub(super) enum FixtureError {
     #[error("could not make a scratch folder {path}: {source}")]
     Folder { path: PathBuf, source: io::Error },
+    #[error("could not clear the old scratch folder {path}: {source}")]
+    Clear { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Open(#[from] OpenError),
     #[error(transparent)]
@@ -80,7 +82,16 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    let _ = fs::remove_dir_all(&path);
+    match fs::remove_dir_all(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(FixtureError::Clear {
+                path: path.clone(),
+                source,
+            });
+        }
+    }
     fs::create_dir_all(&path).map_err(|source| FixtureError::Folder {
         path: path.clone(),
         source,
