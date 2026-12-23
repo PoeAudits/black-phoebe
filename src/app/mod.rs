@@ -4,10 +4,12 @@ mod add_heading;
 mod add_house;
 mod add_line;
 mod book;
+mod draft;
 mod entry;
 mod every_line;
 mod fixture;
 mod houses;
+mod opening;
 mod parts;
 mod scenes;
 mod state;
@@ -16,7 +18,8 @@ mod words;
 pub use state::State;
 
 use fixture::Fill;
-use state::{Opened, Opener, Page};
+use opening::{Opened, Opener};
+use state::Page;
 
 #[cfg(test)]
 use crate::ledger::{
@@ -27,7 +30,7 @@ use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::{Ask, Back, Form, Kind, LineDraft};
+use state::{Ask, Back, Form};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {

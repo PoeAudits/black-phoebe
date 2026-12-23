@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
+use super::draft::Kind;
 use super::fixture::{self, Fill};
-use super::state::{self, Ask, Back, Form, Kind, Opened, Opener, Page, Payees, State};
+use super::opening::{self, Opened, Opener};
+use super::state::{Ask, Back, Form, Page, Payees, State};
 use super::words;
 use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId};
 use crate::store::{OpenError, Store};
@@ -239,7 +241,7 @@ pub(super) const ALL: &[Scene] = &[
 ];
 
 pub(super) fn practice(fill: Fill) -> (State, Vec<HouseId>) {
-    let (book, houses) = state::practice(fill);
+    let (book, houses) = opening::practice(fill);
     (State::opened(book, Opener::Practice(fill)), houses)
 }
 

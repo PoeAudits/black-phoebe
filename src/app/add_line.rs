@@ -1,7 +1,8 @@
 use rune::{Align, El, Tx, col, el, row, text, text_input};
 
+use super::draft::Kind;
 use super::parts;
-use super::state::{Ask, Back, Form, Kind, State};
+use super::state::{Ask, Back, Form, State};
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line};

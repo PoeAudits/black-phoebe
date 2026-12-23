@@ -1,0 +1,141 @@
+use rune::TextEdit;
+
+use super::words;
+#[cfg(test)]
+use crate::ledger::{Action, Applied, Heading, House, Ledger};
+use crate::ledger::{
+    Amount, Colour, Date, Drawing, HeadingId, HouseId, Line, Miles, MilesError, Money, MoneyError,
+    TypedDateError,
+};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Kind {
+    #[default]
+    Expense,
+    Credit,
+    Miles,
+}
+
+#[derive(Default)]
+pub(super) struct LineDraft {
+    pub(super) amount: TextEdit,
+    pub(super) kind: Kind,
+    pub(super) payee: TextEdit,
+    pub(super) date: TextEdit,
+    pub(super) note: TextEdit,
+    pub(super) heading: Option<HeadingId>,
+    pub(super) tried: bool,
+}
+
+pub(super) struct HeadingDraft {
+    pub(super) name: TextEdit,
+    pub(super) colour: Colour,
+    pub(super) drawing: Drawing,
+    pub(super) tried: bool,
+}
+
+impl Default for HeadingDraft {
+    fn default() -> HeadingDraft {
+        HeadingDraft {
+            name: TextEdit::default(),
+            colour: Colour::Blue,
+            drawing: Drawing::Keys,
+            tried: false,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct HouseDraft {
+    pub(super) name: TextEdit,
+    pub(super) town: TextEdit,
+    pub(super) tried: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(super) enum LineDraftError {
+    #[error("{}", words::money_problem(.0))]
+    Amount(MoneyError),
+    #[error("Type an amount above zero.")]
+    Zero,
+    #[error("{}", words::miles_problem(.0))]
+    Miles(MilesError),
+    #[error("{}", words::date_problem(.0))]
+    Date(TypedDateError),
+    #[error("Pick a heading.")]
+    NoHeading,
+}
+
+impl LineDraft {
+    pub(super) fn from_line(line: &Line) -> LineDraft {
+        let (kind, amount) = match line.amount {
+            Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
+            Amount::Money(money) => (Kind::Expense, words::typed_money(money)),
+            Amount::Miles(miles) => (Kind::Miles, words::typed_miles(miles)),
+        };
+        LineDraft {
+            amount: TextEdit::new(amount),
+            kind,
+            payee: TextEdit::new(line.payee.clone()),
+            date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
+            note: TextEdit::new(line.note.clone()),
+            heading: Some(line.heading),
+            tried: false,
+        }
+    }
+
+    fn money(&self) -> Result<Money, LineDraftError> {
+        let typed = Money::parse(&self.amount.text).map_err(LineDraftError::Amount)?;
+        if typed.cents() == 0 {
+            return Err(LineDraftError::Zero);
+        }
+        match self.shown_kind() {
+            Kind::Credit if typed.is_credit() => Ok(typed),
+            Kind::Credit => Money::from_cents(-typed.cents()).map_err(LineDraftError::Amount),
+            Kind::Expense | Kind::Miles => Ok(typed),
+        }
+    }
+
+    pub(super) fn typed(&self) -> bool {
+        [&self.amount, &self.payee, &self.date, &self.note]
+            .iter()
+            .any(|field| !field.text.trim().is_empty())
+            || self.heading.is_some()
+    }
+
+    pub(super) fn shown_kind(&self) -> Kind {
+        let typed_credit = Money::parse(&self.amount.text).is_ok_and(Money::is_credit);
+        match self.kind {
+            Kind::Expense | Kind::Credit if typed_credit => Kind::Credit,
+            Kind::Expense => Kind::Expense,
+            Kind::Credit => Kind::Credit,
+            Kind::Miles => Kind::Miles,
+        }
+    }
+
+    fn amount(&self) -> Result<Amount, LineDraftError> {
+        match self.kind {
+            Kind::Miles => Miles::parse(&self.amount.text)
+                .map(Amount::Miles)
+                .map_err(LineDraftError::Miles),
+            Kind::Expense | Kind::Credit => self.money().map(Amount::Money),
+        }
+    }
+
+    pub(super) fn line(&self, house: HouseId) -> Result<Line, LineDraftError> {
+        let amount = self.amount()?;
+        let date = Date::parse(&self.date.text).map_err(LineDraftError::Date)?;
+        let heading = self.heading.ok_or(LineDraftError::NoHeading)?;
+        Ok(Line {
+            house,
+            heading,
+            amount,
+            payee: self.payee.text.trim().to_owned(),
+            date,
+            note: self.note.text.trim().to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

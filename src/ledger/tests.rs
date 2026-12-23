@@ -88,6 +88,30 @@ fn bad_miles_say_why() {
     assert_eq!(Miles::parse("0.0"), Err(MilesError::Zero));
 }
 
+#[test]
+fn a_new_heading_looks_unlike_the_ones_before_it() {
+    let mut ledger = Ledger::default();
+    assert_eq!(ledger.unused_look(), (Colour::Red, Drawing::Keys));
+    for (colour, drawing) in Colour::ALL
+        .into_iter()
+        .zip(Drawing::ALL.into_iter().cycle())
+    {
+        let made = ledger.apply(Action::AddHeading(Heading {
+            name: format!("{colour:?}"),
+            colour,
+            drawing,
+        }));
+        assert!(made.is_ok());
+        let (next_colour, next_drawing) = ledger.unused_look();
+        assert!(ledger.headings().all(|(_, h)| h.colour != next_colour) || colour == Colour::Grey);
+        assert!(
+            ledger.headings().all(|(_, h)| h.drawing != next_drawing)
+                || ledger.headings().count() >= Drawing::ALL.len()
+        );
+    }
+    assert_eq!(ledger.unused_look(), (Colour::Red, Drawing::Keys));
+}
+
 fn money(cents: i64) -> Money {
     Money::from_cents(cents).unwrap()
 }

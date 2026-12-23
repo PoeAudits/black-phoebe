@@ -201,6 +201,18 @@ impl Ledger {
         self.headings.iter().map(|(id, heading)| (*id, heading))
     }
 
+    pub fn unused_look(&self) -> (Colour, Drawing) {
+        let colour = Colour::ALL
+            .into_iter()
+            .find(|c| self.headings.values().all(|h| h.colour != *c))
+            .unwrap_or(Colour::ALL[0]);
+        let drawing = Drawing::ALL
+            .into_iter()
+            .find(|d| self.headings.values().all(|h| h.drawing != *d))
+            .unwrap_or(Drawing::ALL[0]);
+        (colour, drawing)
+    }
+
     pub fn line(&self, id: LineId) -> Option<&Line> {
         self.lines.get(&id)
     }

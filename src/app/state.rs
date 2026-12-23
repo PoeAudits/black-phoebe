@@ -1,15 +1,7 @@
-use std::ffi::OsString;
-use std::path::PathBuf;
-
-use rune::TextEdit;
-
-use super::fixture::{self, Fill, Scratch};
-use super::words::{self, Trouble};
-use crate::ledger::{
-    Action, Amount, Applied, Colour, Date, Drawing, Heading, HeadingId, House, HouseId, Line,
-    LineId, Miles, MilesError, Money, MoneyError, TypedDateError,
-};
-use crate::location;
+use super::draft::{HeadingDraft, HouseDraft, LineDraft};
+use super::opening::{Clock, Opened, Opener, calendar};
+use super::words;
+use crate::ledger::{Action, Applied, Date, Heading, HeadingId, House, HouseId, Line, LineId};
 use crate::store::Store;
 
 pub struct State {
@@ -31,25 +23,6 @@ pub struct State {
 pub(super) enum Payees {
     Chart,
     All,
-}
-
-pub(super) enum Opened {
-    Ready(Book),
-    Failed(Trouble),
-}
-
-pub(super) struct Book {
-    pub(super) store: Store,
-    _scratch: Option<Scratch>,
-}
-
-impl Book {
-    pub(super) fn new(store: Store, scratch: Option<Scratch>) -> Book {
-        Book {
-            store,
-            _scratch: scratch,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,190 +69,6 @@ pub(super) enum Ask {
     Delete,
     Leave,
     Close,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Kind {
-    #[default]
-    Expense,
-    Credit,
-    Miles,
-}
-
-#[derive(Default)]
-pub(super) struct LineDraft {
-    pub(super) amount: TextEdit,
-    pub(super) kind: Kind,
-    pub(super) payee: TextEdit,
-    pub(super) date: TextEdit,
-    pub(super) note: TextEdit,
-    pub(super) heading: Option<HeadingId>,
-    pub(super) tried: bool,
-}
-
-pub(super) struct HeadingDraft {
-    pub(super) name: TextEdit,
-    pub(super) colour: Colour,
-    pub(super) drawing: Drawing,
-    pub(super) tried: bool,
-}
-
-impl Default for HeadingDraft {
-    fn default() -> HeadingDraft {
-        HeadingDraft {
-            name: TextEdit::default(),
-            colour: Colour::Blue,
-            drawing: Drawing::Keys,
-            tried: false,
-        }
-    }
-}
-
-#[derive(Default)]
-pub(super) struct HouseDraft {
-    pub(super) name: TextEdit,
-    pub(super) town: TextEdit,
-    pub(super) tried: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(super) enum LineDraftError {
-    #[error("{}", words::money_problem(.0))]
-    Amount(MoneyError),
-    #[error("Type an amount above zero.")]
-    Zero,
-    #[error("{}", words::miles_problem(.0))]
-    Miles(MilesError),
-    #[error("{}", words::date_problem(.0))]
-    Date(TypedDateError),
-    #[error("Pick a heading.")]
-    NoHeading,
-}
-
-impl LineDraft {
-    fn from_line(line: &Line) -> LineDraft {
-        let (kind, amount) = match line.amount {
-            Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
-            Amount::Money(money) => (Kind::Expense, words::typed_money(money)),
-            Amount::Miles(miles) => (Kind::Miles, words::typed_miles(miles)),
-        };
-        LineDraft {
-            amount: TextEdit::new(amount),
-            kind,
-            payee: TextEdit::new(line.payee.clone()),
-            date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
-            note: TextEdit::new(line.note.clone()),
-            heading: Some(line.heading),
-            tried: false,
-        }
-    }
-
-    fn money(&self) -> Result<Money, LineDraftError> {
-        let typed = Money::parse(&self.amount.text).map_err(LineDraftError::Amount)?;
-        if typed.cents() == 0 {
-            return Err(LineDraftError::Zero);
-        }
-        match self.shown_kind() {
-            Kind::Credit if typed.is_credit() => Ok(typed),
-            Kind::Credit => Money::from_cents(-typed.cents()).map_err(LineDraftError::Amount),
-            Kind::Expense | Kind::Miles => Ok(typed),
-        }
-    }
-
-    fn typed(&self) -> bool {
-        [&self.amount, &self.payee, &self.date, &self.note]
-            .iter()
-            .any(|field| !field.text.trim().is_empty())
-            || self.heading.is_some()
-    }
-
-    pub(super) fn shown_kind(&self) -> Kind {
-        let typed_credit = Money::parse(&self.amount.text).is_ok_and(Money::is_credit);
-        match self.kind {
-            Kind::Expense | Kind::Credit if typed_credit => Kind::Credit,
-            Kind::Expense => Kind::Expense,
-            Kind::Credit => Kind::Credit,
-            Kind::Miles => Kind::Miles,
-        }
-    }
-
-    fn amount(&self) -> Result<Amount, LineDraftError> {
-        match self.kind {
-            Kind::Miles => Miles::parse(&self.amount.text)
-                .map(Amount::Miles)
-                .map_err(LineDraftError::Miles),
-            Kind::Expense | Kind::Credit => self.money().map(Amount::Money),
-        }
-    }
-
-    pub(super) fn line(&self, house: HouseId) -> Result<Line, LineDraftError> {
-        let amount = self.amount()?;
-        let date = Date::parse(&self.date.text).map_err(LineDraftError::Date)?;
-        let heading = self.heading.ok_or(LineDraftError::NoHeading)?;
-        Ok(Line {
-            house,
-            heading,
-            amount,
-            payee: self.payee.text.trim().to_owned(),
-            date,
-            note: self.note.text.trim().to_owned(),
-        })
-    }
-}
-
-pub(super) type Lookup = fn(&'static str) -> Option<OsString>;
-
-pub(super) enum Opener {
-    Home(Lookup),
-    Agent(Lookup),
-    Folder(PathBuf),
-    Practice(Fill),
-}
-
-impl Opener {
-    fn open(&self) -> Opened {
-        match self {
-            Opener::Home(var) => match location::data_dir(var) {
-                Err(error) => Opened::Failed(words::location_problem(&error)),
-                Ok(dir) => Opener::Folder(dir).open(),
-            },
-            Opener::Agent(var) => {
-                let only_xdg =
-                    |name: &'static str| (name == "XDG_DATA_HOME").then(|| var(name)).flatten();
-                match location::data_dir(only_xdg) {
-                    Err(error) => Opened::Failed(words::agent_location_problem(&error)),
-                    Ok(dir) => Opener::Folder(dir).open(),
-                }
-            }
-            Opener::Folder(dir) => match Store::open(dir.clone()) {
-                Ok(store) => Opened::Ready(Book::new(store, None)),
-                Err(error) => Opened::Failed(words::open_problem(&error)),
-            },
-            Opener::Practice(fill) => practice(*fill).0,
-        }
-    }
-}
-
-pub(super) fn practice(fill: Fill) -> (Opened, Vec<HouseId>) {
-    match fixture::make(fill) {
-        Ok(made) => (
-            Opened::Ready(Book::new(made.store, Some(made.scratch))),
-            made.houses,
-        ),
-        Err(error) => (
-            Opened::Failed(Trouble {
-                words: "The practice book could not be made.",
-                hint: error.to_string(),
-            }),
-            Vec::new(),
-        ),
-    }
-}
-
-pub(super) type Clock = fn() -> Option<Date>;
-
-fn calendar() -> Option<Date> {
-    Date::today().ok()
 }
 
 impl State {
@@ -582,14 +371,7 @@ impl State {
         self.notice = None;
         self.heading = HeadingDraft::default();
         if let Some(store) = self.store() {
-            let used: Vec<Colour> = store.ledger().headings().map(|(_, h)| h.colour).collect();
-            let drawn: Vec<Drawing> = store.ledger().headings().map(|(_, h)| h.drawing).collect();
-            if let Some(colour) = Colour::ALL.iter().find(|c| !used.contains(c)) {
-                self.heading.colour = *colour;
-            }
-            if let Some(drawing) = Drawing::ALL.iter().find(|d| !drawn.contains(d)) {
-                self.heading.drawing = *drawing;
-            }
+            (self.heading.colour, self.heading.drawing) = store.ledger().unused_look();
         }
         self.heading.name.focused = true;
         self.page = Page::AddHeading { house, form };
