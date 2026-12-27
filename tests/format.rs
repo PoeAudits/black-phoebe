@@ -1,7 +1,7 @@
 use black_phoebe::format::{self, DecodeError};
 use black_phoebe::ledger::CheckError;
 
-const BOOK: &str = r#"{"app": "black-phoebe", "version": 1, "ledger": {
+const BOOK: &str = r#"{"app": "black-phoebe", "version": 2,"ledger": {
     "next_id": 6,
     "headings": {"1": {"name": "Labor", "colour": "red", "drawing": "hammer"}},
     "tags": {"4": {"name": "Undecided", "colour": "yellow"}, "5": {"name": "Shared", "colour": "pink"}},
@@ -12,6 +12,25 @@ const BOOK: &str = r#"{"app": "black-phoebe", "version": 1, "ledger": {
 #[test]
 fn a_good_book_decodes() {
     assert!(format::decode(BOOK).is_ok());
+}
+
+#[test]
+fn a_book_from_before_tags_opens_as_the_same_book_with_none() {
+    let untagged = BOOK
+        .replace(
+            r#""tags": {"4": {"name": "Undecided", "colour": "yellow"}, "5": {"name": "Shared", "colour": "pink"}}"#,
+            r#""tags": {}"#,
+        )
+        .replace(r#""tags": [4]"#, r#""tags": []"#);
+    let before_tags = untagged
+        .replace(r#""version": 2"#, r#""version": 1"#)
+        .replace(r#""tags": {},"#, "")
+        .replace(r#""tags": [], "#, "");
+    assert!(!before_tags.contains("tags"));
+    assert_eq!(
+        format::decode(&before_tags).unwrap(),
+        format::decode(&untagged).unwrap()
+    );
 }
 
 #[test]
@@ -30,18 +49,18 @@ fn each_kind_of_bad_file_has_its_own_error() {
         Some(DecodeError::NoVersion)
     ));
     assert!(matches!(
-        decode(&BOOK.replace("\"version\": 1", "\"version\": 0")),
+        decode(&BOOK.replace("\"version\": 2", "\"version\": 0")),
         Some(DecodeError::UnknownVersion(0))
     ));
     assert!(matches!(
-        decode(&BOOK.replace("\"version\": 1", "\"version\": 2")),
+        decode(&BOOK.replace("\"version\": 2", "\"version\": 3")),
         Some(DecodeError::NewerVersion {
-            found: 2,
-            supported: 1
+            found: 3,
+            supported: 2
         })
     ));
     assert!(matches!(
-        decode(r#"{"app": "black-phoebe", "version": 1}"#),
+        decode(r#"{"app": "black-phoebe", "version": 2}"#),
         Some(DecodeError::NoLedger)
     ));
     assert!(matches!(
