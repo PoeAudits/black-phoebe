@@ -5,7 +5,7 @@ use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, Heading, HeadingForm, HeadingId,
     HouseId, LONG_NOTE, Ledger, Line, LineId, Miles, Money, Opened, Opener, Page, State, Store,
-    TagForm, TagId, app, close_request, scenes, spec, words,
+    TagForm, TagId, app, close_request, look, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
@@ -1574,8 +1574,7 @@ fn whole_tags_of_shingles(name: &str, size: (f32, f32), px: f32) -> usize {
             let mark = inside
                 .iter()
                 .find(|e| e.text.as_deref() == Some(&tag.name))?;
-            let (whole, _) =
-                rune::text::measure(&tag.name, &[], crate::look::style(px, 600.0), None);
+            let (whole, _) = rune::text::measure(&tag.name, &[], look::style(px, 600.0), None);
             assert!(mark.rect[2] + 0.5 >= whole, "{} is cut", tag.name);
             Some(())
         })

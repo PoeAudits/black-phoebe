@@ -30,6 +30,8 @@ use crate::ledger::{
     Miles, Money, TagId,
 };
 #[cfg(test)]
+use crate::look;
+#[cfg(test)]
 use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
