@@ -124,7 +124,7 @@ pub(super) fn view(entry: Entry) -> El {
         .w(look.payee_w)
         .truncate();
     let note = (!line.note.is_empty()).then(|| {
-        text(line.note.clone())
+        text(line.note.split_whitespace().collect::<Vec<_>>().join(" "))
             .key("note")
             .font(look.note)
             .color(INK_2.color())

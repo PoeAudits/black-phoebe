@@ -1433,6 +1433,26 @@ fn rows_say_the_names_of_their_tags() {
 }
 
 #[test]
+fn a_note_of_several_lines_stays_inside_its_row_and_whole_in_the_form() {
+    let (mut rt, id) = opened_line("Paint");
+    let house = stored_line(&rt, id).house;
+    rt.update(|s, _| s.line.note = rune::TextEdit::new("First coat\nSecond coat\n\nThird coat"));
+    tap(&mut rt, "save");
+    for page in [Page::Lines { house }, Page::Book { house, open: None }] {
+        rt.update(|s, _| s.page = page);
+        settle(&mut rt);
+        let [_, top, _, h] = rect(&rt, &words::key("line", id));
+        let [_, note_top, _, note_h] = worded(&rt, "First coat Second coat Third coat");
+        assert!(note_top >= top && note_top + note_h <= top + h);
+    }
+    tap(&mut rt, &words::key("line", id));
+    assert_eq!(
+        rt.state.line.note.text,
+        "First coat\nSecond coat\n\nThird coat"
+    );
+}
+
+#[test]
 fn the_tag_line_script_tags_two_lines_and_renames_the_tag() {
     assert_eq!(play_to("tag-line", "tagged").rt.state.line.tags.len(), 1);
     let ledger = play("tag-line").saved();
