@@ -99,14 +99,7 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 
 fn type_into(rt: &mut Runtime<State>, key: &str, words: &str) {
     tap(rt, key);
-    for c in words.chars() {
-        rt.key(KeyEvent {
-            key: Key::Text(c.to_string()),
-            mods: Mods::default(),
-        });
-        rt.frame(0.02);
-    }
-    settle(rt);
+    type_words(rt, words);
 }
 
 fn lines(rt: &Runtime<State>) -> Vec<Line> {
@@ -559,10 +552,7 @@ fn play_to(script: &str, stop: &str) -> Played {
     for event in events {
         if event["close_request"].as_bool() == Some(true) {
             settle(&mut rt);
-            let mut response = CloseResponse::Defer;
-            rt.update(|s, tx| response = close_request(s, tx));
-            settle(&mut rt);
-            closed = response == CloseResponse::Close;
+            closed = close_window(&mut rt);
             if closed {
                 break;
             }
@@ -572,11 +562,7 @@ fn play_to(script: &str, stop: &str) -> Played {
             Some("tap") => tap(&mut rt, event["key"].as_str().unwrap()),
             Some("type") => {
                 for c in event["text"].as_str().unwrap().chars() {
-                    rt.key(KeyEvent {
-                        key: Key::Text(c.to_string()),
-                        mods: Mods::default(),
-                    });
-                    rt.frame(0.02);
+                    press(&mut rt, Key::Text(c.to_string()));
                 }
             }
             Some("key") => {
@@ -930,9 +916,7 @@ fn closing_the_window_with_nothing_unsaved_closes_without_asking() {
         .init(move || state)
         .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
-    let mut response = CloseResponse::Defer;
-    rt.update(|s, tx| response = close_request(s, tx));
-    assert!(response == CloseResponse::Close);
+    assert!(close_window(&mut rt));
 }
 
 #[test]
@@ -1455,6 +1439,22 @@ fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
         rt.update(move |s, _| {
             s.start_tag_edit(house, form, tag);
             s.delete_tag();
+        });
+        settle(&mut rt);
+        let [x, y, w, h] = rect(&rt, "done");
+        for found in rt.elements() {
+            let [left, top, wide, tall] = found.rect;
+            let apart = left >= x + w || left + wide <= x || top >= y + h || top + tall <= y;
+            let inside = left >= x && left + wide <= x + w && top >= y && top + tall <= y + h;
+            assert!(found.text.is_none() || apart || inside, "{:?}", found.text);
+        }
+    }
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    tap(&mut rt, "save");
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert!(rt.find("done").is_none());
+}
+
 #[test]
 fn the_deleted_message_does_not_follow_him_to_the_new_heading_page() {
     let mut rt = adding_a_line();
@@ -1511,22 +1511,6 @@ fn every_move_to_another_page_leaves_the_messages_behind() {
         assert_eq!(rt.state.notice, None, "move {at}");
         assert_eq!(rt.state.done, None, "move {at}");
     }
-}
-
-        });
-        settle(&mut rt);
-        let [x, y, w, h] = rect(&rt, "done");
-        for found in rt.elements() {
-            let [left, top, wide, tall] = found.rect;
-            let apart = left >= x + w || left + wide <= x || top >= y + h || top + tall <= y;
-            let inside = left >= x && left + wide <= x + w && top >= y && top + tall <= y + h;
-            assert!(found.text.is_none() || apart || inside, "{:?}", found.text);
-        }
-    }
-    assert!(matches!(rt.state.page, Page::Line { .. }));
-    tap(&mut rt, "save");
-    assert!(matches!(rt.state.page, Page::Line { .. }));
-    assert!(rt.find("done").is_none());
 }
 
 #[test]
@@ -1771,11 +1755,7 @@ fn the_search_narrows_with_every_letter_typed() {
     let mut before = rows_shown(&rt);
     let every = before.len();
     for letter in "birch tile".chars() {
-        rt.key(KeyEvent {
-            key: Key::Text(letter.to_string()),
-            mods: Mods::default(),
-        });
-        rt.frame(0.02);
+        press(&mut rt, Key::Text(letter.to_string()));
         let now = rows_shown(&rt);
         assert!(now.is_subset(&before));
         before = now;
@@ -1888,12 +1868,7 @@ fn headings_with_no_lines_shown_are_left_out() {
 #[test]
 fn the_heading_of_the_lines_on_screen_stays_in_view() {
     let (mut rt, _) = every_line_of(Fill::Full);
-    let materials = rt
-        .state
-        .store()
-        .and_then(|s| s.ledger().headings().find(|(_, h)| h.name == "Materials"))
-        .map(|(id, _)| words::key("band", id))
-        .unwrap();
+    let materials = words::key("band", heading_named(&rt, "Materials").0);
     let [x, y, w, h] = rect(&rt, "every-line");
     rt.wheel(x + w / 2.0, y + h / 2.0, -4_300.0);
     settle(&mut rt);

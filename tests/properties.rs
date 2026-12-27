@@ -308,10 +308,10 @@ proptest! {
     }
 
     #[test]
-    fn totals_add_up_the_lines_and_keep_miles_out_of_the_basis(steps in steps()) {
+    fn totals_add_up_the_lines_and_keep_miles_out_of_the_basis(steps in steps(), search in search()) {
         let ledger = play(&steps);
         let houses = ledger.houses().map(|(id, _)| Filter::house(id));
-        for filter in houses.chain([Filter::default(), Filter::payee("marco")]) {
+        for filter in houses.chain([Filter::default(), Filter::payee("marco"), search.filter(&ledger)]) {
             let totals = ledger.totals(&filter);
             let (cents, tenths) = sums(&ledger, &filter);
             prop_assert_eq!(totals.basis().cents(), cents);
@@ -331,21 +331,6 @@ proptest! {
                 prop_assert_eq!(totals.heading(heading).miles, miles);
                 prop_assert_eq!(totals.heading(heading).lines, lines.len());
             }
-        }
-    }
-
-    #[test]
-    fn any_filters_totals_are_the_sums_of_the_lines_it_shows(steps in steps(), search in search()) {
-        let ledger = play(&steps);
-        let filter = search.filter(&ledger);
-        let totals = ledger.totals(&filter);
-        let (cents, tenths) = sums(&ledger, &filter);
-        prop_assert_eq!(totals.basis().cents(), cents);
-        prop_assert_eq!(u64::from(totals.miles().tenths()), tenths.min(u64::from(u32::MAX)));
-        prop_assert_eq!(totals.lines(), ledger.lines(&filter).count());
-        for (heading, _) in ledger.headings() {
-            let shown = ledger.lines(&filter).filter(|(_, line)| line.heading == heading).count();
-            prop_assert_eq!(totals.heading(heading).lines, shown);
         }
     }
 
