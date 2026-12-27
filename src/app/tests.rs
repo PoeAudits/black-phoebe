@@ -1194,3 +1194,39 @@ fn the_other_houses_note_shows_only_when_another_house_uses_the_heading() {
     }
     assert_eq!(seen, [true, true]);
 }
+
+#[test]
+fn the_edit_heading_script_changes_the_heading_and_returns_to_it() {
+    let opened = play_to("edit-heading", "opened");
+    assert_eq!(opened.rt.state.heading.name.text, "Repairs");
+    assert_eq!(
+        opened.text("shared-heading-words").as_deref(),
+        Some("Also used in 1 other house. It will change there too.")
+    );
+    assert!(play_to("edit-heading", "asked").shows("leave-question"));
+    let played = play("edit-heading");
+    let (id, heading) = heading_named(&played.rt, "Plumbing");
+    assert!(matches!(
+        played.rt.state.page,
+        Page::Book { open: Some(open), .. } if open == id
+    ));
+    assert_eq!(played.text("panel-title").as_deref(), Some("Plumbing"));
+    assert_eq!(heading.colour, Colour::Teal);
+    assert_eq!(heading.drawing, Drawing::Bank);
+    let ledger = played.saved();
+    let saved: Vec<_> = ledger.headings().map(|(_, h)| h.clone()).collect();
+    assert_eq!(saved, vec![heading]);
+}
+
+#[test]
+fn a_heading_that_cannot_be_saved_keeps_the_page_and_the_changes() {
+    let mut played = play_to("edit-heading", "changed");
+    std::fs::remove_dir_all(played._folder.path()).unwrap();
+    tap(&mut played.rt, "save-heading");
+    assert!(matches!(played.rt.state.page, Page::Heading { .. }));
+    assert!(played.rt.state.notice.is_some());
+    assert_eq!(played.rt.state.heading.name.text, "Plumbing");
+    assert_eq!(played.rt.state.heading.colour, Colour::Teal);
+    assert_eq!(played.rt.state.heading.drawing, Drawing::Bank);
+    assert_eq!(heading_named(&played.rt, "Repairs").1.name, "Repairs");
+}
