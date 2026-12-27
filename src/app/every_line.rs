@@ -227,28 +227,16 @@ fn line_row(
 }
 
 fn show_all() -> El {
-    row()
-        .key("show-all")
-        .label("Show every line")
-        .focusable(true)
-        .h(52.0)
-        .px(26.0)
-        .radius(26.0)
-        .center()
-        .fill(PAPER.color())
-        .border(1.5, INK.alpha(0.3))
-        .hover_border(INK.color())
-        .press_scale(0.97)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
-            s.find.clear();
-            tx.scroll_to_instant("every-line", 0.0, 0.0);
-        })
-        .child(
-            text("Show every line")
-                .font(look::BUTTON)
-                .color(INK.color())
-                .max_lines(1),
-        )
+    parts::answer("show-all", "Show every line", PAPER, |s, tx| {
+        s.find.clear();
+        to_top(tx);
+    })
+    .border(1.5, INK.alpha(0.3))
+    .hover_border(INK.color())
+}
+
+fn to_top(tx: &mut Tx) {
+    tx.scroll_to_instant("every-line", 0.0, 0.0);
 }
 
 fn nothing() -> El {

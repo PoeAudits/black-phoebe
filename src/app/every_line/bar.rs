@@ -2,18 +2,18 @@ use std::collections::BTreeSet;
 
 use rune::{Align, El, Span, Tx, col, el, rich, row, text, text_input};
 
-use super::super::chips::{self, GAP, button, chip};
+use super::super::chips::{self, GAP, MORE, Open, button, chip, wrapped};
 use super::super::find::Hand;
 use super::super::parts::{self, SIDE};
 use super::super::state::State;
 use super::super::words;
+use super::{show_all, to_top};
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, HouseId, Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, WHITE};
 
 const TALL: f32 = 56.0;
 const NO_TAGS: f32 = 118.0;
-const MORE: f32 = 84.0;
 
 pub(super) fn view(
     state: &State,
@@ -25,15 +25,13 @@ pub(super) fn view(
 ) -> El {
     let find = &state.find;
     let tags: Vec<(TagId, &Tag)> = ledger.tags().collect();
-    let held = match &find.hand {
-        Hand::Highlighting { tag, .. } => ledger.tag(*tag),
-        Hand::Free | Hand::PickingUp => None,
-    };
-    let below = match (&find.hand, held) {
-        (Hand::Highlighting { .. }, Some(tag)) => vec![highlighting(tag)],
-        (Hand::PickingUp, _) => vec![picking_up(&tags, house)],
-        (Hand::Free | Hand::Highlighting { .. }, _) if tags.is_empty() => Vec::new(),
-        (Hand::Free | Hand::Highlighting { .. }, _) => [Some(tag_row(state, &tags, room))]
+    let below = match &find.hand {
+        Hand::PickingUp => vec![picking_up(&tags, house)],
+        Hand::Highlighting { tag, .. } if let Some(tag) = ledger.tag(*tag) => {
+            vec![highlighting(tag)]
+        }
+        Hand::Free | Hand::Highlighting { .. } if tags.is_empty() => Vec::new(),
+        Hand::Free | Hand::Highlighting { .. } => [Some(tag_row(state, &tags, room))]
             .into_iter()
             .chain([choices(state, ledger)])
             .flatten()
@@ -57,10 +55,6 @@ pub(super) fn view(
         )
         .children(below)
         .child(about(state, ledger, house, all, shown))
-}
-
-fn to_top(tx: &mut Tx) {
-    tx.scroll_to_instant("every-line", 0.0, 0.0);
 }
 
 fn search(state: &State) -> El {
@@ -143,21 +137,19 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
         all if all == tags.len() => all,
         _ => chips::fitting(tags, NO_TAGS + GAP + MORE, room),
     };
-    let needed = tags[fits..].iter().any(|(id, _)| chosen(*id).is_some());
-    let shown = match find.every_tag || needed {
-        true => tags.len(),
-        false => fits,
-    };
-    let more_or_fewer = (fits < tags.len() && !needed).then(|| match find.every_tag {
-        true => button("find-fewer-tags", "Fewer", None, |s| {
+    let (shown, open) = chips::opened(tags, fits, find.every_tag, |id| chosen(id).is_some());
+    let more_or_fewer = match open {
+        Open::Needed => None,
+        Open::Asked | Open::Shut if fits == tags.len() => None,
+        Open::Asked => Some(button("find-fewer-tags", "Fewer", None, |s| {
             s.find.every_tag = false;
-        }),
-        false => button("find-more-tags", "More", None, |s| {
+        })),
+        Open::Shut => Some(button("find-more-tags", "More", None, |s| {
             s.find.every_tag = true;
-        }),
-    });
+        })),
+    };
     wrapped("find-tags", "Show lines by tag")
-        .children(tags[..shown].iter().map(|(id, tag)| {
+        .children(shown.iter().map(|(id, tag)| {
             let id = *id;
             chip(words::key("find-tag", id), tag, chosen(id), move |s, tx| {
                 s.find.press_tag(id);
@@ -169,17 +161,6 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
             to_top(tx);
         }))
         .children(more_or_fewer)
-}
-
-fn wrapped(key: &str, label: &str) -> El {
-    row()
-        .key(key)
-        .role("group")
-        .label(label)
-        .w_full()
-        .flex_wrap()
-        .gaps(GAP, GAP)
-        .center_y()
 }
 
 fn choices(state: &State, ledger: &Ledger) -> Option<El> {
@@ -195,20 +176,14 @@ fn choices(state: &State, ledger: &Ledger) -> Option<El> {
                         .gap(8.0)
                         .pr(10.0)
                         .center_y()
-                        .child(switch([
-                            (
-                                words::key("find-with", id),
-                                "with",
-                                *wanted == Wanted::With,
-                                Box::new(move |s: &mut State| s.find.want(id, Wanted::With)),
-                            ),
-                            (
-                                words::key("find-without", id),
-                                "without",
-                                *wanted == Wanted::Without,
-                                Box::new(move |s: &mut State| s.find.want(id, Wanted::Without)),
-                            ),
-                        ]))
+                        .child(switch(
+                            *wanted,
+                            [
+                                (words::key("find-with", id), "with", Wanted::With),
+                                (words::key("find-without", id), "without", Wanted::Without),
+                            ],
+                            move |s, wanted| s.find.want(id, wanted),
+                        ))
                         .child(parts::tag_mark(ledger.tag(id)?, 18.0).max_w(300.0)),
                 )
             }))
@@ -219,34 +194,31 @@ fn choices(state: &State, ledger: &Ledger) -> Option<El> {
                     .count()
                     > 1)
                 .then(|| {
-                    switch([
-                        (
-                            "find-either".to_owned(),
-                            "with any",
-                            join == Join::Either,
-                            Box::new(|s: &mut State| s.find.join(Join::Either)),
-                        ),
-                        (
-                            "find-both".to_owned(),
-                            "with all",
-                            join == Join::Both,
-                            Box::new(|s: &mut State| s.find.join(Join::Both)),
-                        ),
-                    ])
+                    switch(
+                        join,
+                        [
+                            ("find-either".to_owned(), "with any", Join::Either),
+                            ("find-both".to_owned(), "with all", Join::Both),
+                        ],
+                        |s, join| s.find.join(join),
+                    )
                 }),
             ),
     )
 }
 
-type Side = (String, &'static str, bool, Box<dyn Fn(&mut State)>);
-
-fn switch(sides: [Side; 2]) -> El {
+fn switch<T: Copy + PartialEq + 'static>(
+    now: T,
+    sides: [(String, &'static str, T); 2],
+    go: impl Fn(&mut State, T) + Copy + 'static,
+) -> El {
     row()
         .h(44.0)
         .padding(4.0)
         .radius(12.0)
         .fill(INK.alpha(0.08))
-        .children(sides.map(|(key, words, on, go)| {
+        .children(sides.map(|(key, words, side)| {
+            let on = side == now;
             row()
                 .key(key)
                 .role("radio")
@@ -262,7 +234,7 @@ fn switch(sides: [Side; 2]) -> El {
                     false => INK.alpha(0.0),
                 })
                 .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                    go(s);
+                    go(s, side);
                     to_top(tx);
                 })
                 .child(
@@ -406,5 +378,5 @@ fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &T
                         .wrap(),
                 ),
         )
-        .children((narrows && shown.lines() > 0).then(super::show_all))
+        .children((narrows && shown.lines() > 0).then(show_all))
 }
