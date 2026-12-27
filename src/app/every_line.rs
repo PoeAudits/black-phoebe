@@ -44,44 +44,46 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
         under.entry(line.heading).or_default().push((id, line));
     }
     let room = cx.layout("every-line").map_or(NARROWEST, |r| r[2]) - 2.0 * SIDE;
-    let sections = ledger.headings().filter_map(|(id, heading)| {
-        let lines = under.get(&id)?;
-        Some(section(
-            state,
-            ledger,
-            (id, heading),
-            shown.heading(id),
-            lines,
-            room,
-        ))
-    });
-    let list = col()
-        .key("every-line")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .scroll_anchor()
-        .on_scroll_offset({
-            let scrolled = state.find.scrolled();
-            move |at| {
-                scrolled.set(at.offset[1]);
-            }
-        })
-        .on_mount(settle)
-        .child(
-            col()
-                .key("rows")
-                .w_full()
-                .px(SIDE)
-                .pb(26.0)
-                .children(sections)
-                .children((shown.lines() == 0).then(nothing)),
-        );
-    let body = col()
-        .child(bar::view(state, ledger, house, &all, &shown, room))
-        .child(list);
-    parts::frame(state, header, body)
+    parts::frame(
+        state,
+        header,
+        col()
+            .child(bar::view(state, ledger, house, &all, &shown, room))
+            .child(
+                col()
+                    .key("every-line")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec::default())
+                    .scroll_anchor()
+                    .on_scroll_offset({
+                        let scrolled = state.find.scrolled();
+                        move |at| {
+                            scrolled.set(at.offset[1]);
+                        }
+                    })
+                    .on_mount(settle)
+                    .child(
+                        col()
+                            .key("rows")
+                            .w_full()
+                            .px(SIDE)
+                            .pb(26.0)
+                            .children(ledger.headings().filter_map(|(id, heading)| {
+                                Some(section(
+                                    state,
+                                    ledger,
+                                    (id, heading),
+                                    shown.heading(id),
+                                    under.get(&id)?,
+                                    room,
+                                ))
+                            }))
+                            .children((shown.lines() == 0).then(nothing)),
+                    ),
+            ),
+    )
 }
 
 fn settle(state: &mut State, tx: &mut Tx) {
@@ -106,7 +108,6 @@ fn section(
     lines: &[(LineId, &Line)],
     room: f32,
 ) -> El {
-    let last = lines.len().saturating_sub(1);
     col()
         .key(words::key("section", id))
         .w_full()
@@ -122,7 +123,7 @@ fn section(
             lines
                 .iter()
                 .enumerate()
-                .map(|(at, line)| line_row(state, ledger, *line, at == last, room)),
+                .map(|(at, line)| line_row(state, ledger, *line, at + 1 == lines.len(), room)),
         )
 }
 

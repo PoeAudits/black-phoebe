@@ -328,15 +328,17 @@ impl Ledger {
             return true;
         }
         let line = &kept.line;
-        let heading = self.headings.get(&line.heading).map(|h| h.name.as_str());
-        let tags = line.tags.iter().filter_map(|id| self.tags.get(id));
         let (amount, day) = (line.amount.to_string(), kept.day().to_string());
         let ungrouped = amount.replace(',', "");
         let said = [&line.payee, &line.note, &amount, &ungrouped, &day]
             .into_iter()
             .map(String::as_str)
-            .chain(heading)
-            .chain(tags.map(|tag| tag.name.as_str()))
+            .chain(self.headings.get(&line.heading).map(|h| h.name.as_str()))
+            .chain(
+                (line.tags.iter())
+                    .filter_map(|id| self.tags.get(id))
+                    .map(|tag| tag.name.as_str()),
+            )
             .map(filter::folded)
             .collect::<Vec<_>>();
         words

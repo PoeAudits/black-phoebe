@@ -201,23 +201,26 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                 .wrap(),
         )
         .children(shared);
-    let body = col()
-        .px(parts::SIDE)
-        .pb(parts::BOTTOM)
-        .gap(20.0)
-        .children(question)
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(48.0)
-                .items_start()
-                .justify_center()
-                .child(col().h_full().child(sheet))
-                .child(preview),
-        );
-    parts::frame(state, header, body)
+    parts::frame(
+        state,
+        header,
+        col()
+            .px(parts::SIDE)
+            .pb(parts::BOTTOM)
+            .gap(20.0)
+            .children(question)
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .gap(48.0)
+                    .items_start()
+                    .justify_center()
+                    .child(col().h_full().child(sheet))
+                    .child(preview),
+            ),
+    )
 }
 
 fn shared_note(store: &Store, house: HouseId, heading: HeadingId) -> Option<El> {

@@ -525,8 +525,13 @@ impl State {
                 self.line = LineDraft::default();
                 match from {
                     Back::Book { open, .. } => {
-                        let open = open.map(|_| heading);
-                        self.return_to(Back::Book { house, open }, Some(id));
+                        self.return_to(
+                            Back::Book {
+                                house,
+                                open: open.map(|_| heading),
+                            },
+                            Some(id),
+                        );
                     }
                     Back::Lines { house: listed } if listed == house => {
                         self.return_to(from, Some(id));

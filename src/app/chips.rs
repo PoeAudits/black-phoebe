@@ -29,18 +29,16 @@ pub(super) fn chip(
     go: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     let colour = look::tag(tag.colour);
-    let slip = match chosen {
-        Some(Wanted::With) => art::icon(Icon::Check, INK.color()).size(SLIP, SLIP),
-        Some(Wanted::Without) => art::icon(Icon::Close, INK.color()).size(SLIP, SLIP),
-        None => el().size(SLIP, SLIP).radius(5.0).fill(colour.color()),
-    };
-    let fill = match chosen {
-        Some(Wanted::With) => colour,
-        Some(Wanted::Without) | None => PAPER,
-    };
     plain(key, &tag.name, chosen.is_some(), go)
-        .fill(fill.color())
-        .child(slip)
+        .fill(match chosen {
+            Some(Wanted::With) => colour.color(),
+            Some(Wanted::Without) | None => PAPER.color(),
+        })
+        .child(match chosen {
+            Some(Wanted::With) => art::icon(Icon::Check, INK.color()).size(SLIP, SLIP),
+            Some(Wanted::Without) => art::icon(Icon::Close, INK.color()).size(SLIP, SLIP),
+            None => el().size(SLIP, SLIP).radius(5.0).fill(colour.color()),
+        })
         .child(
             text(tag.name.clone())
                 .font(look::BODY)
@@ -51,17 +49,16 @@ pub(super) fn chip(
 }
 
 pub(super) fn no_tags(chosen: bool, go: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let slip = match chosen {
-        true => art::icon(Icon::Check, INK.color()).size(SLIP, SLIP),
-        false => el()
-            .size(SLIP, SLIP)
-            .radius(5.0)
-            .border(1.5, INK.alpha(0.4))
-            .border_dash(3.0, 3.0),
-    };
     plain("find-untagged".to_owned(), "No tags", chosen, go)
         .fill(if chosen { look::SAND } else { PAPER }.color())
-        .child(slip)
+        .child(match chosen {
+            true => art::icon(Icon::Check, INK.color()).size(SLIP, SLIP),
+            false => el()
+                .size(SLIP, SLIP)
+                .radius(5.0)
+                .border(1.5, INK.alpha(0.4))
+                .border_dash(3.0, 3.0),
+        })
         .child(text("No tags").font(look::BODY).color(INK.color()))
 }
 

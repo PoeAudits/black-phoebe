@@ -64,11 +64,6 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
         )),
         (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
-    let left = col()
-        .h_full()
-        .pl(parts::SIDE)
-        .pb(parts::BOTTOM)
-        .child(sheet(state, store, house, form));
     let right = col()
         .key("headings")
         .grow(1.0)
@@ -85,11 +80,27 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
                 .children(stored.map(|_| house_picker(store, house)))
                 .child(picker(state, store, house, form)),
         );
-    let body = col()
-        .gap(20.0)
-        .children(question.map(|question| col().w_full().px(parts::SIDE).child(question)))
-        .child(row().w_full().grow(1.0).min_h(0.0).child(left).child(right));
-    parts::frame(state, header, body)
+    parts::frame(
+        state,
+        header,
+        col()
+            .gap(20.0)
+            .children(question.map(|question| col().w_full().px(parts::SIDE).child(question)))
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(
+                        col()
+                            .h_full()
+                            .pl(parts::SIDE)
+                            .pb(parts::BOTTOM)
+                            .child(sheet(state, store, house, form)),
+                    )
+                    .child(right),
+            ),
+    )
 }
 
 fn house_picker(store: &Store, chosen: HouseId) -> El {
@@ -437,11 +448,13 @@ fn chips(store: &Store, typed: &str) -> Option<El> {
             .flex_wrap()
             .gaps(10.0, 10.0)
             .children(names.into_iter().enumerate().map(|(i, name)| {
-                let chosen = person(name) == wanted;
                 let owned = name.to_owned();
-                chip(&format!("payee/{i}"), name, chosen, move |s: &mut State| {
-                    s.line.payee.replace_text(&owned)
-                })
+                chip(
+                    &format!("payee/{i}"),
+                    name,
+                    person(name) == wanted,
+                    move |s: &mut State| s.line.payee.replace_text(&owned),
+                )
             })),
     )
 }

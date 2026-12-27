@@ -39,7 +39,6 @@ pub(super) fn view(
             .flatten()
             .collect(),
     };
-    let start = (find.hand == Hand::Free).then(|| start(tags.is_empty(), house));
     col()
         .key("find")
         .w_full()
@@ -54,7 +53,7 @@ pub(super) fn view(
                 .center_y()
                 .child(text("Every line").font(look::HEADING).color(INK.color()))
                 .child(search(state))
-                .children(start),
+                .children((find.hand == Hand::Free).then(|| start(tags.is_empty(), house))),
         )
         .children(below)
         .child(about(state, ledger, house, all, shown))
@@ -185,56 +184,57 @@ fn wrapped(key: &str, label: &str) -> El {
 
 fn choices(state: &State, ledger: &Ledger) -> Option<El> {
     let (join, chosen) = state.find.chosen()?;
-    let each = chosen.iter().filter_map(|(id, wanted)| {
-        let id = *id;
-        Some(
-            row()
-                .min_w(0.0)
-                .gap(8.0)
-                .pr(10.0)
-                .center_y()
-                .child(switch([
-                    (
-                        words::key("find-with", id),
-                        "with",
-                        *wanted == Wanted::With,
-                        Box::new(move |s: &mut State| s.find.want(id, Wanted::With)),
-                    ),
-                    (
-                        words::key("find-without", id),
-                        "without",
-                        *wanted == Wanted::Without,
-                        Box::new(move |s: &mut State| s.find.want(id, Wanted::Without)),
-                    ),
-                ]))
-                .child(parts::tag_mark(ledger.tag(id)?, 18.0).max_w(300.0)),
-        )
-    });
-    let several = chosen
-        .values()
-        .filter(|wanted| **wanted == Wanted::With)
-        .count()
-        > 1;
     Some(
         wrapped("find-choices", "How the tags count")
             .child(text("Lines").font(look::BODY).color(INK_2.color()))
-            .children(each)
-            .children(several.then(|| {
-                switch([
-                    (
-                        "find-either".to_owned(),
-                        "with any",
-                        join == Join::Either,
-                        Box::new(|s: &mut State| s.find.join(Join::Either)),
-                    ),
-                    (
-                        "find-both".to_owned(),
-                        "with all",
-                        join == Join::Both,
-                        Box::new(|s: &mut State| s.find.join(Join::Both)),
-                    ),
-                ])
-            })),
+            .children(chosen.iter().filter_map(|(id, wanted)| {
+                let id = *id;
+                Some(
+                    row()
+                        .min_w(0.0)
+                        .gap(8.0)
+                        .pr(10.0)
+                        .center_y()
+                        .child(switch([
+                            (
+                                words::key("find-with", id),
+                                "with",
+                                *wanted == Wanted::With,
+                                Box::new(move |s: &mut State| s.find.want(id, Wanted::With)),
+                            ),
+                            (
+                                words::key("find-without", id),
+                                "without",
+                                *wanted == Wanted::Without,
+                                Box::new(move |s: &mut State| s.find.want(id, Wanted::Without)),
+                            ),
+                        ]))
+                        .child(parts::tag_mark(ledger.tag(id)?, 18.0).max_w(300.0)),
+                )
+            }))
+            .children(
+                (chosen
+                    .values()
+                    .filter(|side| **side == Wanted::With)
+                    .count()
+                    > 1)
+                .then(|| {
+                    switch([
+                        (
+                            "find-either".to_owned(),
+                            "with any",
+                            join == Join::Either,
+                            Box::new(|s: &mut State| s.find.join(Join::Either)),
+                        ),
+                        (
+                            "find-both".to_owned(),
+                            "with all",
+                            join == Join::Both,
+                            Box::new(|s: &mut State| s.find.join(Join::Both)),
+                        ),
+                    ])
+                }),
+            ),
     )
 }
 
@@ -356,13 +356,6 @@ fn highlighting(tag: &Tag) -> El {
 fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &Totals) -> El {
     let find = &state.find;
     let narrows = find.narrows();
-    let held = find.kept().is_some_and(|kept| !kept.is_empty()) && {
-        let matching = Filter {
-            kept: BTreeSet::new(),
-            ..find.filter(house)
-        };
-        ledger.totals(&matching).lines() < shown.lines()
-    };
     let (label, detail) = match narrows {
         false => ("Total Basis ".to_owned(), words::lines(all.lines())),
         true => (
@@ -372,11 +365,17 @@ fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &T
                 all.lines(),
                 &words::by_tags(ledger, &find.tagged),
                 &find.search.text,
-                held,
+                find.kept().is_some_and(|kept| !kept.is_empty())
+                    && ledger
+                        .totals(&Filter {
+                            kept: BTreeSet::new(),
+                            ..find.filter(house)
+                        })
+                        .lines()
+                        < shown.lines(),
             ),
         ),
     };
-    let start = label.len();
     let total = format!("{label}{}", shown.basis());
     let end = total.len();
     row()
@@ -392,7 +391,7 @@ fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &T
                 .child(
                     rich(
                         total,
-                        vec![Span::new(start, end).weight(700.0).color(INK.color())],
+                        vec![Span::new(label.len(), end).weight(700.0).color(INK.color())],
                     )
                     .key("shown-total")
                     .font(look::NAME)

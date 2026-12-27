@@ -38,19 +38,6 @@ pub(super) fn row_of(state: &State, store: &Store, house: HouseId, form: Form) -
     let fits = chips::fitting(&tags, LABEL + GAP + MORE, ROOM);
     let open = state.line.every_tag || tags[fits..].iter().any(|(id, _)| chosen.contains(id));
     let shown = if open { tags.len() } else { fits };
-    let chips = tags[..shown].iter().map(|(id, tag)| {
-        let id = *id;
-        chip(
-            words::key("tag", id),
-            tag,
-            chosen.contains(&id).then_some(Wanted::With),
-            move |s, _| {
-                if !s.line.tags.remove(&id) {
-                    s.line.tags.insert(id);
-                }
-            },
-        )
-    });
     let rest = match open {
         true => vec![
             new,
@@ -71,6 +58,18 @@ pub(super) fn row_of(state: &State, store: &Store, house: HouseId, form: Form) -
         .gaps(GAP, GAP)
         .center_y()
         .child(title)
-        .children(chips)
+        .children(tags[..shown].iter().map(|(id, tag)| {
+            let id = *id;
+            chip(
+                words::key("tag", id),
+                tag,
+                chosen.contains(&id).then_some(Wanted::With),
+                move |s, _| {
+                    if !s.line.tags.remove(&id) {
+                        s.line.tags.insert(id);
+                    }
+                },
+            )
+        }))
         .children(rest)
 }

@@ -11,42 +11,48 @@ use crate::store::Store;
 const WIDE: f32 = 720.0;
 
 pub(super) fn list(state: &State, store: &Store, house: HouseId, line: Form) -> El {
-    let header = parts::header(
-        parts::back("back", "Back", |s: &mut State| s.leave()),
-        text("Edit tags").font(look::HEADING).color(INK.color()),
-        el(),
-    );
     let ledger = store.ledger();
-    let rows = ledger.tags().map(|(id, tag)| {
-        row()
-            .key(words::key("edit-tag", id))
-            .label(format!("Edit {}", tag.name))
-            .focusable(true)
+    parts::screen(
+        state,
+        parts::header(
+            parts::back("back", "Back", |s: &mut State| s.leave()),
+            text("Edit tags").font(look::HEADING).color(INK.color()),
+            el(),
+        ),
+        col()
             .w_full()
-            .h(72.0)
-            .px(28.0)
-            .gap(20.0)
-            .radius(20.0)
-            .center_y()
-            .fill(PAPER.color())
-            .border(1.0, look::line())
-            .hover_border(INK.alpha(0.4))
-            .on_press(move |s: &mut State| s.start_tag_edit(house, line, id))
-            .child(row().grow(1.0).min_w(0.0).child(parts::tag_mark(tag, 22.0)))
+            .items_center()
             .child(
-                text(words::tagged(ledger.lines_tagged(id)))
-                    .key("count")
-                    .font(look::SMALL)
-                    .color(INK_2.color())
-                    .max_lines(1),
-            )
-            .child(art::icon(Icon::Edit, INK_2.color()).size(20.0, 20.0))
-    });
-    let body = col()
-        .w_full()
-        .items_center()
-        .child(col().w(WIDE).gap(12.0).children(rows));
-    parts::screen(state, header, body)
+                col()
+                    .w(WIDE)
+                    .gap(12.0)
+                    .children(ledger.tags().map(|(id, tag)| {
+                        row()
+                            .key(words::key("edit-tag", id))
+                            .label(format!("Edit {}", tag.name))
+                            .focusable(true)
+                            .w_full()
+                            .h(72.0)
+                            .px(28.0)
+                            .gap(20.0)
+                            .radius(20.0)
+                            .center_y()
+                            .fill(PAPER.color())
+                            .border(1.0, look::line())
+                            .hover_border(INK.alpha(0.4))
+                            .on_press(move |s: &mut State| s.start_tag_edit(house, line, id))
+                            .child(row().grow(1.0).min_w(0.0).child(parts::tag_mark(tag, 22.0)))
+                            .child(
+                                text(words::tagged(ledger.lines_tagged(id)))
+                                    .key("count")
+                                    .font(look::SMALL)
+                                    .color(INK_2.color())
+                                    .max_lines(1),
+                            )
+                            .child(art::icon(Icon::Edit, INK_2.color()).size(20.0, 20.0))
+                    })),
+            ),
+    )
 }
 
 pub(super) fn form(state: &State, store: &Store, form: TagForm) -> El {
@@ -64,11 +70,6 @@ pub(super) fn form(state: &State, store: &Store, form: TagForm) -> El {
             )
         }
     };
-    let header = parts::header(
-        parts::back("back", "Back", |s: &mut State| s.leave()),
-        text(title).font(look::HEADING).color(INK.color()),
-        delete,
-    );
     let draft = &state.tag;
     let tag = draft.tag();
     let blank = tag.name.is_empty();
@@ -125,13 +126,20 @@ pub(super) fn form(state: &State, store: &Store, form: TagForm) -> El {
                 .children((blank && draft.tried).then(|| parts::problem("Give the tag a name."))),
             parts::save_button("save-tag", save, !blank, |s: &mut State| s.save_tag()),
         ));
-    let body = col()
-        .w_full()
-        .gap(20.0)
-        .items_center()
-        .children(question)
-        .child(sheet);
-    parts::screen(state, header, body)
+    parts::screen(
+        state,
+        parts::header(
+            parts::back("back", "Back", |s: &mut State| s.leave()),
+            text(title).font(look::HEADING).color(INK.color()),
+            delete,
+        ),
+        col()
+            .w_full()
+            .gap(20.0)
+            .items_center()
+            .children(question)
+            .child(sheet),
+    )
 }
 
 fn question(ask: Ask, tag: Option<&Tag>, lines: usize) -> Option<El> {

@@ -113,14 +113,8 @@ pub(super) fn view(entry: Entry) -> El {
         room,
     } = entry;
     let look = width.look();
-    let day = ledger.day(id);
     let heading = ledger.heading(line.heading);
     let tags: Vec<&Tag> = line.tags.iter().filter_map(|id| ledger.tag(*id)).collect();
-    let label = [name_and_amount(line)]
-        .into_iter()
-        .chain(tags.iter().map(|tag| tag.name.clone()))
-        .collect::<Vec<_>>()
-        .join(", ");
     let who = text(words::shown_name(&line.payee))
         .key("payee")
         .font(look.payee)
@@ -150,8 +144,11 @@ pub(super) fn view(entry: Entry) -> El {
             Width::Panel => 0.0,
             Width::Page => look.payee_w + look.gap,
         };
-        let after = look.date_w + amount_width(line, &look) + 2.0 * look.gap;
-        marks(&tags, &look, room - 2.0 * look.side - before - after)
+        marks(
+            &tags,
+            &look,
+            room - 2.0 * (look.side + look.gap) - before - look.date_w - amount_width(line, &look),
+        )
     });
     let about = match width {
         Width::Panel => vec![
@@ -206,7 +203,13 @@ pub(super) fn view(entry: Entry) -> El {
         }
     };
     shown
-        .label(label)
+        .label(
+            [name_and_amount(line)]
+                .into_iter()
+                .chain(tags.iter().map(|tag| tag.name.clone()))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
         .focusable(true)
         .w_full()
         .px(look.side)
@@ -225,7 +228,7 @@ pub(super) fn view(entry: Entry) -> El {
                         .font(look.added)
                         .color(INK_3.color())
                 }))
-                .children(day.map(|d| {
+                .children(ledger.day(id).map(|d| {
                     text(d.to_string())
                         .key("date")
                         .font(look.date)
