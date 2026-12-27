@@ -786,9 +786,13 @@ fn the_move_line_script_moves_the_line_to_the_other_house() {
     let played = play("move-line");
     assert!(matches!(
         played.rt.state.page,
-        Page::Lines { house } if words::key("house", house) == "house/4"
+        Page::Lines { house } if words::key("house", house) == "house/1"
     ));
-    assert!(played.shows("line/3"));
+    assert!(!played.shows("line/3"));
+    assert_eq!(
+        played.rt.state.done.as_deref(),
+        Some("Test Plumbing, $1,250.75, is now in 40 Second Avenue.")
+    );
     let ledger = played.saved();
     let saved: Vec<_> = ledger.lines(&Filter::default()).collect();
     assert_eq!(saved.len(), 1);
@@ -1815,7 +1819,7 @@ fn a_tag_can_be_made_from_the_list_and_used_at_once() {
 
 #[test]
 fn a_line_opened_from_a_filtered_list_goes_back_to_the_same_place() {
-    let leave: [fn(&mut Runtime<State>); 3] = [
+    let leave: [fn(&mut Runtime<State>); 4] = [
         |rt| tap(rt, "back"),
         |rt| {
             type_into(rt, "note", " again");
@@ -1824,6 +1828,17 @@ fn a_line_opened_from_a_filtered_list_goes_back_to_the_same_place() {
         |rt| {
             tap(rt, "delete-line");
             tap(rt, "delete-confirm");
+        },
+        |rt| {
+            let houses = rt.state.store().unwrap().ledger().houses();
+            let (cedar, _) = houses
+                .into_iter()
+                .find(|(_, house)| house.name == "203 Cedar Court")
+                .unwrap();
+            tap(rt, &words::key("house-pick", cedar));
+            tap(rt, "save");
+            let done = rt.state.done.as_deref().unwrap();
+            assert!(done.ends_with("is now in 203 Cedar Court."), "{done}");
         },
     ];
     for (at, leave) in leave.into_iter().enumerate() {
@@ -1851,7 +1866,7 @@ fn a_line_opened_from_a_filtered_list_goes_back_to_the_same_place() {
         assert_eq!(rt.state.find.search.text, "materials");
         assert!((scrolled_to(&rt) - place).abs() < 1.0);
         let left = rows_shown(&rt);
-        assert_eq!(left.len(), rows.len() - usize::from(at == 2));
+        assert_eq!(left.len(), rows.len() - usize::from(at >= 2));
         assert!(left.is_subset(&rows));
     }
 }

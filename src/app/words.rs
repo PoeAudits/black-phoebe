@@ -176,6 +176,14 @@ pub fn deleted(line: &Line) -> String {
     format!("{}, {}, was deleted.", named(line, "The line"), line.amount)
 }
 
+pub fn moved(line: &Line, house: &str) -> String {
+    format!(
+        "{}, {}, is now in {house}.",
+        named(line, "The line"),
+        line.amount
+    )
+}
+
 pub fn missing_line() -> String {
     "That line is not in the book any more, so nothing was changed.".to_owned()
 }

@@ -518,16 +518,25 @@ impl State {
                 }
             }
             Form::Edit { line: id, from, .. } => {
-                if self.apply(Action::EditLine(id, line)).is_some() {
-                    self.line = LineDraft::default();
-                    let back = match from {
-                        Back::Book { open, .. } => Back::Book {
-                            house,
-                            open: open.map(|_| heading),
-                        },
-                        Back::Lines { .. } => Back::Lines { house },
-                    };
-                    self.return_to(back, Some(id));
+                if self.apply(Action::EditLine(id, line.clone())).is_none() {
+                    return;
+                }
+                self.line = LineDraft::default();
+                match from {
+                    Back::Book { open, .. } => {
+                        let open = open.map(|_| heading);
+                        self.return_to(Back::Book { house, open }, Some(id));
+                    }
+                    Back::Lines { house: listed } if listed == house => {
+                        self.return_to(from, Some(id));
+                    }
+                    Back::Lines { .. } => {
+                        self.return_to(from, None);
+                        self.done = self
+                            .store()
+                            .and_then(|s| s.ledger().house(house))
+                            .map(|to| words::moved(&line, &to.name));
+                    }
                 }
             }
         }
