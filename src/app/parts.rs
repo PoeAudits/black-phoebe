@@ -188,6 +188,29 @@ pub(super) fn labelled(label: El, field: El) -> El {
     col().gap(14.0).child(label).child(field)
 }
 
+pub(super) fn scrolling_sheet(width: f32, fade: f32, fields: El, footer: El) -> El {
+    col()
+        .key("sheet")
+        .w(width)
+        .shrink()
+        .min_h(0.0)
+        .radius(28.0)
+        .fill(PAPER.color())
+        .border(1.0, look::line())
+        .child(
+            col()
+                .key("fields")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(fade)
+                .scroll_margin(2.0 * fade)
+                .child(fields.w_full()),
+        )
+        .child(footer.w_full())
+}
+
 pub(super) fn save_row(status: El, button: El) -> El {
     row()
         .w_full()

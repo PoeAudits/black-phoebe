@@ -12,6 +12,7 @@ use crate::store::Store;
 mod tags;
 
 const SUGGESTIONS: usize = 6;
+const WIDTH: f32 = 620.0;
 const INSET: f32 = 32.0;
 const EDGE: f32 = 24.0;
 
@@ -317,61 +318,41 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 .color(INK_3.color()),
         ),
     };
-    col()
-        .key("sheet")
-        .w(620.0)
-        .shrink()
-        .min_h(0.0)
-        .radius(28.0)
-        .fill(PAPER.color())
-        .border(1.0, look::line())
-        .child(
-            col()
-                .key("fields")
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .scroll_edge_fade(EDGE)
-                .scroll_margin(2.0 * EDGE)
-                .child(
-                    col()
-                        .w_full()
-                        .px(INSET)
-                        .pt(INSET)
-                        .pb(EDGE)
-                        .gap(EDGE)
-                        .child(amount)
-                        .child(payee)
-                        .child(when_and_why)
-                        .child(tags::row_of(state, store, house, form)),
+    parts::scrolling_sheet(
+        WIDTH,
+        EDGE,
+        col()
+            .px(INSET)
+            .pt(INSET)
+            .pb(EDGE)
+            .gap(EDGE)
+            .child(amount)
+            .child(payee)
+            .child(when_and_why)
+            .child(tags::row_of(state, store, house, form)),
+        col()
+            .px(INSET)
+            .pb(INSET)
+            .gap(EDGE)
+            .child(
+                el().w_full()
+                    .h(0.0)
+                    .border(1.5, INK.alpha(0.16))
+                    .border_dash(8.0, 7.0),
+            )
+            .child(parts::save_row(
+                status,
+                parts::save_button(
+                    "save",
+                    match form {
+                        Form::Add { .. } => "Save",
+                        Form::Edit { .. } => "Save changes",
+                    },
+                    result.is_ok(),
+                    |s: &mut State| s.save_line(),
                 ),
-        )
-        .child(
-            col()
-                .w_full()
-                .px(INSET)
-                .pb(INSET)
-                .gap(EDGE)
-                .child(
-                    el().w_full()
-                        .h(0.0)
-                        .border(1.5, INK.alpha(0.16))
-                        .border_dash(8.0, 7.0),
-                )
-                .child(parts::save_row(
-                    status,
-                    parts::save_button(
-                        "save",
-                        match form {
-                            Form::Add { .. } => "Save",
-                            Form::Edit { .. } => "Save changes",
-                        },
-                        result.is_ok(),
-                        |s: &mut State| s.save_line(),
-                    ),
-                )),
-        )
+            )),
+    )
 }
 
 fn kind_choice(kind: Kind) -> El {

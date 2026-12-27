@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, col, el, row, text};
 
 use super::parts;
 use super::state::{HeadingForm, State};
@@ -94,69 +94,45 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
             .child(art::heading(drawing, draft.colour).size(76.0, 76.0))
     });
     let blank = draft.name.text.trim().is_empty();
-    let sheet = col()
-        .key("sheet")
-        .w(720.0)
-        .shrink()
-        .min_h(0.0)
-        .radius(28.0)
-        .fill(PAPER.color())
-        .border(1.0, look::line())
-        .child(
-            col()
-                .key("fields")
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .scroll_edge_fade(GAP)
-                .scroll_margin(2.0 * GAP)
-                .child(
-                    col()
-                        .w_full()
-                        .px(INSET)
-                        .pt(INSET)
-                        .gap(GAP)
-                        .child(parts::labelled(
-                            parts::label("Name"),
-                            parts::field(
-                                "heading-name",
-                                &draft.name,
-                                "Like Repairs, Materials or Taxes",
-                                |s: &mut State| &mut s.heading.name,
-                            ),
-                        ))
-                        .child(parts::labelled(
-                            parts::label("Colour"),
-                            el().w(386.0)
-                                .equal_columns(5)
-                                .gaps(14.0, 14.0)
-                                .children(swatches),
-                        ))
-                        .child(parts::labelled(
-                            parts::label("Drawing"),
-                            el().w_full()
-                                .equal_columns(4)
-                                .gaps(12.0, 12.0)
-                                .children(tiles),
-                        )),
+    let sheet = parts::scrolling_sheet(
+        720.0,
+        GAP,
+        col()
+            .px(INSET)
+            .pt(INSET)
+            .gap(GAP)
+            .child(parts::labelled(
+                parts::label("Name"),
+                parts::field(
+                    "heading-name",
+                    &draft.name,
+                    "Like Repairs, Materials or Taxes",
+                    |s: &mut State| &mut s.heading.name,
                 ),
-        )
-        .child(
-            col()
-                .w_full()
-                .px(INSET)
-                .pt(GAP)
-                .pb(INSET)
-                .child(parts::save_row(
-                    row().grow(1.0).children(
-                        (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
-                    ),
-                    parts::save_button("save-heading", save, !blank, |s: &mut State| {
-                        s.save_heading()
-                    }),
-                )),
-        );
+            ))
+            .child(parts::labelled(
+                parts::label("Colour"),
+                el().w(386.0)
+                    .equal_columns(5)
+                    .gaps(14.0, 14.0)
+                    .children(swatches),
+            ))
+            .child(parts::labelled(
+                parts::label("Drawing"),
+                el().w_full()
+                    .equal_columns(4)
+                    .gaps(12.0, 12.0)
+                    .children(tiles),
+            )),
+        col().px(INSET).pt(GAP).pb(INSET).child(parts::save_row(
+            row().grow(1.0).children(
+                (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
+            ),
+            parts::save_button("save-heading", save, !blank, |s: &mut State| {
+                s.save_heading()
+            }),
+        )),
+    );
     let shown = if blank {
         nameless.to_owned()
     } else {
