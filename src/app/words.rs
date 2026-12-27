@@ -86,8 +86,10 @@ pub fn showing(shown: usize, all: usize, tags: &str, search: &str, kept: bool) -
 }
 
 pub fn by_tags(ledger: &Ledger, tagged: &Tagged) -> String {
-    let Tagged::Chosen { join, tags } = tagged else {
-        return "with no tags".to_owned();
+    let (join, tags) = match tagged {
+        Tagged::Any => return String::new(),
+        Tagged::Untagged => return "with no tags".to_owned(),
+        Tagged::Chosen { join, tags } => (join, tags),
     };
     let names = |side: Wanted| {
         tags.iter()

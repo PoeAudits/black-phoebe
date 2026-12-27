@@ -62,19 +62,19 @@ impl Find {
     }
 
     pub(super) fn narrows(&self) -> bool {
-        !self.search.text.trim().is_empty() || self.tagged != Tagged::default()
+        !self.search.text.trim().is_empty() || self.tagged != Tagged::Any
     }
 
     pub(super) fn chosen(&self) -> Option<(Join, &BTreeMap<TagId, Wanted>)> {
         match &self.tagged {
-            Tagged::Chosen { join, tags } if !tags.is_empty() => Some((*join, tags)),
-            Tagged::Chosen { .. } | Tagged::Untagged => None,
+            Tagged::Chosen { join, tags } => Some((*join, tags)),
+            Tagged::Any | Tagged::Untagged => None,
         }
     }
 
     pub(super) fn clear(&mut self) {
         self.clear_words();
-        self.tagged = Tagged::default();
+        self.tagged = Tagged::Any;
     }
 
     pub(super) fn clear_words(&mut self) {
@@ -90,16 +90,13 @@ impl Find {
         if tags.remove(&tag).is_none() {
             tags.insert(tag, Wanted::With);
         }
-        self.tagged = match tags.is_empty() {
-            true => Tagged::default(),
-            false => Tagged::Chosen { join, tags },
-        };
+        self.tagged = Tagged::chosen(join, tags);
     }
 
     pub(super) fn press_untagged(&mut self) {
         self.tagged = match self.tagged {
-            Tagged::Untagged => Tagged::default(),
-            Tagged::Chosen { .. } => Tagged::Untagged,
+            Tagged::Untagged => Tagged::Any,
+            Tagged::Any | Tagged::Chosen { .. } => Tagged::Untagged,
         };
     }
 

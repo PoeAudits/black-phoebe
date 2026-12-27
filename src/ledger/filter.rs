@@ -12,8 +12,10 @@ pub struct Filter {
     pub kept: BTreeSet<LineId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum Tagged {
+    #[default]
+    Any,
     Untagged,
     Chosen {
         join: Join,
@@ -49,19 +51,19 @@ impl Filter {
     }
 }
 
-impl Default for Tagged {
-    fn default() -> Tagged {
-        Tagged::Chosen {
-            join: Join::Either,
-            tags: BTreeMap::new(),
+impl Tagged {
+    pub fn chosen(join: Join, tags: BTreeMap<TagId, Wanted>) -> Tagged {
+        match tags.is_empty() {
+            true => Tagged::Any,
+            false => Tagged::Chosen { join, tags },
         }
     }
-}
 
-impl Tagged {
     pub(super) fn allows(&self, on_line: &BTreeSet<TagId>) -> bool {
-        let Tagged::Chosen { join, tags } = self else {
-            return on_line.is_empty();
+        let (join, tags) = match self {
+            Tagged::Any => return true,
+            Tagged::Untagged => return on_line.is_empty(),
+            Tagged::Chosen { join, tags } => (join, tags),
         };
         let has = |wanted: Wanted| {
             tags.iter()

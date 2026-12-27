@@ -116,14 +116,13 @@ impl Search {
             words: self.words.clone(),
             tagged: match self.untagged {
                 true => Tagged::Untagged,
-                false => Tagged::Chosen {
-                    join: self.join,
-                    tags: self
-                        .tags
+                false => Tagged::chosen(
+                    self.join,
+                    self.tags
                         .iter()
                         .map(|(pick, wanted)| (resolve(pick, &tags), *wanted))
                         .collect(),
-                },
+                ),
             },
             kept: self.kept.iter().map(|pick| resolve(pick, &lines)).collect(),
         }

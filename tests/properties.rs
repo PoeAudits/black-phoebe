@@ -53,10 +53,7 @@ fn shown(ledger: &Ledger, filter: &Filter) -> BTreeSet<LineId> {
 
 fn with(join: Join, tags: &[TagId]) -> Filter {
     Filter {
-        tagged: Tagged::Chosen {
-            join,
-            tags: tags.iter().map(|tag| (*tag, Wanted::With)).collect(),
-        },
+        tagged: Tagged::chosen(join, tags.iter().map(|tag| (*tag, Wanted::With)).collect()),
         ..Filter::default()
     }
 }
@@ -355,14 +352,14 @@ proptest! {
     fn a_tag_splits_the_lines_into_those_with_it_and_those_without(steps in steps(), search in search()) {
         let ledger = play(&steps);
         let whole = Filter {
-            tagged: Tagged::default(),
+            tagged: Tagged::Any,
             kept: BTreeSet::new(),
             ..search.filter(&ledger)
         };
         for (tag, _) in ledger.tags() {
             for join in [Join::Either, Join::Both] {
                 let half = |wanted| Filter {
-                    tagged: Tagged::Chosen { join, tags: [(tag, wanted)].into() },
+                    tagged: Tagged::chosen(join, [(tag, wanted)].into()),
                     ..whole.clone()
                 };
                 let (with, without) = (shown(&ledger, &half(Wanted::With)), shown(&ledger, &half(Wanted::Without)));
@@ -403,6 +400,8 @@ proptest! {
         let blank = Filter { words: "  ".to_owned(), ..Filter::default() };
         prop_assert_eq!(shown(&ledger, &Filter::default()).len(), added);
         prop_assert_eq!(shown(&ledger, &blank), shown(&ledger, &Filter::default()));
+        prop_assert_eq!(with(Join::Either, &[]), Filter::default());
+        prop_assert_eq!(with(Join::Both, &[]), Filter::default());
     }
 
     #[test]
@@ -435,7 +434,7 @@ proptest! {
         let ledger = play(&steps);
         let filter = search.filter(&ledger);
         let strict = Filter { kept: BTreeSet::new(), ..filter.clone() };
-        let open = Filter { words: String::new(), tagged: Tagged::default(), ..strict.clone() };
+        let open = Filter { words: String::new(), tagged: Tagged::Any, ..strict.clone() };
         let kept = &shown(&ledger, &open) & &filter.kept;
         prop_assert_eq!(shown(&ledger, &filter), &shown(&ledger, &strict) | &kept);
     }
