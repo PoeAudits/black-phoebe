@@ -189,11 +189,11 @@ pub fn missing_line() -> String {
 }
 
 pub fn missing_heading() -> String {
-    "That heading is not in the book any more, so nothing was saved.".to_owned()
+    "That heading is not in the book any more, so nothing was changed.".to_owned()
 }
 
 pub fn missing_tag() -> String {
-    "That tag is not in the book any more, so nothing was saved.".to_owned()
+    "That tag is not in the book any more, so nothing was changed.".to_owned()
 }
 
 pub fn delete_tag_question(name: &str, tagged: usize) -> String {

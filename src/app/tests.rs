@@ -1472,6 +1472,28 @@ fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
 }
 
 #[test]
+fn opening_a_heading_or_a_tag_that_is_gone_does_not_speak_of_saving() {
+    let mut rt = adding_a_line();
+    let Page::Line { house, form } = rt.state.page else {
+        panic!("not on the line form");
+    };
+    let heading: HeadingId = serde_json::from_str("999999").unwrap();
+    rt.update(|s, _| s.start_heading_edit(house, heading));
+    settle(&mut rt);
+    worded(
+        &rt,
+        "That heading is not in the book any more, so nothing was changed.",
+    );
+    let tag: TagId = serde_json::from_str("999999").unwrap();
+    rt.update(|s, _| s.start_tag_edit(house, form, tag));
+    settle(&mut rt);
+    worded(
+        &rt,
+        "That tag is not in the book any more, so nothing was changed.",
+    );
+}
+
+#[test]
 fn rows_say_the_names_of_their_tags() {
     let (mut rt, _) = runtime(Fill::Tagged);
     let (id, house) = line_with_note(&rt, "Caulk");
