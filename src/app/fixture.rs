@@ -97,6 +97,10 @@ pub(super) enum FixtureError {
     Calendar(#[from] TryFromIntError),
     #[error("the fixture did not get the id it expected")]
     Unexpected,
+    #[error("the tagged practice book has no house to fill with lines")]
+    NoHouseToFill,
+    #[error("adding the practice tag {0} did not give a tag")]
+    TagNotAdded(&'static str),
 }
 
 pub(super) struct Made {
@@ -560,7 +564,7 @@ fn many(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
 fn full(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
     let opened = tagged(ledger)?;
     let Some(&pike) = opened.last() else {
-        return Err(FixtureError::Unexpected);
+        return Err(FixtureError::NoHouseToFill);
     };
     let tags: Vec<TagId> = ledger.tags().map(|(id, _)| id).collect();
     let headings: Vec<HeadingId> = ledger.headings().map(|(id, _)| id).collect();
@@ -618,7 +622,7 @@ fn tagged(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
             colour,
         };
         let Applied::TagAdded(id) = ledger.apply(Action::AddTag(tag))? else {
-            return Err(FixtureError::Unexpected);
+            return Err(FixtureError::TagNotAdded(name));
         };
         tags.push(id);
     }
