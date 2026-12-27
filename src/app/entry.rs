@@ -1,12 +1,14 @@
 use rune::{Color, El, TextStyle, Tx, col, el, row, text};
 
+use super::parts;
 use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Amount, Date, Heading, Line, LineId};
+use crate::ledger::{Amount, Heading, Ledger, Line, LineId, Tag};
 use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
 const DOT: f32 = 12.0;
+const TAGGED: f32 = 58.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Width {
@@ -17,7 +19,7 @@ pub(super) enum Width {
 impl Width {
     pub(super) const fn height(self) -> f32 {
         match self {
-            Width::Panel => 40.0,
+            Width::Panel => 41.0,
             Width::Page => 50.0,
         }
     }
@@ -34,6 +36,8 @@ impl Width {
                 date: look::style(15.0, 450.0),
                 added: look::style(12.0, 600.0),
                 amount: look::style(18.0, 650.0),
+                tag: 13.0,
+                widest_tag: 150.0,
                 rest: INK.alpha(0.0),
                 mark: INK.alpha(0.07),
                 hover: INK.alpha(0.04),
@@ -49,6 +53,8 @@ impl Width {
                 date: look::SMALL,
                 added: look::style(13.0, 600.0),
                 amount: look::LINE_AMOUNT,
+                tag: 15.0,
+                widest_tag: 200.0,
                 rest: PAPER.color(),
                 mark: INK.tint(0.07).color(),
                 hover: INK.tint(0.04).color(),
@@ -68,6 +74,8 @@ struct Look {
     date: TextStyle,
     added: TextStyle,
     amount: TextStyle,
+    tag: f32,
+    widest_tag: f32,
     rest: Color,
     mark: Color,
     hover: Color,
@@ -75,10 +83,9 @@ struct Look {
 }
 
 pub(super) struct Entry<'a> {
+    pub(super) ledger: &'a Ledger,
     pub(super) id: LineId,
     pub(super) line: &'a Line,
-    pub(super) day: Option<Date>,
-    pub(super) heading: Option<&'a Heading>,
     pub(super) with_disc: bool,
     pub(super) marked: bool,
     pub(super) from: Back,
@@ -87,18 +94,24 @@ pub(super) struct Entry<'a> {
 
 pub(super) fn view(entry: Entry) -> El {
     let Entry {
+        ledger,
         id,
         line,
-        day,
-        heading,
         with_disc,
         marked,
         from,
         width,
     } = entry;
     let look = width.look();
-    let name = words::shown_name(&line.payee);
-    let who = text(name.clone())
+    let day = ledger.day(id);
+    let heading = ledger.heading(line.heading);
+    let tags: Vec<&Tag> = line.tags.iter().filter_map(|id| ledger.tag(*id)).collect();
+    let label = [name_and_amount(line)]
+        .into_iter()
+        .chain(tags.iter().map(|tag| tag.name.clone()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let who = text(words::shown_name(&line.payee))
         .key("payee")
         .font(look.payee)
         .color(match line.payee.trim().is_empty() {
@@ -120,6 +133,44 @@ pub(super) fn view(entry: Entry) -> El {
             .radius(3.0)
             .fill(look::heading(h.colour).color())
     });
+    let tagged = !tags.is_empty();
+    let marks = tagged.then(|| {
+        row()
+            .key("tags")
+            .w_full()
+            .min_w(0.0)
+            .gap(look.tag * 0.4)
+            .children(
+                tags.iter()
+                    .map(|tag| parts::tag_mark(tag, look.tag).max_w(look.widest_tag)),
+            )
+    });
+    let about = match width {
+        Width::Panel => vec![
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(look.gap)
+                        .center_y()
+                        .child(who)
+                        .child(row().grow(1.0).min_w(0.0).children(note)),
+                )
+                .children(marks),
+        ],
+        Width::Page => vec![
+            who,
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .children(note)
+                .children(marks),
+        ],
+    };
     let key = words::key("line", id);
     let scope = look.scope;
     let shown = row().key(key.clone());
@@ -129,10 +180,13 @@ pub(super) fn view(entry: Entry) -> El {
         false => shown,
     };
     shown
-        .label(format!("{name}, {}", line.amount))
+        .label(label)
         .focusable(true)
         .w_full()
-        .h(width.height())
+        .h(match (width, tagged) {
+            (Width::Page, true) => TAGGED,
+            (Width::Page, false) | (Width::Panel, _) => width.height(),
+        })
         .px(14.0)
         .gap(look.gap)
         .center_y()
@@ -141,8 +195,7 @@ pub(super) fn view(entry: Entry) -> El {
         .hover_fill(look.hover)
         .on_press(move |s: &mut State| s.start_edit(id, from))
         .children(disc)
-        .child(who)
-        .child(row().grow(1.0).min_w(0.0).children(note))
+        .children(about)
         .child(
             col()
                 .w(look.date_w)
@@ -166,6 +219,10 @@ pub(super) fn view(entry: Entry) -> El {
                 .justify_end()
                 .child(amount(line, heading, look.amount)),
         )
+}
+
+fn name_and_amount(line: &Line) -> String {
+    format!("{}, {}", words::shown_name(&line.payee), line.amount)
 }
 
 pub(super) fn rule() -> El {

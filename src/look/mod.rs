@@ -102,6 +102,21 @@ pub fn heading(colour: Colour) -> Srgb {
     })
 }
 
+pub fn tag(colour: Colour) -> Srgb {
+    Srgb::hex(match colour {
+        Colour::Red => 0xffa798,
+        Colour::Orange => 0xffc476,
+        Colour::Yellow => 0xffe65a,
+        Colour::Green => 0xb4ea7c,
+        Colour::Teal => 0x86e6d6,
+        Colour::Blue => 0x9dd3ff,
+        Colour::Purple => 0xd6bafc,
+        Colour::Pink => 0xffb3d6,
+        Colour::Brown => 0xdcc09c,
+        Colour::Grey => 0xd3d0cb,
+    })
+}
+
 pub fn tones(colour: Colour) -> Tones {
     let full = heading(colour);
     let light = full.lightness() > 0.55;

@@ -63,10 +63,9 @@ pub(super) fn view(
         .enumerate()
         .flat_map(|(i, (id, line))| {
             let row = entry::view(Entry {
+                ledger,
                 id: *id,
                 line,
-                day: ledger.day(*id),
-                heading: ledger.heading(line.heading),
                 with_disc: open.is_none(),
                 marked: state.reveal == Some(*id),
                 from,

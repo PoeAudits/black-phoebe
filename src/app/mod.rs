@@ -13,6 +13,7 @@ mod opening;
 mod parts;
 mod scenes;
 mod state;
+mod tags;
 mod words;
 
 pub use state::State;
@@ -23,14 +24,15 @@ use state::Page;
 
 #[cfg(test)]
 use crate::ledger::{
-    Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId, Money,
+    Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
+    Money, TagId,
 };
 #[cfg(test)]
 use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::{Ask, Back, Form, HeadingForm};
+use state::{Ask, Back, Form, HeadingForm, TagForm};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
@@ -54,6 +56,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Book { house, open } => book::view(state, cx, store, house, open),
         Page::Line { house, form } => add_line::view(state, store, house, form),
         Page::Heading { house, form } => add_heading::view(state, store, house, form),
+        Page::Tags { house, line } => tags::list(state, store, house, line),
+        Page::Tag { form, .. } => tags::form(state, store, form),
         Page::Lines { house } => every_line::view(state, store, house),
     }
 }

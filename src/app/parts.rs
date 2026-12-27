@@ -3,7 +3,7 @@ use rune::{Align, Color, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_
 use super::state::{Exit, State};
 use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
-use crate::ledger::{Heading, HouseId};
+use crate::ledger::{Heading, HouseId, Tag};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, Srgb, WHITE};
 use crate::store::Store;
 
@@ -276,12 +276,62 @@ pub(super) fn leave_question(changed: &str, exit: Exit) -> El {
                     Exit::Page => |s, _| s.discard_changes(),
                     Exit::Window => |s, tx| {
                         s.discard_changes();
-                        tx.close_window();
+                        if !s.ask_before_closing() {
+                            tx.close_window();
+                        }
                     },
                 },
             ),
         ],
     )
+}
+
+pub(super) fn delete_question(words: String, go: fn(&mut State, &mut Tx)) -> El {
+    question(
+        "delete-question",
+        words,
+        [
+            answer("delete-confirm", "Delete", look::ALARM, go),
+            answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
+        ],
+    )
+}
+
+pub(super) fn delete_button(key: &str, words: &str) -> El {
+    row()
+        .key(key)
+        .label(words)
+        .focusable(true)
+        .h(52.0)
+        .px(24.0)
+        .gap(10.0)
+        .radius(26.0)
+        .center_y()
+        .border(1.5, look::ALARM.alpha(0.45))
+        .hover_fill(look::ALARM.alpha(0.06))
+        .press_scale(0.97)
+        .on_press(|s: &mut State| s.ask_delete())
+        .child(art::icon(Icon::Trash, look::ALARM.color()).size(22.0, 22.0))
+        .child(text(words).font(look::BUTTON).color(look::ALARM.color()))
+}
+
+pub(super) fn tag_mark(tag: &Tag, size: f32) -> El {
+    row()
+        .key("tag")
+        .min_w(0.0)
+        .shrink()
+        .px(size * 0.45)
+        .radius(size * 0.25)
+        .center_y()
+        .fill(look::tag(tag.colour).color())
+        .child(
+            text(tag.name.clone())
+                .font(look::style(size, 600.0))
+                .color(INK.color())
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
 }
 
 pub(super) fn problem(words: &str) -> El {

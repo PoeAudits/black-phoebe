@@ -2,8 +2,8 @@ use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, Heading, HeadingForm, HeadingId,
-    HouseId, LONG_NOTE, Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, app,
-    close_request, scenes, spec, words,
+    HouseId, LONG_NOTE, Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, TagForm,
+    TagId, app, close_request, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
@@ -1229,4 +1229,193 @@ fn a_heading_that_cannot_be_saved_keeps_the_page_and_the_changes() {
     assert_eq!(played.rt.state.heading.colour, Colour::Teal);
     assert_eq!(played.rt.state.heading.drawing, Drawing::Bank);
     assert_eq!(heading_named(&played.rt, "Repairs").1.name, "Repairs");
+}
+
+fn tag_named(rt: &Runtime<State>, name: &str) -> TagId {
+    let Some(id) = rt.state.store().and_then(|store| {
+        let mut tags = store.ledger().tags();
+        tags.find(|(_, tag)| tag.name == name).map(|(id, _)| id)
+    }) else {
+        panic!("the practice book has no {name} tag");
+    };
+    id
+}
+
+fn adding_a_line() -> Runtime<State> {
+    let (mut rt, house) = runtime(Fill::Tagged);
+    rt.update(|s, _| s.start_line(house.unwrap()));
+    type_into(&mut rt, "amount", "12.50");
+    rt
+}
+
+fn editing_the_undecided_tag() -> Runtime<State> {
+    let mut rt = adding_a_line();
+    let id = tag_named(&rt, "Undecided");
+    tap(&mut rt, "more-tags");
+    tap(&mut rt, "edit-tags");
+    tap(&mut rt, &words::key("edit-tag", id));
+    rt
+}
+
+fn stored_line(rt: &Runtime<State>, id: LineId) -> Line {
+    let store = rt.state.store().unwrap();
+    store.ledger().line(id).unwrap().clone()
+}
+
+fn opened_line(note: &str) -> (Runtime<State>, LineId) {
+    let (mut rt, _) = runtime(Fill::Tagged);
+    let (id, house) = line_with_note(&rt, note);
+    let from = Back::Lines { house };
+    rt.update(|s, _| s.start_edit(id, from));
+    settle(&mut rt);
+    (rt, id)
+}
+
+#[test]
+fn an_edited_line_opens_with_its_tags_and_saves_changes_to_them() {
+    let (mut rt, id) = opened_line("Paint");
+    let undecided = tag_named(&rt, "Undecided");
+    let study = tag_named(&rt, "Kitchen study");
+    let before = stored_line(&rt, id);
+    assert_eq!(rt.state.line.tags, [undecided].into());
+    tap(&mut rt, &words::key("tag", undecided));
+    tap(&mut rt, &words::key("tag", study));
+    tap(&mut rt, "save");
+    assert!(matches!(rt.state.page, Page::Lines { .. }));
+    let tags = [study].into();
+    assert_eq!(stored_line(&rt, id), Line { tags, ..before });
+}
+
+#[test]
+fn a_changed_tag_is_an_unsaved_change_to_the_line() {
+    let (mut rt, id) = opened_line("Paint");
+    let before = stored_line(&rt, id);
+    let study = words::key("tag", tag_named(&rt, "Kitchen study"));
+    tap(&mut rt, &study);
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-stay");
+    tap(&mut rt, &study);
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Lines { .. }));
+    assert_eq!(stored_line(&rt, id), before);
+}
+
+#[test]
+fn every_tag_shows_at_once_when_the_line_has_one_that_would_be_hidden() {
+    let rt = adding_a_line();
+    assert!(rt.find("more-tags").is_some());
+    let last = tag_named(&rt, "Shared");
+    assert!(rt.find(&words::key("tag", last)).is_none());
+    let (rt, _) = opened_line("Half year");
+    assert!(rt.find("more-tags").is_none());
+    assert!(rt.find(&words::key("tag", last)).is_some());
+}
+
+#[test]
+fn a_new_tag_goes_on_the_line_and_keeps_everything_typed() {
+    let mut rt = adding_a_line();
+    type_into(&mut rt, "payee", "Hilltop");
+    type_into(&mut rt, "note", "Nails");
+    tap(&mut rt, "more-tags");
+    tap(&mut rt, "new-tag");
+    type_into(&mut rt, "tag-name", " Garage ");
+    tap(&mut rt, "save-tag");
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    let draft = &rt.state.line;
+    assert_eq!(draft.amount.text, "12.50");
+    assert_eq!(draft.payee.text, "Hilltop");
+    assert_eq!(draft.note.text, "Nails");
+    assert_eq!(draft.tags, [tag_named(&rt, "Garage")].into());
+}
+
+#[test]
+fn a_blank_or_repeated_tag_name_keeps_the_page_and_says_why() {
+    let mut rt = adding_a_line();
+    tap(&mut rt, "more-tags");
+    tap(&mut rt, "new-tag");
+    tap(&mut rt, "save-tag");
+    assert!(shows_words(&rt, "Give the tag a name."));
+    type_into(&mut rt, "tag-name", "UNDECIDED ");
+    tap(&mut rt, "save-tag");
+    assert!(matches!(rt.state.page, Page::Tag { .. }));
+    assert!(shows_words(&rt, "You already have a tag with that name."));
+    assert_eq!(rt.state.tag.name.text, "UNDECIDED ");
+}
+
+#[test]
+fn leaving_a_changed_tag_asks_first_and_discarding_keeps_the_old_one() {
+    for change in ["tag-colour/pink", "tag-name"] {
+        let mut rt = editing_the_undecided_tag();
+        type_into(&mut rt, change, "x");
+        tap(&mut rt, "back");
+        assert!(rt.find("leave-question").is_some(), "{change}");
+        tap(&mut rt, "leave-discard");
+        assert!(matches!(rt.state.page, Page::Tags { .. }));
+        let id = tag_named(&rt, "Undecided");
+        let store = rt.state.store().unwrap();
+        assert_eq!(store.ledger().tag(id).unwrap().colour, Colour::Yellow);
+    }
+}
+
+#[test]
+fn closing_the_window_from_a_tag_asks_about_the_tag_and_then_the_line() {
+    let mut rt = editing_the_undecided_tag();
+    tap(&mut rt, "tag-colour/pink");
+    assert!(!close_window(&mut rt));
+    assert!(matches!(rt.state.page, Page::Tag { .. }));
+    tap(&mut rt, "leave-discard");
+    assert_eq!(rt.shell_request, None);
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert_eq!(rt.state.line.amount.text, "12.50");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-discard");
+    assert_eq!(rt.shell_request, Some(rune::Shell::Close));
+}
+
+#[test]
+fn deleting_a_tag_asks_with_its_count_and_takes_it_off_the_line_being_written() {
+    let mut rt = adding_a_line();
+    let id = tag_named(&rt, "Undecided");
+    tap(&mut rt, &words::key("tag", id));
+    tap(&mut rt, "more-tags");
+    tap(&mut rt, "edit-tags");
+    tap(&mut rt, &words::key("edit-tag", id));
+    let tagged = lines(&rt).iter().filter(|l| l.tags.contains(&id)).count();
+    let before = lines(&rt).len();
+    tap(&mut rt, "delete-tag");
+    assert_eq!(
+        shown_text(&rt, "delete-question-words"),
+        Some(words::delete_tag_question("Undecided", tagged))
+    );
+    tap(&mut rt, "delete-keep");
+    assert!(matches!(
+        rt.state.page,
+        Page::Tag { form: TagForm::Edit { tag, .. }, .. } if tag == id
+    ));
+    tap(&mut rt, "delete-tag");
+    tap(&mut rt, "delete-confirm");
+    assert!(matches!(rt.state.page, Page::Tags { .. }));
+    assert_eq!(lines(&rt).len(), before);
+    assert!(lines(&rt).iter().all(|l| !l.tags.contains(&id)));
+    tap(&mut rt, "back");
+    assert!(rt.state.line.tags.is_empty());
+    assert_eq!(rt.state.line.amount.text, "12.50");
+}
+
+#[test]
+fn rows_say_the_names_of_their_tags() {
+    let (mut rt, _) = runtime(Fill::Tagged);
+    let (id, house) = line_with_note(&rt, "Caulk");
+    for page in [Page::Lines { house }, Page::Book { house, open: None }] {
+        rt.update(|s, _| s.page = page);
+        settle(&mut rt);
+        let key = Some(words::key("line", id));
+        let elements = rt.elements();
+        let row = elements.iter().find(|e| e.key == key).unwrap();
+        assert_eq!(
+            row.label.as_deref(),
+            Some("Corner Hardware, $98.65, Undecided, Kitchen study")
+        );
+    }
 }

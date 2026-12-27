@@ -242,6 +242,78 @@ pub(super) const ALL: &[Scene] = &[
         s.heading.name.replace_text("Supplies");
         s.leave();
     }),
+    ("tags-none", |s| {
+        let house = load(s, Fill::Many);
+        add(s, house);
+        fill_line(s);
+    }),
+    ("tags-one", |s| {
+        let house = load(s, Fill::Many);
+        add(s, house);
+        fill_line(s);
+        make_tag(s, "Undecided");
+    }),
+    ("tags-few", |s| {
+        let house = load(s, Fill::Tagged);
+        add(s, house);
+        fill_line(s);
+    }),
+    ("tags-open", |s| {
+        let house = load(s, Fill::Tagged);
+        add(s, house);
+        fill_line(s);
+        s.line.every_tag = true;
+    }),
+    ("tags-edit-line", |s| {
+        load(s, Fill::Tagged);
+        edit(s, |line| line.note == "Shingles");
+    }),
+    ("tags-list", |s| {
+        if let Some(house) = load(s, Fill::Tagged) {
+            s.start_line(house);
+            s.show_tags(house, Form::Add { ask: Ask::Nothing });
+        }
+    }),
+    ("tag-new", |s| {
+        if let Some(house) = load(s, Fill::Tagged) {
+            s.start_tag(house, Form::Add { ask: Ask::Nothing });
+        }
+    }),
+    ("tag-edit", |s| edit_tag(s, "Undecided")),
+    ("tag-edit-long", |s| {
+        edit_tag(s, "Might come back from the insurance after the storm");
+    }),
+    ("tag-same-name", |s| {
+        edit_tag(s, "Tools");
+        s.tag.name.replace_text("undecided");
+        s.save_tag();
+    }),
+    ("tag-delete", |s| {
+        edit_tag(s, "Undecided");
+        s.ask_delete();
+    }),
+    ("tag-deleted", |s| {
+        edit_tag(s, "Undecided");
+        s.delete_tag();
+    }),
+    ("tag-leave", |s| {
+        edit_tag(s, "Undecided");
+        s.tag.name.replace_text("Not sure");
+        s.leave();
+    }),
+    ("tagged-book", |s| {
+        let house = load(s, Fill::Tagged);
+        book(s, house, None);
+    }),
+    ("tagged-materials", |s| {
+        let house = load(s, Fill::Tagged);
+        let open = heading_named(s, "Materials");
+        book(s, house, open);
+    }),
+    ("tagged-lines", |s| {
+        let house = load(s, Fill::Tagged);
+        lines(s, house);
+    }),
     ("open-failed", |s| {
         s.book = Opened::Failed(words::open_problem(&OpenError::AlreadyOpen(PathBuf::from(
             "/home/someone/.local/share/black-phoebe",
@@ -304,6 +376,26 @@ fn edit_heading(state: &mut State, name: &str) {
     {
         state.show_book(house, Some(heading));
         state.start_heading_edit(house, heading);
+    }
+}
+
+fn make_tag(state: &mut State, name: &str) {
+    if let Page::Line { house, form } = state.page {
+        state.start_tag(house, form);
+        state.tag.name.replace_text(name);
+        state.save_tag();
+    }
+}
+
+fn edit_tag(state: &mut State, name: &str) {
+    let house = load(state, Fill::Tagged);
+    let tag = state
+        .store()
+        .and_then(|store| store.ledger().tags().find(|(_, tag)| tag.name == name))
+        .map(|(id, _)| id);
+    if let (Some(house), Some(tag)) = (house, tag) {
+        state.start_line(house);
+        state.start_tag_edit(house, Form::Add { ask: Ask::Nothing }, tag);
     }
 }
 

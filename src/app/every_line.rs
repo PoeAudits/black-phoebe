@@ -5,7 +5,7 @@ use super::parts::{self, SIDE, ring_disc};
 use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Date, Filter, Heading, HeadingId, HouseId, Line, LineId, Money, Subtotal};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId, Money, Subtotal};
 use crate::look::{self, INK, INK_2, OUTLINE, PAPER};
 use crate::store::Store;
 
@@ -46,10 +46,9 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
         while let Some((line_id, line)) = lines.next() {
             rows.push(line_row(
                 state,
+                ledger,
                 line_id,
                 line,
-                ledger.day(line_id),
-                heading,
                 lines.peek().is_none(),
             ));
         }
@@ -141,14 +140,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
         .child(el().w_full().h(10.0).fill(tones.full.shade(0.28).color()))
 }
 
-fn line_row(
-    state: &State,
-    id: LineId,
-    line: &Line,
-    day: Option<Date>,
-    heading: &Heading,
-    last: bool,
-) -> El {
+fn line_row(state: &State, ledger: &Ledger, id: LineId, line: &Line, last: bool) -> El {
     let (bottom, under) = match last {
         true => (ROUND, EDGE),
         false => (0.0, 0.0),
@@ -158,10 +150,9 @@ fn line_row(
         .w_full()
         .child(
             entry::view(Entry {
+                ledger,
                 id,
                 line,
-                day,
-                heading: Some(heading),
                 with_disc: false,
                 marked: state.reveal == Some(id),
                 from: Back::Lines { house: line.house },

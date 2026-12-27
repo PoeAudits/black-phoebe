@@ -5,9 +5,11 @@ use super::parts;
 use super::state::{Ask, Back, Form, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId};
 use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
+
+mod tags;
 
 const SUGGESTIONS: usize = 6;
 
@@ -45,14 +47,19 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
                     )
                     .child(text(title).font(look::HEADING).color(INK.color())),
             ),
-        stored.map_or_else(el, |_| delete_button()),
+        stored.map_or_else(el, |_| {
+            parts::delete_button("delete-line", "Delete this line")
+        }),
     );
     let ask = match form {
         Form::Add { ask } | Form::Edit { ask, .. } => ask,
     };
     let question = match (ask, stored) {
         (Ask::Leave(exit), _) => Some(parts::leave_question("line", exit)),
-        (Ask::Delete, Some(line)) => Some(delete_question(line)),
+        (Ask::Delete, Some(line)) => Some(parts::delete_question(
+            words::delete_question(line),
+            |s, _| s.delete_line(),
+        )),
         (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
     let left = col().w(620.0).child(sheet(state, store, house, form));
@@ -71,41 +78,6 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
             .child(right),
     );
     parts::screen(state, header, body)
-}
-
-fn delete_question(line: &Line) -> El {
-    parts::question(
-        "delete-question",
-        words::delete_question(line),
-        [
-            parts::answer("delete-confirm", "Delete", look::ALARM, |s, _| {
-                s.delete_line()
-            }),
-            parts::answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
-        ],
-    )
-}
-
-fn delete_button() -> El {
-    row()
-        .key("delete-line")
-        .label("Delete this line")
-        .focusable(true)
-        .h(52.0)
-        .px(24.0)
-        .gap(10.0)
-        .radius(26.0)
-        .center_y()
-        .border(1.5, look::ALARM.alpha(0.45))
-        .hover_fill(look::ALARM.alpha(0.06))
-        .press_scale(0.97)
-        .on_press(|s: &mut State| s.ask_delete())
-        .child(art::icon(Icon::Trash, look::ALARM.color()).size(22.0, 22.0))
-        .child(
-            text("Delete this line")
-                .font(look::BUTTON)
-                .color(look::ALARM.color()),
-        )
 }
 
 fn house_picker(store: &Store, chosen: HouseId) -> El {
@@ -307,6 +279,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
         .child(amount)
         .child(payee)
         .child(when_and_why)
+        .child(tags::row_of(state, store, house, form))
         .child(
             el().w_full()
                 .h(0.0)
