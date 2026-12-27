@@ -15,25 +15,6 @@ fn a_good_book_decodes() {
 }
 
 #[test]
-fn a_book_from_before_tags_opens_as_the_same_book_with_none() {
-    let untagged = BOOK
-        .replace(
-            r#""tags": {"4": {"name": "Undecided", "colour": "yellow"}, "5": {"name": "Shared", "colour": "pink"}}"#,
-            r#""tags": {}"#,
-        )
-        .replace(r#""tags": [4]"#, r#""tags": []"#);
-    let before_tags = untagged
-        .replace(r#""version": 2"#, r#""version": 1"#)
-        .replace(r#""tags": {},"#, "")
-        .replace(r#""tags": [], "#, "");
-    assert!(!before_tags.contains("tags"));
-    assert_eq!(
-        format::decode(&before_tags).unwrap(),
-        format::decode(&untagged).unwrap()
-    );
-}
-
-#[test]
 fn each_kind_of_bad_file_has_its_own_error() {
     let decode = |text: &str| format::decode(text).err();
     assert!(matches!(

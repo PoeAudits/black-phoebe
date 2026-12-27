@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use proptest::collection::btree_set;
 use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
 use proptest::sample::select;
 
@@ -80,6 +81,16 @@ proptest! {
         prop_assert_eq!(line.amount, Amount::Money(Money::from_cents(expected).unwrap()));
         prop_assert_eq!(draft.shown_kind() == Kind::Credit, credit);
     }
+
+    #[test]
+    fn a_draft_with_only_tags_counts_as_typed(ids in btree_set(any::<u64>(), 0..5)) {
+        let draft = LineDraft {
+            tags: serde_json::from_value(serde_json::to_value(&ids).unwrap()).unwrap(),
+            ..Default::default()
+        };
+        prop_assert_eq!(draft.tags.len(), ids.len());
+        prop_assert_eq!(draft.typed(), !ids.is_empty());
+    }
 }
 
 #[test]
@@ -98,14 +109,6 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
     assert_eq!(draft.kind, Kind::Miles);
     assert!(draft.typed());
     assert_eq!(draft.line(house), Ok(line));
-}
-
-#[test]
-fn a_draft_with_only_a_tag_counts_as_typed() {
-    let mut draft = LineDraft::default();
-    assert!(!draft.typed());
-    draft.tags.insert(tag_id());
-    assert!(draft.typed());
 }
 
 #[test]

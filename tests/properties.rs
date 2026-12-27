@@ -13,6 +13,7 @@ use common::{line_ids, play, search, step, steps, word};
 use proptest::arbitrary::any;
 use proptest::collection::vec;
 use proptest::sample::select;
+use serde_json::Value;
 
 fn stored_line(ledger: &Ledger, id: LineId) -> Option<Line> {
     ledger
@@ -415,6 +416,29 @@ proptest! {
     }
 
     #[test]
+    fn a_line_is_found_by_each_form_of_what_it_shows(steps in steps()) {
+        let ledger = play(&steps);
+        for (id, line) in ledger.lines(&Filter::default()) {
+            let amount = line.amount.to_string();
+            let heading = ledger.heading(line.heading).map(|heading| heading.name.clone());
+            let tags = line.tags.iter().filter_map(|tag| ledger.tag(*tag)).map(|tag| tag.name.clone());
+            let forms = [
+                line.payee.clone(),
+                line.note.clone(),
+                amount.replace(',', ""),
+                amount.replace('$', ""),
+                amount.replace([',', '$'], ""),
+                amount,
+            ];
+            let day = ledger.day(id).map(|day| day.to_string());
+            for words in forms.into_iter().chain(heading).chain(tags).chain(day) {
+                let found = shown(&ledger, &Filter { words: words.clone(), ..Filter::default() });
+                prop_assert!(found.contains(&id), "{words:?} does not find {line:?}");
+            }
+        }
+    }
+
+    #[test]
     fn commas_between_search_words_change_nothing(
         steps in steps(),
         search in search(),
@@ -552,6 +576,22 @@ proptest! {
         let ledger = play(&steps);
         let text = format::encode(&ledger).map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert_eq!(format::decode(&text).ok(), Some(ledger));
+    }
+
+    #[test]
+    fn a_book_from_before_tags_opens_as_the_same_book_with_none(steps in steps()) {
+        let mut ledger = play(&steps);
+        let tags: Vec<TagId> = ledger.tags().map(|(id, _)| id).collect();
+        for tag in tags {
+            ledger.apply(Action::DeleteTag(tag)).unwrap();
+        }
+        let mut file: Value = serde_json::from_str(&format::encode(&ledger).unwrap()).unwrap();
+        file["version"] = 1.into();
+        file["ledger"].as_object_mut().unwrap().remove("tags").unwrap();
+        for line in file["ledger"]["lines"].as_object_mut().unwrap().values_mut() {
+            line.as_object_mut().unwrap().remove("tags").unwrap();
+        }
+        prop_assert_eq!(format::decode(&file.to_string()).ok(), Some(ledger));
     }
 }
 
