@@ -804,6 +804,7 @@ fn a_search_finds_a_line_by_anything_it_shows() {
         "5/12/2026",
         "  porch   hill ",
         "undecided 1284 materials 5/12 supply",
+        "hilltop, 1,284.50, undecided",
     ] {
         assert_eq!(found(words), ["Hilltop Supply"], "{words}");
     }

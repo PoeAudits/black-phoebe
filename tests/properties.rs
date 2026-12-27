@@ -416,6 +416,21 @@ proptest! {
     }
 
     #[test]
+    fn commas_between_search_words_change_nothing(
+        steps in steps(),
+        search in search(),
+        words in vec("[a-zA-Z0-9$]{1,2}", 1..4),
+        comma in select(vec![", ", " ,", " , ", ",, "]),
+    ) {
+        let ledger = play(&steps);
+        let saying = |words| Filter { words, ..search.filter(&ledger) };
+        prop_assert_eq!(
+            shown(&ledger, &saying(words.join(comma))),
+            shown(&ledger, &saying(words.join(" ")))
+        );
+    }
+
+    #[test]
     fn a_kept_line_shows_whatever_its_words_and_tags(steps in steps(), search in search()) {
         let ledger = play(&steps);
         let filter = search.filter(&ledger);

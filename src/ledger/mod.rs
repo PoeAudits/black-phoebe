@@ -341,6 +341,7 @@ impl Ledger {
             .collect::<Vec<_>>();
         words
             .split_whitespace()
+            .map(|word| word.trim_matches(','))
             .all(|word| said.iter().any(|text| text.contains(word)))
     }
 
