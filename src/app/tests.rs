@@ -1963,3 +1963,71 @@ fn what_is_wrong_with_a_line_never_runs_under_the_save_button() {
         assert!(y >= top && y + h <= top + tall, "{says} leaves the card");
     }
 }
+
+#[test]
+fn a_new_line_starts_with_the_heading_open_in_the_book() {
+    let (mut rt, house) = runtime(Fill::Few);
+    let house = house.unwrap();
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("house", house));
+    tap(&mut rt, &words::key("heading-card", heading));
+    tap(&mut rt, "add-line");
+    assert_eq!(rt.state.line.heading, Some(heading));
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+}
+
+#[test]
+fn a_new_line_starts_with_the_heading_of_the_last_line_added_to_that_house() {
+    let (mut rt, house) = runtime(Fill::Few);
+    let house = house.unwrap();
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("house", house));
+    tap(&mut rt, "add-line");
+    assert_eq!(rt.state.line.heading, None);
+    type_words(&mut rt, "12");
+    tap(&mut rt, &words::key("pick", heading));
+    tap(&mut rt, "save");
+    rt.update(|s, _| s.show_book(house, None));
+    settle(&mut rt);
+    tap(&mut rt, "add-line");
+    assert_eq!(rt.state.line.heading, Some(heading));
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Book { .. }));
+    rt.update(|s, _| {
+        s.start_house();
+        s.house.name.replace_text("8 Sample Lane");
+        s.save_house();
+    });
+    settle(&mut rt);
+    tap(&mut rt, "add-first-line");
+    assert_eq!(rt.state.line.heading, None);
+}
+
+#[test]
+fn changing_a_remembered_heading_counts_as_typed_and_is_saved() {
+    let (mut rt, house) = runtime(Fill::Few);
+    let house = house.unwrap();
+    let first = first_heading(&rt);
+    let Some(second) = rt
+        .state
+        .store()
+        .and_then(|s| s.ledger().headings().nth(1).map(|(id, _)| id))
+    else {
+        panic!("the practice book has one heading");
+    };
+    rt.update(|s, _| {
+        s.show_book(house, Some(first));
+        s.start_line(house);
+    });
+    settle(&mut rt);
+    tap(&mut rt, &words::key("pick", second));
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-stay");
+    type_into(&mut rt, "amount", "77.01");
+    tap(&mut rt, "save");
+    let saved = lines(&rt);
+    let added = saved.iter().find(|l| l.amount == money(7_701)).unwrap();
+    assert_eq!(added.heading, second);
+}

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::draft::{HeadingDraft, HouseDraft, LineDraft, TagDraft};
 use super::find::{Find, Hand};
 use super::opening::{Clock, Opened, Opener, calendar};
@@ -12,6 +14,7 @@ pub struct State {
     opener: Opener,
     pub(super) page: Page,
     pub(super) line: LineDraft,
+    last_added: BTreeMap<HouseId, HeadingId>,
     pub(super) heading: HeadingDraft,
     pub(super) tag: TagDraft,
     pub(super) house: HouseDraft,
@@ -118,6 +121,7 @@ impl State {
             opener,
             page: Page::Houses,
             line: LineDraft::default(),
+            last_added: BTreeMap::new(),
             heading: HeadingDraft::default(),
             tag: TagDraft::new(Colour::Yellow),
             house: HouseDraft::default(),
@@ -467,7 +471,17 @@ impl State {
     pub(super) fn start_line(&mut self, house: HouseId) {
         self.notice = None;
         self.done = None;
-        self.line = LineDraft::default();
+        let open = match self.page {
+            Page::Book { open, .. } => open,
+            Page::Houses
+            | Page::AddHouse
+            | Page::Line { .. }
+            | Page::Heading { .. }
+            | Page::Tags { .. }
+            | Page::Tag { .. }
+            | Page::Lines { .. } => None,
+        };
+        self.line = LineDraft::offering(open.or_else(|| self.last_added.get(&house).copied()));
         self.line.focus_amount();
         self.page = Page::Line {
             house,
@@ -498,6 +512,7 @@ impl State {
                 };
                 if let Some(Applied::LineAdded(id)) = self.apply(Action::AddLine { line, added }) {
                     self.line = LineDraft::default();
+                    self.last_added.insert(house, heading);
                     let open = Some(heading);
                     self.return_to(Back::Book { house, open }, Some(id));
                 }

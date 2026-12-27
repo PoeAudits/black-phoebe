@@ -36,6 +36,7 @@ pub(super) struct LineDraft {
     pub(super) date: TextEdit,
     pub(super) note: TextEdit,
     pub(super) heading: Option<HeadingId>,
+    offered: Option<HeadingId>,
     pub(super) tags: BTreeSet<TagId>,
     pub(super) every_tag: bool,
     pub(super) tried: bool,
@@ -131,6 +132,14 @@ pub(super) enum LineDraftError {
 }
 
 impl LineDraft {
+    pub(super) fn offering(heading: Option<HeadingId>) -> LineDraft {
+        LineDraft {
+            heading,
+            offered: heading,
+            ..LineDraft::default()
+        }
+    }
+
     pub(super) fn from_line(line: &Line) -> LineDraft {
         let (kind, amount) = match line.amount {
             Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
@@ -145,6 +154,7 @@ impl LineDraft {
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
             note: TextEdit::new(line.note.clone()),
             heading: Some(line.heading),
+            offered: None,
             tags: line.tags.clone(),
             every_tag: false,
             tried: false,
@@ -204,7 +214,7 @@ impl LineDraft {
         [&self.amount, &self.payee, &self.date, &self.note]
             .iter()
             .any(|field| !field.text.trim().is_empty())
-            || self.heading.is_some()
+            || self.heading != self.offered
             || !self.tags.is_empty()
     }
 
