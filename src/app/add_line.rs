@@ -1,4 +1,4 @@
-use rune::{Align, El, col, el, row, text, text_input};
+use rune::{Align, El, ScrollSpec, col, el, row, text, text_input};
 
 use super::draft::Kind;
 use super::parts;
@@ -12,6 +12,8 @@ use crate::store::Store;
 mod tags;
 
 const SUGGESTIONS: usize = 6;
+const INSET: f32 = 32.0;
+const EDGE: f32 = 24.0;
 
 pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let name = store
@@ -62,22 +64,32 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
         )),
         (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
-    let left = col().w(620.0).child(sheet(state, store, house, form));
+    let left = col()
+        .h_full()
+        .pl(parts::SIDE)
+        .pb(parts::BOTTOM)
+        .child(sheet(state, store, house, form));
     let right = col()
+        .key("headings")
         .grow(1.0)
         .min_w(0.0)
-        .gap(28.0)
-        .children(stored.map(|_| house_picker(store, house)))
-        .child(picker(state, store, house, form));
-    let body = col().w_full().gap(20.0).children(question).child(
-        row()
-            .w_full()
-            .gap(40.0)
-            .items_start()
-            .child(left)
-            .child(right),
-    );
-    parts::screen(state, header, body)
+        .h_full()
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .w_full()
+                .pl(40.0)
+                .pr(parts::SIDE)
+                .pb(parts::BOTTOM)
+                .gap(28.0)
+                .children(stored.map(|_| house_picker(store, house)))
+                .child(picker(state, store, house, form)),
+        );
+    let body = col()
+        .gap(20.0)
+        .children(question.map(|question| col().w_full().px(parts::SIDE).child(question)))
+        .child(row().w_full().grow(1.0).min_h(0.0).child(left).child(right));
+    parts::frame(state, header, body)
 }
 
 fn house_picker(store: &Store, chosen: HouseId) -> El {
@@ -148,6 +160,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .align_y(Align::Center)
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
+                        .reveal_caret_on_focus(true)
                         .on_edit(|s: &mut State| &mut s.line.amount)
                         .on_submit(|s: &mut State, _| s.save_line())
                         .on_focus_change(|s: &mut State, focused, _| {
@@ -178,6 +191,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 "A person, a store, a company",
                 |s: &mut State| &mut s.line.payee,
             )
+            .reveal_caret_on_focus(true)
             .on_submit(|s: &mut State, _| s.save_line()),
         ))
         .children(chips(store, &draft.payee.text));
@@ -210,6 +224,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 "Month / Day / Year",
                 |s: &mut State| &mut s.line.date,
             )
+            .reveal_caret_on_focus(true)
             .on_submit(|s: &mut State, _| s.save_line()),
         ));
     let note = col()
@@ -239,6 +254,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .w_full()
                         .color(INK.color())
                         .placeholder("What it was for", INK_3.color())
+                        .reveal_caret_on_focus(true)
                         .on_edit(|s: &mut State| &mut s.line.note)
                         .on_submit(|s: &mut State, _| s.line.note.insert("\n")),
                     1,
@@ -293,33 +309,58 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     col()
         .key("sheet")
         .w(620.0)
-        .padding(32.0)
-        .gap(24.0)
+        .shrink()
+        .min_h(0.0)
         .radius(28.0)
         .fill(PAPER.color())
         .border(1.0, look::line())
-        .child(amount)
-        .child(payee)
-        .child(when_and_why)
-        .child(tags::row_of(state, store, house, form))
         .child(
-            el().w_full()
-                .h(0.0)
-                .border(1.5, INK.alpha(0.16))
-                .border_dash(8.0, 7.0),
+            col()
+                .key("fields")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(EDGE)
+                .scroll_margin(2.0 * EDGE)
+                .child(
+                    col()
+                        .w_full()
+                        .px(INSET)
+                        .pt(INSET)
+                        .pb(EDGE)
+                        .gap(EDGE)
+                        .child(amount)
+                        .child(payee)
+                        .child(when_and_why)
+                        .child(tags::row_of(state, store, house, form)),
+                ),
         )
-        .child(parts::save_row(
-            status,
-            parts::save_button(
-                "save",
-                match form {
-                    Form::Add { .. } => "Save",
-                    Form::Edit { .. } => "Save changes",
-                },
-                result.is_ok(),
-                |s: &mut State| s.save_line(),
-            ),
-        ))
+        .child(
+            col()
+                .w_full()
+                .px(INSET)
+                .pb(INSET)
+                .gap(EDGE)
+                .child(
+                    el().w_full()
+                        .h(0.0)
+                        .border(1.5, INK.alpha(0.16))
+                        .border_dash(8.0, 7.0),
+                )
+                .child(parts::save_row(
+                    status,
+                    parts::save_button(
+                        "save",
+                        match form {
+                            Form::Add { .. } => "Save",
+                            Form::Edit { .. } => "Save changes",
+                        },
+                        result.is_ok(),
+                        |s: &mut State| s.save_line(),
+                    ),
+                )),
+        )
 }
 
 fn kind_choice(kind: Kind) -> El {

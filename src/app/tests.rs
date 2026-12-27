@@ -55,7 +55,13 @@ fn reach(rt: &mut Runtime<State>, key: &str) {
     let y = found.rect[1] + found.rect[3] / 2.0;
     let Some(page) = elements
         .iter()
-        .find(|e| matches!(e.key.as_deref(), Some("every-line" | "page")))
+        .filter(|e| {
+            matches!(
+                e.key.as_deref(),
+                Some("every-line" | "page" | "fields" | "headings")
+            )
+        })
+        .find(|e| found.path.starts_with(&e.path))
         .map(|e| e.rect)
     else {
         return;
@@ -492,7 +498,7 @@ fn a_saved_change_returns_to_the_book_with_the_line_in_view() {
     rt.update(|s, _| s.start_edit(id, Back::Book { house, open: None }));
     settle(&mut rt);
     type_into(&mut rt, "payee", " Co.");
-    let [x, y, w, h] = rect(&rt, "page");
+    let [x, y, w, h] = rect(&rt, "fields");
     rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
     tap(&mut rt, "save");
     assert!(matches!(rt.state.page, Page::Book { .. }));
@@ -966,6 +972,10 @@ fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
 }
 
 fn scene(name: &str) -> Runtime<State> {
+    scene_at(name, (1440.0, 900.0))
+}
+
+fn scene_at(name: &str, size: (f32, f32)) -> Runtime<State> {
     let (mut state, _) = scenes::practice(Fill::Empty);
     let Some((_, set)) = scenes::ALL.iter().find(|(named, _)| *named == name) else {
         panic!("there is no {name} scene");
@@ -973,7 +983,7 @@ fn scene(name: &str) -> Runtime<State> {
     set(&mut state);
     let mut rt = app()
         .init(move || state)
-        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+        .headless_runtime(size, Env::new(false, 1.0));
     settle(&mut rt);
     rt
 }
@@ -2093,6 +2103,52 @@ fn a_payee_is_suggested_whichever_apostrophe_is_typed() {
         tap(&mut rt, "payee/0");
         assert_eq!(rt.state.line.payee.text, kept);
     }
+}
+
+#[test]
+fn save_is_in_reach_on_every_line_form_in_the_smallest_window() {
+    let mut forms = 0;
+    for (name, _) in scenes::ALL {
+        let rt = scene_at(name, (1180.0, 760.0));
+        if !matches!(rt.state.page, Page::Line { .. }) {
+            continue;
+        }
+        forms += 1;
+        let [_, top, _, h] = rect(&rt, "save");
+        assert!(top + h <= 760.0, "{name}: save ends at {}", top + h);
+        let [_, fields_top, _, fields_h] = rect(&rt, "fields");
+        assert!(fields_top + fields_h <= top, "{name}: save covers fields");
+        assert!(fields_h >= 200.0, "{name}: {fields_h} left for the fields");
+    }
+    assert!(forms > 10);
+}
+
+#[test]
+fn the_last_field_is_reached_above_save_with_every_tag_shown() {
+    let mut rt = scene_at("tags-open", (1180.0, 760.0));
+    let [x, y, w, h] = rect(&rt, "fields");
+    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
+    settle(&mut rt);
+    let [_, last, _, tall] = rect(&rt, "edit-tags");
+    assert!(last >= y && last + tall <= y + h);
+    tap(&mut rt, "edit-tags");
+    assert!(matches!(rt.state.page, Page::Tags { .. }));
+}
+
+#[test]
+fn tabbing_to_the_note_brings_it_above_save_in_the_smallest_window() {
+    let mut rt = scene_at("edit-line", (1180.0, 760.0));
+    for _ in 0..12 {
+        if rt.state.line.note.focused {
+            break;
+        }
+        press(&mut rt, Key::Tab);
+        settle(&mut rt);
+    }
+    assert!(rt.state.line.note.focused);
+    let [_, y, _, h] = rect(&rt, "fields");
+    let [_, note, _, tall] = rect(&rt, "note");
+    assert!(note >= y && note + tall + 24.0 <= y + h);
 }
 
 #[test]
