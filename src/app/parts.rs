@@ -192,7 +192,7 @@ pub(super) fn save_row(status: El, button: El) -> El {
         .w_full()
         .gap(20.0)
         .center_y()
-        .child(status)
+        .child(status.min_w(0.0))
         .child(button)
 }
 
@@ -337,6 +337,8 @@ pub(super) fn problem(words: &str) -> El {
     text(words)
         .font(look::STRONG)
         .color(look::ALARM.color())
+        .shrink()
+        .min_w(0.0)
         .wrap()
 }
 

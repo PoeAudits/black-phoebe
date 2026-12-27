@@ -1929,3 +1929,37 @@ fn a_pause_while_typing_an_amount_keeps_what_is_typed() {
     type_words(&mut rt, "00");
     assert_eq!(rt.state.line.amount.text, "48500");
 }
+
+fn worded(rt: &Runtime<State>, words: &str) -> [f32; 4] {
+    let Some(found) = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some(words))
+    else {
+        panic!("nothing on screen says {words}");
+    };
+    found.rect
+}
+
+#[test]
+fn what_is_wrong_with_a_line_never_runs_under_the_save_button() {
+    for (key, typed, says) in [
+        ("amount", "1.234", "Use at most two numbers after the dot."),
+        ("amount", "ten", "Type the amount as a number, like 125.50."),
+        (
+            "date",
+            "1/2/0202",
+            "That year is too early. Write it with four numbers, like 2026.",
+        ),
+    ] {
+        let (mut rt, _) = opened_line("Paint");
+        rt.update(|s, _| s.line.date.replace_text(""));
+        type_into(&mut rt, key, typed);
+        tap(&mut rt, "save");
+        let [x, y, w, h] = worded(&rt, says);
+        let [save, _, _, _] = rect(&rt, "save");
+        let [left, top, _, tall] = rect(&rt, "sheet");
+        assert!(x >= left && x + w <= save, "{says} ends at {}", x + w);
+        assert!(y >= top && y + h <= top + tall, "{says} leaves the card");
+    }
+}
