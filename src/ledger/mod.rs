@@ -500,9 +500,9 @@ fn trimmed(heading: Heading) -> Heading {
     }
 }
 
-fn person(name: &str) -> String {
+pub fn person(name: &str) -> String {
     name.split_whitespace()
-        .map(str::to_lowercase)
+        .map(filter::folded)
         .collect::<Vec<_>>()
         .join(" ")
 }

@@ -5,7 +5,7 @@ use super::parts;
 use super::state::{Ask, Back, Form, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, person};
 use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
 
@@ -378,12 +378,12 @@ fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
 }
 
 fn chips(store: &Store, typed: &str) -> Option<El> {
-    let wanted = typed.trim().to_lowercase();
+    let wanted = person(typed);
     let names: Vec<&str> = store
         .ledger()
         .payees()
         .into_iter()
-        .filter(|name| name.to_lowercase().contains(&wanted))
+        .filter(|name| person(name).contains(&wanted))
         .take(SUGGESTIONS)
         .collect();
     if names.is_empty() {
@@ -396,7 +396,7 @@ fn chips(store: &Store, typed: &str) -> Option<El> {
             .flex_wrap()
             .gaps(10.0, 10.0)
             .children(names.into_iter().enumerate().map(|(i, name)| {
-                let chosen = name.to_lowercase() == wanted;
+                let chosen = person(name) == wanted;
                 let owned = name.to_owned();
                 chip(&format!("payee/{i}"), name, chosen, move |s: &mut State| {
                     s.line.payee.replace_text(&owned)

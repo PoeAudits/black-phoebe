@@ -2076,6 +2076,26 @@ fn enter_in_the_note_adds_a_line_to_it() {
 }
 
 #[test]
+fn a_payee_is_suggested_whichever_apostrophe_is_typed() {
+    for (kept, typed) in [
+        ("Joe\u{2019}s Sample Shop", "joe's"),
+        ("Joe's Sample Shop", "JOE\u{2019}S"),
+    ] {
+        let mut rt = adding_a_line();
+        let heading = first_heading(&rt);
+        tap(&mut rt, &words::key("pick", heading));
+        type_into(&mut rt, "payee", kept);
+        tap(&mut rt, "save");
+        tap(&mut rt, "add-line");
+        type_into(&mut rt, "payee", typed);
+        assert!(shows_words(&rt, kept), "{typed} does not suggest {kept}");
+        assert!(rt.find("payee/1").is_none());
+        tap(&mut rt, "payee/0");
+        assert_eq!(rt.state.line.payee.text, kept);
+    }
+}
+
+#[test]
 fn enter_leaves_a_focused_button_to_itself() {
     let mut rt = adding_a_line();
     let before = lines(&rt).len();

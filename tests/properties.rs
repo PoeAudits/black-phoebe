@@ -4,14 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use black_phoebe::format;
 use black_phoebe::ledger::{
-    Action, ActionError, Amount, Applied, CheckError, Date, Filter, Join, Ledger, Line, LineId,
-    Miles, Tag, TagId, Tagged, Wanted,
+    Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
+    House, Join, Ledger, Line, LineId, Miles, Money, Tag, TagId, Tagged, Wanted,
 };
 use black_phoebe::recent::Recent;
 use black_phoebe::store::Store;
 use common::{line_ids, play, search, step, steps, word};
 use proptest::arbitrary::any;
 use proptest::collection::vec;
+use proptest::sample::select;
 
 fn stored_line(ledger: &Ledger, id: LineId) -> Option<Line> {
     ledger
@@ -449,6 +450,46 @@ proptest! {
             }
         }
         prop_assert_eq!(seen, all);
+    }
+
+    #[test]
+    fn a_payee_is_one_person_however_its_apostrophe_is_typed(
+        (words, marks) in (
+            vec("[a-z]{1,6}", 2..4),
+            vec(select(vec!['\'', '\u{2018}', '\u{2019}', '\u{02bc}']), 1..6),
+        )
+    ) {
+        let spellings: Vec<String> = marks.iter().map(|mark| words.join(&mark.to_string())).collect();
+        let mut ledger = Ledger::default();
+        ledger.apply(Action::AddHouse(House { name: "12 Sample Street".to_owned(), town: String::new() })).unwrap();
+        ledger.apply(Action::AddHeading(Heading {
+            name: "Repairs".to_owned(),
+            colour: Colour::Blue,
+            drawing: Drawing::Keys,
+        })).unwrap();
+        let house = ledger.houses().next().unwrap().0;
+        let heading = ledger.headings().next().unwrap().0;
+        for spelling in &spellings {
+            let line = Line {
+                house,
+                heading,
+                amount: Amount::Money(Money::from_cents(1_000).unwrap()),
+                payee: spelling.clone(),
+                date: None,
+                note: String::new(),
+                tags: BTreeSet::new(),
+            };
+            ledger.apply(Action::AddLine { line, added: Date::new(2026, 12, 20).unwrap() }).unwrap();
+        }
+        let last = spellings.last().unwrap();
+        prop_assert_eq!(ledger.payees(), vec![last.as_str()]);
+        let paid = ledger.paid(&Filter::house(house));
+        prop_assert_eq!(paid.len(), 1);
+        prop_assert_eq!(&paid[0].name, last);
+        for spelling in &spellings {
+            let theirs: Vec<&String> = ledger.lines(&Filter::payee(spelling)).map(|(_, l)| &l.payee).collect();
+            prop_assert_eq!(theirs, spellings.iter().collect::<Vec<_>>());
+        }
     }
 
     #[test]
