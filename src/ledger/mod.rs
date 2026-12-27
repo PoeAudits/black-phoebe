@@ -209,7 +209,7 @@ impl Ledger {
             if blank(&tag.name) {
                 return Err(CheckError::BlankTagName(second));
             }
-            if let Some(first) = named.insert(tag.name.trim().to_lowercase(), second) {
+            if let Some(first) = named.insert(filter::folded(tag.name.trim()), second) {
                 return Err(CheckError::TagsShareName { first, second });
             }
         }

@@ -242,7 +242,14 @@ fn heading() -> impl Strategy<Value = Heading> {
 fn tag() -> impl Strategy<Value = Tag> {
     let name = prop_oneof![
         name(),
-        select(vec!["Undecided", " undecided", "UNDECIDED "]).prop_map(str::to_owned),
+        select(vec![
+            "Undecided",
+            " undecided",
+            "UNDECIDED ",
+            "Dana's",
+            "dana\u{2019}s"
+        ])
+        .prop_map(str::to_owned),
     ];
     (name, select(Colour::ALL.to_vec())).prop_map(|(name, colour)| Tag { name, colour })
 }

@@ -263,16 +263,21 @@ proptest! {
     }
 
     #[test]
-    fn no_two_tags_share_a_name_ignoring_case_and_surrounding_spaces(
+    fn no_two_tags_share_a_name_ignoring_case_apostrophes_and_surrounding_spaces(
         steps in steps(),
         spaces in " {0,3}",
         upper in any::<bool>(),
+        mark in select(vec!["'", "\u{2018}", "\u{2019}"]),
     ) {
         let ledger = play(&steps);
-        let plain: BTreeSet<_> = ledger.tags().map(|(_, tag)| tag.name.trim().to_lowercase()).collect();
+        let plain: BTreeSet<_> = ledger
+            .tags()
+            .map(|(_, tag)| tag.name.trim().to_lowercase().replace('\u{2019}', "'"))
+            .collect();
         prop_assert_eq!(plain.len(), ledger.tags().count());
         for (_, tag) in ledger.tags() {
             let name = if upper { tag.name.to_uppercase() } else { tag.name.to_lowercase() };
+            let name = name.replace(['\'', '\u{2019}'], mark);
             let again = Tag { name: format!("{spaces}{name}{spaces}"), colour: tag.colour };
             let mut tried = ledger.clone();
             let refused = tried.apply(Action::AddTag(again));
