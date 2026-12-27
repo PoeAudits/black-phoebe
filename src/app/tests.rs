@@ -1,9 +1,9 @@
 use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
-    Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, HeadingId, HouseId, LONG_NOTE,
-    Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, app, close_request, scenes,
-    spec, words,
+    Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, Heading, HeadingForm, HeadingId,
+    HouseId, LONG_NOTE, Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, app,
+    close_request, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
@@ -1050,4 +1050,147 @@ fn settings_that_cannot_be_read_are_told_and_the_book_still_opens() {
             .iter()
             .any(|t| t.starts_with("The order of recent houses could not be read"))
     );
+}
+
+fn heading_named(rt: &Runtime<State>, name: &str) -> (HeadingId, Heading) {
+    let Some(found) = rt.state.store().and_then(|s| {
+        s.ledger()
+            .headings()
+            .find(|(_, h)| h.name == name)
+            .map(|(id, h)| (id, h.clone()))
+    }) else {
+        panic!("the practice book has no {name} heading");
+    };
+    found
+}
+
+fn editing_materials() -> (Runtime<State>, HouseId, HeadingId) {
+    let (mut rt, house) = runtime(Fill::Many);
+    let house = house.unwrap();
+    let (id, _) = heading_named(&rt, "Materials");
+    tap(&mut rt, &words::key("house", house));
+    tap(&mut rt, &words::key("heading-card", id));
+    tap(&mut rt, "edit-heading");
+    (rt, house, id)
+}
+
+fn close_window(rt: &mut Runtime<State>) -> bool {
+    let mut response = CloseResponse::Defer;
+    rt.update(|s, tx| response = close_request(s, tx));
+    settle(rt);
+    response == CloseResponse::Close
+}
+
+#[test]
+fn edit_is_offered_only_while_a_heading_is_open() {
+    let (mut rt, house) = runtime(Fill::Many);
+    let (id, _) = heading_named(&rt, "Materials");
+    tap(&mut rt, &words::key("house", house.unwrap()));
+    assert!(rt.find("edit-heading").is_none());
+    tap(&mut rt, &words::key("heading-card", id));
+    assert!(rt.find("edit-heading").is_some());
+}
+
+#[test]
+fn editing_a_heading_opens_the_form_with_its_name_colour_and_drawing() {
+    let (rt, _, id) = editing_materials();
+    assert!(matches!(
+        rt.state.page,
+        Page::Heading {
+            form: HeadingForm::Edit { heading, .. },
+            ..
+        } if heading == id
+    ));
+    let (_, stored) = heading_named(&rt, "Materials");
+    assert_eq!(rt.state.heading.name.text, "Materials");
+    assert_eq!(rt.state.heading.colour, stored.colour);
+    assert_eq!(rt.state.heading.drawing, stored.drawing);
+    assert!(shows_words(&rt, "Edit this heading"));
+}
+
+#[test]
+fn a_blank_heading_name_is_refused_when_editing() {
+    let (mut rt, _, _) = editing_materials();
+    let (_, before) = heading_named(&rt, "Materials");
+    rt.update(|s, _| s.heading.name.replace_text("   "));
+    tap(&mut rt, "save-heading");
+    assert!(matches!(rt.state.page, Page::Heading { .. }));
+    assert!(shows_words(&rt, "Give the heading a name."));
+    assert_eq!(heading_named(&rt, "Materials").1, before);
+}
+
+#[test]
+fn leaving_an_untouched_heading_goes_straight_back_to_it() {
+    let (mut rt, house, id) = editing_materials();
+    tap(&mut rt, "back");
+    let open = Some(id);
+    assert_eq!(rt.state.page, Page::Book { house, open });
+}
+
+#[test]
+fn leaving_a_changed_heading_asks_first_and_discarding_keeps_the_old_one() {
+    for change in ["colour/pink", "drawing/bulb", "heading-name"] {
+        let (mut rt, house, id) = editing_materials();
+        let (_, before) = heading_named(&rt, "Materials");
+        type_into(&mut rt, change, "x");
+        tap(&mut rt, "back");
+        assert!(rt.find("leave-question").is_some(), "{change}");
+        tap(&mut rt, "leave-stay");
+        assert!(rt.find("leave-question").is_none());
+        assert_ne!(rt.state.heading.heading().as_ref(), Some(&before));
+        tap(&mut rt, "back");
+        tap(&mut rt, "leave-discard");
+        let open = Some(id);
+        assert_eq!(rt.state.page, Page::Book { house, open });
+        assert_eq!(heading_named(&rt, "Materials").1, before);
+    }
+}
+
+#[test]
+fn closing_the_window_asks_only_when_the_heading_was_changed() {
+    let (mut rt, _, _) = editing_materials();
+    assert!(close_window(&mut rt));
+    tap(&mut rt, "colour/pink");
+    assert!(!close_window(&mut rt));
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-discard");
+    assert_eq!(rt.shell_request, Some(rune::Shell::Close));
+}
+
+#[test]
+fn leaving_the_new_heading_page_keeps_the_line_being_written() {
+    let (mut rt, house) = runtime(Fill::Many);
+    rt.update(|s, _| s.start_line(house.unwrap()));
+    type_into(&mut rt, "amount", "12.50");
+    tap(&mut rt, "new-heading");
+    assert!(rt.find("shared-heading").is_none());
+    tap(&mut rt, "back");
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert_eq!(rt.state.line.amount.text, "12.50");
+    tap(&mut rt, "new-heading");
+    assert!(!close_window(&mut rt));
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert!(rt.find("leave-question").is_some());
+}
+
+#[test]
+fn the_other_houses_note_shows_only_when_another_house_uses_the_heading() {
+    let (mut rt, _) = runtime(Fill::Many);
+    let mut uses: Vec<(HouseId, HeadingId)> =
+        lines(&rt).iter().map(|l| (l.house, l.heading)).collect();
+    uses.sort_unstable();
+    uses.dedup();
+    let mut seen = [false; 2];
+    for &(house, heading) in &uses {
+        let others = uses
+            .iter()
+            .filter(|&&(other, used)| used == heading && other != house)
+            .count();
+        rt.update(|s, _| s.start_heading_edit(house, heading));
+        settle(&mut rt);
+        let note = (others > 0).then(|| words::also_in_other_houses(others));
+        assert_eq!(shown_text(&rt, "shared-heading-words"), note);
+        seen[usize::from(others > 0)] = true;
+    }
+    assert_eq!(seen, [true, true]);
 }

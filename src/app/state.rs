@@ -1,7 +1,7 @@
 use super::draft::{HeadingDraft, HouseDraft, LineDraft};
 use super::opening::{Clock, Opened, Opener, calendar};
 use super::words;
-use crate::ledger::{Action, Applied, Date, Heading, HeadingId, House, HouseId, Line, LineId};
+use crate::ledger::{Action, Applied, Date, HeadingId, House, HouseId, Line, LineId};
 use crate::store::Store;
 
 pub struct State {
@@ -37,12 +37,23 @@ pub(super) enum Page {
         house: HouseId,
         form: Form,
     },
-    AddHeading {
+    Heading {
         house: HouseId,
-        form: Form,
+        form: HeadingForm,
     },
     Lines {
         house: HouseId,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeadingForm {
+    Add {
+        line: Form,
+    },
+    Edit {
+        heading: HeadingId,
+        ask: Option<Exit>,
     },
 }
 
@@ -211,13 +222,27 @@ impl State {
             .map(|stored| (line, stored))
     }
 
-    fn unsaved(&self, house: HouseId, form: Form) -> bool {
-        match form {
-            Form::Add { .. } => self.line.typed(),
-            Form::Edit { line, .. } => self
+    fn unsaved(&self) -> bool {
+        match self.page {
+            Page::Line { house, form }
+            | Page::Heading {
+                house,
+                form: HeadingForm::Add { line: form },
+            } => match form {
+                Form::Add { .. } => self.line.typed(),
+                Form::Edit { line, .. } => self
+                    .store()
+                    .and_then(|s| s.ledger().line(line))
+                    .is_some_and(|stored| self.line.line(house).as_ref() != Ok(stored)),
+            },
+            Page::Heading {
+                form: HeadingForm::Edit { heading, .. },
+                ..
+            } => self
                 .store()
-                .and_then(|s| s.ledger().line(line))
-                .is_some_and(|stored| self.line.line(house).as_ref() != Ok(stored)),
+                .and_then(|s| s.ledger().heading(heading))
+                .is_some_and(|stored| self.heading.heading().as_ref() != Some(stored)),
+            Page::Houses | Page::AddHouse | Page::Book { .. } | Page::Lines { .. } => false,
         }
     }
 
@@ -231,15 +256,29 @@ impl State {
         }
     }
 
+    fn ask_to_leave(&mut self, exit: Option<Exit>) {
+        if let Page::Heading {
+            form: HeadingForm::Edit { ask, .. },
+            ..
+        } = &mut self.page
+        {
+            *ask = exit;
+        }
+        self.ask(exit.map_or(Ask::Nothing, Ask::Leave));
+    }
+
     pub(super) fn ask_before_closing(&mut self) -> bool {
-        let (Page::Line { house, form } | Page::AddHeading { house, form }) = self.page else {
-            return false;
-        };
-        if !self.unsaved(house, form) {
+        if !self.unsaved() {
             return false;
         }
-        self.page = Page::Line { house, form };
-        self.ask(Ask::Leave(Exit::Window));
+        if let Page::Heading {
+            house,
+            form: HeadingForm::Add { line },
+        } = self.page
+        {
+            self.page = Page::Line { house, form: line };
+        }
+        self.ask_to_leave(Some(Exit::Window));
         true
     }
 
@@ -250,35 +289,42 @@ impl State {
     }
 
     pub(super) fn leave(&mut self) {
-        match self.page {
-            Page::Line { house, form } if self.unsaved(house, form) => {
-                self.ask(Ask::Leave(Exit::Page))
+        let adding_heading = matches!(
+            self.page,
+            Page::Heading {
+                form: HeadingForm::Add { .. },
+                ..
             }
-            Page::Line { house, form } => self.discard(house, form),
-            Page::Houses
-            | Page::AddHouse
-            | Page::Book { .. }
-            | Page::AddHeading { .. }
-            | Page::Lines { .. } => {}
+        );
+        if self.unsaved() && !adding_heading {
+            self.ask_to_leave(Some(Exit::Page));
+            return;
         }
+        self.discard_changes();
     }
 
     pub(super) fn discard_changes(&mut self) {
-        if let Page::Line { house, form } = self.page {
-            self.discard(house, form);
-        }
-    }
-
-    fn discard(&mut self, house: HouseId, form: Form) {
-        self.line = LineDraft::default();
-        match form {
-            Form::Add { .. } => self.show_book(house, None),
-            Form::Edit { line, from, .. } => self.return_to(from, Some(line)),
+        match self.page {
+            Page::Line { house, form } => {
+                self.line = LineDraft::default();
+                match form {
+                    Form::Add { .. } => self.show_book(house, None),
+                    Form::Edit { line, from, .. } => self.return_to(from, Some(line)),
+                }
+            }
+            Page::Heading { house, form } => {
+                self.heading = HeadingDraft::default();
+                match form {
+                    HeadingForm::Add { line } => self.back_to_line(house, line),
+                    HeadingForm::Edit { heading, .. } => self.show_book(house, Some(heading)),
+                }
+            }
+            Page::Houses | Page::AddHouse | Page::Book { .. } | Page::Lines { .. } => {}
         }
     }
 
     pub(super) fn keep_editing(&mut self) {
-        self.ask(Ask::Nothing);
+        self.ask_to_leave(None);
     }
 
     pub(super) fn ask_delete(&mut self) {
@@ -337,7 +383,7 @@ impl State {
         };
     }
 
-    pub(super) fn back_to_line(&mut self, house: HouseId, form: Form) {
+    fn back_to_line(&mut self, house: HouseId, form: Form) {
         self.notice = None;
         self.page = Page::Line { house, form };
     }
@@ -379,30 +425,58 @@ impl State {
         }
     }
 
-    pub(super) fn start_heading(&mut self, house: HouseId, form: Form) {
+    pub(super) fn start_heading(&mut self, house: HouseId, line: Form) {
         self.notice = None;
         self.heading = HeadingDraft::default();
         if let Some(store) = self.store() {
             (self.heading.colour, self.heading.drawing) = store.ledger().unused_look();
         }
         self.heading.name.focused = true;
-        self.page = Page::AddHeading { house, form };
+        self.page = Page::Heading {
+            house,
+            form: HeadingForm::Add { line },
+        };
     }
 
-    pub(super) fn save_heading(&mut self, house: HouseId, form: Form) {
-        self.heading.tried = true;
-        if self.heading.name.text.trim().is_empty() {
+    pub(super) fn start_heading_edit(&mut self, house: HouseId, id: HeadingId) {
+        self.done = None;
+        let Some(heading) = self.store().and_then(|s| s.ledger().heading(id)) else {
+            self.notice = Some(words::missing_heading());
             return;
-        }
-        let heading = Heading {
-            name: self.heading.name.text.clone(),
-            colour: self.heading.colour,
-            drawing: self.heading.drawing,
         };
-        if let Some(Applied::HeadingAdded(id)) = self.apply(Action::AddHeading(heading)) {
-            self.heading = HeadingDraft::default();
-            self.line.heading = Some(id);
-            self.page = Page::Line { house, form };
+        self.heading = HeadingDraft::from_heading(heading);
+        self.notice = None;
+        self.page = Page::Heading {
+            house,
+            form: HeadingForm::Edit {
+                heading: id,
+                ask: None,
+            },
+        };
+    }
+
+    pub(super) fn save_heading(&mut self) {
+        let Page::Heading { house, form } = self.page else {
+            return;
+        };
+        self.heading.tried = true;
+        let Some(heading) = self.heading.heading() else {
+            return;
+        };
+        match form {
+            HeadingForm::Add { line } => {
+                if let Some(Applied::HeadingAdded(id)) = self.apply(Action::AddHeading(heading)) {
+                    self.heading = HeadingDraft::default();
+                    self.line.heading = Some(id);
+                    self.page = Page::Line { house, form: line };
+                }
+            }
+            HeadingForm::Edit { heading: id, .. } => {
+                if self.apply(Action::EditHeading(id, heading)).is_some() {
+                    self.heading = HeadingDraft::default();
+                    self.show_book(house, Some(id));
+                }
+            }
         }
     }
 }

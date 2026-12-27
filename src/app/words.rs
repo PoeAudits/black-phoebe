@@ -123,6 +123,17 @@ pub fn missing_line() -> String {
     "That line is not in the book any more, so nothing was changed.".to_owned()
 }
 
+pub fn missing_heading() -> String {
+    "That heading is not in the book any more, so nothing was saved.".to_owned()
+}
+
+pub fn also_in_other_houses(others: usize) -> String {
+    format!(
+        "Also used in {}. It will change there too.",
+        count(others, "other house", "other houses")
+    )
+}
+
 pub fn no_today() -> String {
     "This computer's date could not be read, so nothing was saved. Check the date in the computer's settings, then save again.".to_owned()
 }
@@ -162,9 +173,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHouse(_)) => {
             "That house is not in the book any more, so nothing was saved.".to_owned()
         }
-        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => {
-            "That heading is not in the book any more, so nothing was saved.".to_owned()
-        }
+        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(

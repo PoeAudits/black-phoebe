@@ -2,10 +2,10 @@ use rune::TextEdit;
 
 use super::words;
 #[cfg(test)]
-use crate::ledger::{Action, Applied, Heading, House, Ledger};
+use crate::ledger::{Action, Applied, House, Ledger};
 use crate::ledger::{
-    Amount, Colour, Date, Drawing, HeadingId, HouseId, Line, Miles, MilesError, Money, MoneyError,
-    TypedDateError,
+    Amount, Colour, Date, Drawing, Heading, HeadingId, HouseId, Line, Miles, MilesError, Money,
+    MoneyError, TypedDateError,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -42,6 +42,26 @@ impl Default for HeadingDraft {
             drawing: Drawing::Keys,
             tried: false,
         }
+    }
+}
+
+impl HeadingDraft {
+    pub(super) fn from_heading(heading: &Heading) -> HeadingDraft {
+        HeadingDraft {
+            name: TextEdit::new(heading.name.clone()),
+            colour: heading.colour,
+            drawing: heading.drawing,
+            tried: false,
+        }
+    }
+
+    pub(super) fn heading(&self) -> Option<Heading> {
+        let name = self.name.text.trim();
+        (!name.is_empty()).then(|| Heading {
+            name: name.to_owned(),
+            colour: self.colour,
+            drawing: self.drawing,
+        })
     }
 }
 

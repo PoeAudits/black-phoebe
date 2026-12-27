@@ -231,6 +231,17 @@ pub(super) const ALL: &[Scene] = &[
             s.heading.name.replace_text("Insurance");
         }
     }),
+    ("heading-edit", |s| edit_heading(s, "Materials")),
+    ("heading-edit-blank", |s| {
+        edit_heading(s, "Materials");
+        s.heading.name.replace_text("");
+        s.save_heading();
+    }),
+    ("heading-edit-leave", |s| {
+        edit_heading(s, "Materials");
+        s.heading.name.replace_text("Supplies");
+        s.leave();
+    }),
     ("open-failed", |s| {
         s.book = Opened::Failed(words::open_problem(&OpenError::AlreadyOpen(PathBuf::from(
             "/home/someone/.local/share/black-phoebe",
@@ -284,6 +295,15 @@ fn add(state: &mut State, house: Option<HouseId>) {
     if let Some(house) = house {
         state.start_line(house);
         state.line.amount.focused = false;
+    }
+}
+
+fn edit_heading(state: &mut State, name: &str) {
+    if let Some(house) = load(state, Fill::Many)
+        && let Some(heading) = heading_named(state, name)
+    {
+        state.show_book(house, Some(heading));
+        state.start_heading_edit(house, heading);
     }
 }
 

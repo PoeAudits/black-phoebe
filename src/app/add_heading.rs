@@ -1,18 +1,36 @@
+use std::collections::BTreeSet;
+
 use rune::{El, col, el, row, text};
 
 use super::parts;
-use super::state::{Form, State};
+use super::state::{HeadingForm, State};
+use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Colour, Drawing, HouseId};
-use crate::look::{self, INK, INK_2, INK_3, PAPER};
+use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
+use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND};
+use crate::store::Store;
 
-pub(super) fn view(state: &State, house: HouseId, form: Form) -> El {
+pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingForm) -> El {
     let draft = &state.heading;
+    let (back, title, save, nameless) = match form {
+        HeadingForm::Add { .. } => ("Back", "New heading", "Save heading", "New heading"),
+        HeadingForm::Edit { .. } => (
+            "Back to the book",
+            "Edit this heading",
+            "Save changes",
+            "No name",
+        ),
+    };
+    let (question, shared) = match form {
+        HeadingForm::Add { .. } => (None, None),
+        HeadingForm::Edit { heading, ask } => (
+            ask.map(|exit| parts::leave_question("heading", exit)),
+            shared_note(store, house, heading),
+        ),
+    };
     let header = parts::header(
-        parts::back("back", "Back", move |s: &mut State| {
-            s.back_to_line(house, form)
-        }),
-        text("New heading").font(look::HEADING).color(INK.color()),
+        parts::back("back", back, |s: &mut State| s.leave()),
+        text(title).font(look::HEADING).color(INK.color()),
         el(),
     );
     let tones = look::tones(draft.colour);
@@ -108,15 +126,12 @@ pub(super) fn view(state: &State, house: HouseId, form: Form) -> El {
             row().grow(1.0).children(
                 (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
             ),
-            parts::save_button(
-                "save-heading",
-                "Save heading",
-                !blank,
-                move |s: &mut State| s.save_heading(house, form),
-            ),
+            parts::save_button("save-heading", save, !blank, |s: &mut State| {
+                s.save_heading()
+            }),
         ));
     let shown = if blank {
-        "New heading".to_owned()
+        nameless.to_owned()
     } else {
         draft.name.text.trim().to_owned()
     };
@@ -157,13 +172,44 @@ pub(super) fn view(state: &State, house: HouseId, form: Form) -> El {
                 .font(look::SMALL)
                 .color(INK_2.color())
                 .wrap(),
-        );
-    let body = row()
-        .w_full()
-        .gap(48.0)
-        .items_start()
-        .justify_center()
-        .child(sheet)
-        .child(preview);
+        )
+        .children(shared);
+    let body = col().w_full().gap(20.0).children(question).child(
+        row()
+            .w_full()
+            .gap(48.0)
+            .items_start()
+            .justify_center()
+            .child(sheet)
+            .child(preview),
+    );
     parts::screen(state, header, body)
+}
+
+fn shared_note(store: &Store, house: HouseId, heading: HeadingId) -> Option<El> {
+    let others = store
+        .ledger()
+        .lines(&Filter {
+            heading: Some(heading),
+            ..Filter::default()
+        })
+        .map(|(_, line)| line.house)
+        .filter(|&other| other != house)
+        .collect::<BTreeSet<_>>()
+        .len();
+    (others > 0).then(|| {
+        col()
+            .key("shared-heading")
+            .w_full()
+            .padding(20.0)
+            .radius(18.0)
+            .fill(SAND.color())
+            .child(
+                text(words::also_in_other_houses(others))
+                    .key("shared-heading-words")
+                    .font(look::STRONG)
+                    .color(INK.color())
+                    .wrap(),
+            )
+    })
 }

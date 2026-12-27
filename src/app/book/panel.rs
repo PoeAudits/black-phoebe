@@ -5,7 +5,7 @@ use super::super::state::{Back, State};
 use super::super::words;
 use super::{INK_LINE, Share, parts, ring_disc};
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, HouseId, Line, LineId};
+use crate::ledger::{Filter, HeadingId, HouseId, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
 use crate::store::Store;
 
@@ -112,14 +112,15 @@ pub(super) fn view(
 fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
     let (badge, title, about, total) = match open {
         Some(share) => {
-            let mut about = format!("{} · newest first", words::lines(share.sub.lines));
-            if share.sub.miles.tenths() > 0 {
-                about = format!("{about} · {} kept apart", share.sub.miles);
-            }
+            let detail = if share.sub.miles.tenths() > 0 {
+                format!("{} kept apart", share.sub.miles)
+            } else {
+                "newest first".to_owned()
+            };
             (
                 ring_disc(share.heading, 46.0),
                 share.heading.name.clone(),
-                about,
+                format!("{} · {detail}", words::lines(share.sub.lines)),
                 Some(share.sub.money.to_string()),
             )
         }
@@ -171,6 +172,26 @@ fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
                     .truncate(),
             ),
         )
+        .children(open.map(|share| edit_button(house, share.id)))
+}
+
+fn edit_button(house: HouseId, heading: HeadingId) -> El {
+    row()
+        .key("edit-heading")
+        .label("Edit this heading")
+        .focusable(true)
+        .h(48.0)
+        .px(14.0)
+        .gap(6.0)
+        .radius(24.0)
+        .center_y()
+        .fill(PAPER.color())
+        .border(1.5, INK.alpha(0.2))
+        .hover_border(INK.alpha(0.5))
+        .press_scale(0.97)
+        .on_press(move |s: &mut State| s.start_heading_edit(house, heading))
+        .child(art::icon(Icon::Edit, INK.color()).size(20.0, 20.0))
+        .child(text("Edit").font(look::BUTTON).color(INK.color()))
 }
 
 fn footer(house: HouseId, count: usize, sheet: usize, sheets: usize) -> El {

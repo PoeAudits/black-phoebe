@@ -23,14 +23,14 @@ use state::Page;
 
 #[cfg(test)]
 use crate::ledger::{
-    Amount, Colour, Date, Drawing, Filter, HeadingId, HouseId, Ledger, Line, LineId, Money,
+    Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId, Money,
 };
 #[cfg(test)]
 use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::{Ask, Back, Form};
+use state::{Ask, Back, Form, HeadingForm};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
@@ -53,7 +53,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::AddHouse => add_house::view(state, store),
         Page::Book { house, open } => book::view(state, cx, store, house, open),
         Page::Line { house, form } => add_line::view(state, store, house, form),
-        Page::AddHeading { house, form } => add_heading::view(state, house, form),
+        Page::Heading { house, form } => add_heading::view(state, store, house, form),
         Page::Lines { house } => every_line::view(state, store, house),
     }
 }
