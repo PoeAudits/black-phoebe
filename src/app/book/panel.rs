@@ -13,6 +13,9 @@ const FEWEST: usize = 3;
 const STRIDE: f32 = Width::Panel.height() + 1.0;
 const FOOTER: f32 = 56.0;
 const PAD: f32 = 6.0;
+const NARROWEST: f32 = 460.0;
+const EDGE: f32 = 2.0;
+const SIDE: f32 = 10.0;
 const BELOW: f32 = 2.0 * PAD + FOOTER + 2.0 + 2.0;
 
 pub(super) fn per_sheet(
@@ -38,6 +41,7 @@ pub(super) fn view(
     open: Option<&Share>,
     all_lines: usize,
     per_sheet: usize,
+    lines_wide: Option<f32>,
 ) -> El {
     let ledger = store.ledger();
     let filter = Filter {
@@ -70,6 +74,7 @@ pub(super) fn view(
                 marked: state.reveal == Some(*id),
                 press: Press::Open(from),
                 width: Width::Panel,
+                room: lines_wide.unwrap_or(NARROWEST - 2.0 * EDGE) - 2.0 * SIDE,
             });
             let row = match state.reveal == Some(*id) {
                 true => row.on_mount({
@@ -99,7 +104,7 @@ pub(super) fn view(
             col()
                 .key("lines")
                 .w_full()
-                .px(10.0)
+                .px(SIDE)
                 .py(PAD)
                 .child(col().w_full().min_h(floor).children(shown)),
         )
@@ -107,9 +112,9 @@ pub(super) fn view(
     col()
         .key("panel")
         .grow(1.0)
-        .min_w(460.0)
+        .min_w(NARROWEST)
         .radius(22.0)
-        .padding(2.0)
+        .padding(EDGE)
         .fill(INK_LINE.color())
         .shadow(5.0, 0.0, INK_LINE.color())
         .child(inside)

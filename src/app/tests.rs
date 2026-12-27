@@ -1460,6 +1460,52 @@ fn rows_say_the_names_of_their_tags() {
     }
 }
 
+fn whole_tags_of_shingles(name: &str, size: (f32, f32), px: f32) -> usize {
+    let mut rt = scene_at(name, size);
+    let id = line_with_note(&rt, "Shingles").0;
+    rt.update(|s, _| s.reveal = Some(id));
+    settle(&mut rt);
+    let [x, y, w, h] = rect(&rt, &words::key("line", id));
+    let inside: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.rect[1] >= y && e.rect[1] + e.rect[3] <= y + h)
+        .filter(|e| e.rect[0] >= x && e.rect[0] + e.rect[2] <= x + w)
+        .collect();
+    let line = stored_line(&rt, id);
+    let ledger = rt.state.store().unwrap().ledger();
+    let shown = line
+        .tags
+        .iter()
+        .filter_map(|tag| ledger.tag(*tag))
+        .filter_map(|tag| {
+            let mark = inside
+                .iter()
+                .find(|e| e.text.as_deref() == Some(&tag.name))?;
+            let (whole, _) =
+                rune::text::measure(&tag.name, &[], crate::look::style(px, 600.0), None);
+            assert!(mark.rect[2] + 0.5 >= whole, "{} is cut", tag.name);
+            Some(())
+        })
+        .count();
+    let hidden = inside
+        .iter()
+        .find(|e| e.key.as_deref() == Some("tags-hidden"))
+        .and_then(|e| e.text.clone());
+    assert_eq!(hidden, Some(format!("+{}", line.tags.len() - shown)));
+    shown
+}
+
+#[test]
+fn a_row_shows_the_tags_that_fit_whole_and_counts_the_rest() {
+    for (scene, px) in [("tagged-lines", 15.0), ("tagged-book", 13.0)] {
+        let small = whole_tags_of_shingles(scene, (1180.0, 760.0), px);
+        let large = whole_tags_of_shingles(scene, (1440.0, 900.0), px);
+        assert!(small >= 1);
+        assert!(large > small);
+    }
+}
+
 #[test]
 fn a_note_of_several_lines_stays_inside_its_row_and_whole_in_the_form() {
     let (mut rt, id) = opened_line("Paint");

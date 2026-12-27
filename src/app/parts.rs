@@ -344,6 +344,11 @@ pub(super) fn tag_mark(tag: &Tag, size: f32) -> El {
         )
 }
 
+pub(super) fn tag_mark_width(tag: &Tag, size: f32) -> f32 {
+    let (name, _) = rune::text::measure(&tag.name, &[], look::style(size, 600.0), None);
+    name.ceil() + 2.0 * size * 0.45
+}
+
 pub(super) fn problem(words: &str) -> El {
     text(words)
         .font(look::STRONG)

@@ -43,6 +43,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
     for (id, line) in ledger.lines(&filter) {
         under.entry(line.heading).or_default().push((id, line));
     }
+    let room = cx.layout("every-line").map_or(NARROWEST, |r| r[2]) - 2.0 * SIDE;
     let sections = ledger.headings().filter_map(|(id, heading)| {
         let lines = under.get(&id)?;
         Some(section(
@@ -51,6 +52,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
             (id, heading),
             shown.heading(id),
             lines,
+            room,
         ))
     });
     let list = col()
@@ -76,7 +78,6 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
                 .children(sections)
                 .children((shown.lines() == 0).then(nothing)),
         );
-    let room = cx.layout("every-line").map_or(NARROWEST, |r| r[2]) - 2.0 * SIDE;
     let body = col()
         .child(bar::view(state, ledger, house, &all, &shown, room))
         .child(list);
@@ -103,6 +104,7 @@ fn section(
     (id, heading): (HeadingId, &Heading),
     sub: Subtotal,
     lines: &[(LineId, &Line)],
+    room: f32,
 ) -> El {
     let last = lines.len().saturating_sub(1);
     col()
@@ -120,7 +122,7 @@ fn section(
             lines
                 .iter()
                 .enumerate()
-                .map(|(at, (id, line))| line_row(state, ledger, *id, line, at == last)),
+                .map(|(at, line)| line_row(state, ledger, *line, at == last, room)),
         )
 }
 
@@ -174,7 +176,13 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
         .child(el().w_full().h(10.0).fill(tones.full.shade(0.28).color()))
 }
 
-fn line_row(state: &State, ledger: &Ledger, id: LineId, line: &Line, last: bool) -> El {
+fn line_row(
+    state: &State,
+    ledger: &Ledger,
+    (id, line): (LineId, &Line),
+    last: bool,
+    room: f32,
+) -> El {
     let (bottom, under) = match last {
         true => (ROUND, EDGE),
         false => (0.0, 0.0),
@@ -194,8 +202,8 @@ fn line_row(state: &State, ledger: &Ledger, id: LineId, line: &Line, last: bool)
                     Hand::Free | Hand::PickingUp => Press::Open(Back::Lines { house: line.house }),
                 },
                 width: Width::Page,
+                room: room - 2.0 * (INSET + EDGE),
             })
-            .px(22.0)
             .radius(0.0),
         )
         .children((!last).then(entry::rule));

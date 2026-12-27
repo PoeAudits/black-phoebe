@@ -9,6 +9,8 @@ use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
 const DOT: f32 = 12.0;
 const TAGGED: f32 = 58.0;
+const CAR: f32 = 20.0;
+const CAR_GAP: f32 = 8.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Width {
@@ -27,6 +29,7 @@ impl Width {
     fn look(self) -> Look {
         match self {
             Width::Panel => Look {
+                side: 14.0,
                 payee_w: 128.0,
                 date_w: 80.0,
                 amount_w: 96.0,
@@ -43,6 +46,7 @@ impl Width {
                 hover: INK.alpha(0.04),
             },
             Width::Page => Look {
+                side: 22.0,
                 payee_w: 280.0,
                 date_w: 130.0,
                 amount_w: 200.0,
@@ -63,6 +67,7 @@ impl Width {
 }
 
 struct Look {
+    side: f32,
     payee_w: f32,
     date_w: f32,
     amount_w: f32,
@@ -87,6 +92,7 @@ pub(super) struct Entry<'a> {
     pub(super) marked: bool,
     pub(super) press: Press,
     pub(super) width: Width,
+    pub(super) room: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +110,7 @@ pub(super) fn view(entry: Entry) -> El {
         marked,
         press,
         width,
+        room,
     } = entry;
     let look = width.look();
     let day = ledger.day(id);
@@ -138,15 +145,13 @@ pub(super) fn view(entry: Entry) -> El {
     });
     let tagged = !tags.is_empty();
     let marks = tagged.then(|| {
-        row()
-            .key("tags")
-            .w_full()
-            .min_w(0.0)
-            .gap(look.tag * 0.4)
-            .children(
-                tags.iter()
-                    .map(|tag| parts::tag_mark(tag, look.tag).max_w(look.widest_tag)),
-            )
+        let before = match width {
+            Width::Panel if disc.is_some() => DOT + look.gap,
+            Width::Panel => 0.0,
+            Width::Page => look.payee_w + look.gap,
+        };
+        let after = look.date_w + amount_width(line, &look) + 2.0 * look.gap;
+        marks(&tags, &look, room - 2.0 * look.side - before - after)
     });
     let about = match width {
         Width::Panel => vec![
@@ -204,7 +209,7 @@ pub(super) fn view(entry: Entry) -> El {
         .label(label)
         .focusable(true)
         .w_full()
-        .px(14.0)
+        .px(look.side)
         .gap(look.gap)
         .center_y()
         .radius(12.0)
@@ -235,6 +240,51 @@ pub(super) fn view(entry: Entry) -> El {
         )
 }
 
+fn marks(tags: &[&Tag], look: &Look, room: f32) -> El {
+    let gap = look.tag * 0.4;
+    let names: Vec<f32> = tags
+        .iter()
+        .map(|tag| parts::tag_mark_width(tag, look.tag).min(look.widest_tag))
+        .collect();
+    let font = look::style(look.tag, 600.0);
+    let fits = (1..=tags.len())
+        .rev()
+        .find(|&count| {
+            let rest = match tags.len() - count {
+                0 => 0.0,
+                hidden => gap + rune::text::measure(&format!("+{hidden}"), &[], font, None).0,
+            };
+            names[..count].iter().sum::<f32>() + gap * (count - 1) as f32 + rest <= room
+        })
+        .unwrap_or(1);
+    row()
+        .key("tags")
+        .w_full()
+        .min_w(0.0)
+        .gap(gap)
+        .children(
+            tags[..fits]
+                .iter()
+                .map(|tag| parts::tag_mark(tag, look.tag).max_w(look.widest_tag)),
+        )
+        .children((fits < tags.len()).then(|| {
+            text(format!("+{}", tags.len() - fits))
+                .key("tags-hidden")
+                .font(font)
+                .color(INK_2.color())
+                .max_lines(1)
+        }))
+}
+
+fn amount_width(line: &Line, look: &Look) -> f32 {
+    let (figure, _) = rune::text::measure(&line.amount.to_string(), &[], look.amount, None);
+    let car = match line.amount {
+        Amount::Miles(_) => CAR + CAR_GAP,
+        Amount::Money(_) => 0.0,
+    };
+    (figure.ceil() + car).max(look.amount_w)
+}
+
 fn name_and_amount(line: &Line) -> String {
     format!("{}, {}", words::shown_name(&line.payee), line.amount)
 }
@@ -247,9 +297,9 @@ fn amount(line: &Line, heading: Option<&Heading>, font: TextStyle) -> El {
     match line.amount {
         Amount::Miles(miles) => row()
             .key("amount")
-            .gap(8.0)
+            .gap(CAR_GAP)
             .center_y()
-            .child(art::icon(Icon::Car, INK_3.color()).size(20.0, 20.0))
+            .child(art::icon(Icon::Car, INK_3.color()).size(CAR, CAR))
             .child(text(miles.to_string()).font(font).color(INK_3.color())),
         Amount::Money(money) if money.is_credit() => text(money.to_string())
             .key("amount")
