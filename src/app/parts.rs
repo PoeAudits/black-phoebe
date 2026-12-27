@@ -1,6 +1,6 @@
-use rune::{Align, Color, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
+use rune::{Align, Color, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
-use super::state::State;
+use super::state::{Exit, State};
 use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
 use crate::ledger::{Heading, HouseId};
@@ -221,6 +221,67 @@ pub(super) fn field(
                 .placeholder(hint, INK_3.color())
                 .on_edit(pick),
         )
+}
+
+pub(super) fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
+    col()
+        .key(key)
+        .role("alertdialog")
+        .label(words.clone())
+        .w_full()
+        .padding(24.0)
+        .gap(18.0)
+        .radius(22.0)
+        .fill(PAPER.color())
+        .border(2.0, INK.alpha(0.7))
+        .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key))
+        .child(
+            text(words)
+                .key(format!("{key}-words"))
+                .font(look::STRONG)
+                .color(INK.color())
+                .wrap(),
+        )
+        .child(row().gap(12.0).children(buttons))
+}
+
+pub(super) fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El {
+    let ink = if fill == PAPER { INK } else { CREAM };
+    row()
+        .key(key)
+        .label(words)
+        .focusable(true)
+        .h(52.0)
+        .px(26.0)
+        .radius(26.0)
+        .center()
+        .fill(fill.color())
+        .border(1.5, INK.alpha(0.2))
+        .press_scale(0.97)
+        .on_press_tx(go)
+        .child(text(words).font(look::BUTTON).color(ink.color()))
+}
+
+pub(super) fn leave_question(changed: &str, exit: Exit) -> El {
+    question(
+        "leave-question",
+        format!("You changed this {changed}. Leave without saving the changes?"),
+        [
+            answer("leave-stay", "Keep editing", INK, |s, _| s.keep_editing()),
+            answer(
+                "leave-discard",
+                "Discard changes",
+                PAPER,
+                match exit {
+                    Exit::Page => |s, _| s.discard_changes(),
+                    Exit::Window => |s, tx| {
+                        s.discard_changes();
+                        tx.close_window();
+                    },
+                },
+            ),
+        ],
+    )
 }
 
 pub(super) fn problem(words: &str) -> El {

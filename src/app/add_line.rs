@@ -1,4 +1,4 @@
-use rune::{Align, El, Tx, col, el, row, text, text_input};
+use rune::{Align, El, col, el, row, text, text_input};
 
 use super::draft::Kind;
 use super::parts;
@@ -6,7 +6,7 @@ use super::state::{Ask, Back, Form, State};
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line};
-use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, Srgb, WHITE};
+use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
 
 const SUGGESTIONS: usize = 6;
@@ -51,11 +51,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
         Form::Add { ask } | Form::Edit { ask, .. } => ask,
     };
     let question = match (ask, stored) {
-        (Ask::Leave, _) => Some(leave_question(|s, _| s.discard_changes())),
-        (Ask::Close, _) => Some(leave_question(|s, tx| {
-            s.discard_changes();
-            tx.close_window();
-        })),
+        (Ask::Leave(exit), _) => Some(parts::leave_question("line", exit)),
         (Ask::Delete, Some(line)) => Some(delete_question(line)),
         (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
@@ -77,65 +73,15 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
     parts::screen(state, header, body)
 }
 
-fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
-    col()
-        .key(key)
-        .role("alertdialog")
-        .label(words.clone())
-        .w_full()
-        .padding(24.0)
-        .gap(18.0)
-        .radius(22.0)
-        .fill(PAPER.color())
-        .border(2.0, INK.alpha(0.7))
-        .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key))
-        .child(
-            text(words)
-                .key(format!("{key}-words"))
-                .font(look::STRONG)
-                .color(INK.color())
-                .wrap(),
-        )
-        .child(row().gap(12.0).children(buttons))
-}
-
-fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El {
-    let ink = if fill == PAPER { INK } else { CREAM };
-    row()
-        .key(key)
-        .label(words)
-        .focusable(true)
-        .h(52.0)
-        .px(26.0)
-        .radius(26.0)
-        .center()
-        .fill(fill.color())
-        .border(1.5, INK.alpha(0.2))
-        .press_scale(0.97)
-        .on_press_tx(go)
-        .child(text(words).font(look::BUTTON).color(ink.color()))
-}
-
-fn leave_question(discard: fn(&mut State, &mut Tx)) -> El {
-    question(
-        "leave-question",
-        "You changed this line. Leave without saving the changes?".to_owned(),
-        [
-            answer("leave-stay", "Keep editing", INK, |s, _| s.keep_editing()),
-            answer("leave-discard", "Discard changes", PAPER, discard),
-        ],
-    )
-}
-
 fn delete_question(line: &Line) -> El {
-    question(
+    parts::question(
         "delete-question",
         words::delete_question(line),
         [
-            answer("delete-confirm", "Delete", look::ALARM, |s, _| {
+            parts::answer("delete-confirm", "Delete", look::ALARM, |s, _| {
                 s.delete_line()
             }),
-            answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
+            parts::answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
         ],
     )
 }

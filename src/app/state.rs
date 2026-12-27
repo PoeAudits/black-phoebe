@@ -67,8 +67,13 @@ pub(super) enum Back {
 pub(super) enum Ask {
     Nothing,
     Delete,
-    Leave,
-    Close,
+    Leave(Exit),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Exit {
+    Page,
+    Window,
 }
 
 impl State {
@@ -234,7 +239,7 @@ impl State {
             return false;
         }
         self.page = Page::Line { house, form };
-        self.ask(Ask::Close);
+        self.ask(Ask::Leave(Exit::Window));
         true
     }
 
@@ -246,7 +251,9 @@ impl State {
 
     pub(super) fn leave(&mut self) {
         match self.page {
-            Page::Line { house, form } if self.unsaved(house, form) => self.ask(Ask::Leave),
+            Page::Line { house, form } if self.unsaved(house, form) => {
+                self.ask(Ask::Leave(Exit::Page))
+            }
             Page::Line { house, form } => self.discard(house, form),
             Page::Houses
             | Page::AddHouse
