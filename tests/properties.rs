@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use black_phoebe::format;
 use black_phoebe::ledger::{
-    Action, ActionError, Amount, Applied, CheckError, Date, Filter, Ledger, Line, LineId, Miles,
-    Tag,
+    Action, ActionError, Amount, Applied, CheckError, Date, Filter, Join, Ledger, Line, LineId,
+    Miles, Tag, TagId, Tagged, Wanted,
 };
 use black_phoebe::recent::Recent;
 use black_phoebe::store::Store;
-use common::{line_ids, play, step, steps};
+use common::{line_ids, play, search, step, steps, word};
 use proptest::arbitrary::any;
 use proptest::collection::vec;
 
@@ -44,6 +44,20 @@ fn sums(ledger: &Ledger, filter: &Filter) -> (i64, u64) {
             Amount::Money(money) => (cents + money.cents(), tenths),
             Amount::Miles(miles) => (cents, tenths + u64::from(miles.tenths())),
         })
+}
+
+fn shown(ledger: &Ledger, filter: &Filter) -> BTreeSet<LineId> {
+    ledger.lines(filter).map(|(id, _)| id).collect()
+}
+
+fn with(join: Join, tags: &[TagId]) -> Filter {
+    Filter {
+        tagged: Tagged::Chosen {
+            join,
+            tags: tags.iter().map(|tag| (*tag, Wanted::With)).collect(),
+        },
+        ..Filter::default()
+    }
 }
 
 proptest! {
@@ -314,6 +328,95 @@ proptest! {
                 prop_assert_eq!(totals.heading(heading).lines, lines.len());
             }
         }
+    }
+
+    #[test]
+    fn any_filters_totals_are_the_sums_of_the_lines_it_shows(steps in steps(), search in search()) {
+        let ledger = play(&steps);
+        let filter = search.filter(&ledger);
+        let totals = ledger.totals(&filter);
+        let (cents, tenths) = sums(&ledger, &filter);
+        prop_assert_eq!(totals.basis().cents(), cents);
+        prop_assert_eq!(u64::from(totals.miles().tenths()), tenths.min(u64::from(u32::MAX)));
+        prop_assert_eq!(totals.lines(), ledger.lines(&filter).count());
+        for (heading, _) in ledger.headings() {
+            let shown = ledger.lines(&filter).filter(|(_, line)| line.heading == heading).count();
+            prop_assert_eq!(totals.heading(heading).lines, shown);
+        }
+    }
+
+    #[test]
+    fn a_tag_splits_the_lines_into_those_with_it_and_those_without(steps in steps(), search in search()) {
+        let ledger = play(&steps);
+        let whole = Filter {
+            tagged: Tagged::default(),
+            kept: BTreeSet::new(),
+            ..search.filter(&ledger)
+        };
+        for (tag, _) in ledger.tags() {
+            for join in [Join::Either, Join::Both] {
+                let half = |wanted| Filter {
+                    tagged: Tagged::Chosen { join, tags: [(tag, wanted)].into() },
+                    ..whole.clone()
+                };
+                let (with, without) = (shown(&ledger, &half(Wanted::With)), shown(&ledger, &half(Wanted::Without)));
+                prop_assert!(with.is_disjoint(&without));
+                prop_assert_eq!(with.union(&without).copied().collect::<BTreeSet<_>>(), shown(&ledger, &whole));
+                prop_assert!(ledger.lines(&half(Wanted::With)).all(|(_, line)| line.tags.contains(&tag)));
+            }
+        }
+    }
+
+    #[test]
+    fn two_tags_together_show_the_lines_with_both_or_with_either(steps in steps()) {
+        let ledger = play(&steps);
+        let one = |tag| shown(&ledger, &with(Join::Either, &[tag]));
+        for (a, _) in ledger.tags() {
+            for (b, _) in ledger.tags() {
+                prop_assert_eq!(shown(&ledger, &with(Join::Either, &[a, b])), &one(a) | &one(b));
+                prop_assert_eq!(shown(&ledger, &with(Join::Both, &[a, b])), &one(a) & &one(b));
+            }
+        }
+    }
+
+    #[test]
+    fn no_tags_shows_exactly_the_lines_that_no_tag_would_show(steps in steps()) {
+        let ledger = play(&steps);
+        let untagged = shown(&ledger, &Filter { tagged: Tagged::Untagged, ..Filter::default() });
+        let mut rest = shown(&ledger, &Filter::default());
+        for (tag, _) in ledger.tags() {
+            rest = &rest - &shown(&ledger, &with(Join::Either, &[tag]));
+        }
+        prop_assert_eq!(untagged, rest);
+    }
+
+    #[test]
+    fn an_empty_filter_shows_every_line(steps in steps()) {
+        let ledger = play(&steps);
+        let added = ledger.houses().map(|(id, _)| ledger.lines(&Filter::house(id)).count()).sum::<usize>();
+        let blank = Filter { words: "  ".to_owned(), ..Filter::default() };
+        prop_assert_eq!(shown(&ledger, &Filter::default()).len(), added);
+        prop_assert_eq!(shown(&ledger, &blank), shown(&ledger, &Filter::default()));
+    }
+
+    #[test]
+    fn another_search_word_never_adds_lines(steps in steps(), search in search(), word in word()) {
+        let ledger = play(&steps);
+        let filter = search.filter(&ledger);
+        for words in [format!("{} {word}", filter.words), format!("{word} {}", filter.words)] {
+            let narrower = Filter { words, ..filter.clone() };
+            prop_assert!(shown(&ledger, &narrower).is_subset(&shown(&ledger, &filter)));
+        }
+    }
+
+    #[test]
+    fn a_kept_line_shows_whatever_its_words_and_tags(steps in steps(), search in search()) {
+        let ledger = play(&steps);
+        let filter = search.filter(&ledger);
+        let strict = Filter { kept: BTreeSet::new(), ..filter.clone() };
+        let open = Filter { words: String::new(), tagged: Tagged::default(), ..strict.clone() };
+        let kept = &shown(&ledger, &open) & &filter.kept;
+        prop_assert_eq!(shown(&ledger, &filter), &shown(&ledger, &strict) | &kept);
     }
 
     #[test]

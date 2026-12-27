@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 
 use black_phoebe::ledger::{
-    Action, Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, House, HouseId, Ledger,
-    Line, LineId, Miles, Money, Tag, TagId,
+    Action, Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, House, HouseId, Join,
+    Ledger, Line, LineId, Miles, Money, Tag, TagId, Tagged, Wanted,
 };
 use proptest::arbitrary::any;
 use proptest::collection::vec;
@@ -89,6 +89,90 @@ pub fn line_ids(ledger: &Ledger) -> Vec<LineId> {
 
 pub fn steps() -> impl Strategy<Value = Vec<Step>> {
     vec(step(), 0..40)
+}
+
+#[derive(Debug, Clone)]
+pub struct Search {
+    house: Option<Pick<HouseId>>,
+    heading: Option<Pick<HeadingId>>,
+    payee: Option<String>,
+    words: String,
+    untagged: bool,
+    join: Join,
+    tags: Vec<(Pick<TagId>, Wanted)>,
+    kept: Vec<Pick<LineId>>,
+}
+
+impl Search {
+    pub fn filter(&self, ledger: &Ledger) -> Filter {
+        let houses = ledger.houses().map(|(id, _)| id).collect::<Vec<_>>();
+        let headings = ledger.headings().map(|(id, _)| id).collect::<Vec<_>>();
+        let tags = ledger.tags().map(|(id, _)| id).collect::<Vec<_>>();
+        let lines = line_ids(ledger);
+        Filter {
+            house: self.house.as_ref().map(|pick| resolve(pick, &houses)),
+            heading: self.heading.as_ref().map(|pick| resolve(pick, &headings)),
+            payee: self.payee.clone(),
+            words: self.words.clone(),
+            tagged: match self.untagged {
+                true => Tagged::Untagged,
+                false => Tagged::Chosen {
+                    join: self.join,
+                    tags: self
+                        .tags
+                        .iter()
+                        .map(|(pick, wanted)| (resolve(pick, &tags), *wanted))
+                        .collect(),
+                },
+            },
+            kept: self.kept.iter().map(|pick| resolve(pick, &lines)).collect(),
+        }
+    }
+}
+
+pub fn word() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[a-zA-Z0-9]{1,2}",
+        "\\PC{1,3}",
+        select(vec![
+            "marco",
+            "DEPOT",
+            "$",
+            "2026",
+            "credit",
+            "mi",
+            "undecided"
+        ])
+        .prop_map(str::to_owned),
+    ]
+}
+
+pub fn search() -> impl Strategy<Value = Search> {
+    (
+        option::weighted(0.3, pick()),
+        option::weighted(0.2, pick()),
+        option::weighted(0.2, payee()),
+        prop_oneof![
+            2 => Just(String::new()),
+            1 => vec(word(), 1..3).prop_map(|words| words.join(" ")),
+        ],
+        any::<bool>(),
+        select(vec![Join::Either, Join::Both]),
+        vec((pick(), select(vec![Wanted::With, Wanted::Without])), 0..4),
+        vec(pick(), 0..3),
+    )
+        .prop_map(
+            |(house, heading, payee, words, untagged, join, tags, kept)| Search {
+                house,
+                heading,
+                payee,
+                words,
+                untagged,
+                join,
+                tags,
+                kept,
+            },
+        )
 }
 
 pub fn play(steps: &[Step]) -> Ledger {

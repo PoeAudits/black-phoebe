@@ -756,3 +756,61 @@ fn a_new_tag_starts_in_a_colour_no_other_tag_has_until_all_are_used() {
     }
     assert_eq!(ledger.unused_tag_colour(), Colour::Yellow);
 }
+
+#[test]
+fn a_search_finds_a_line_by_anything_it_shows() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "Wren Street");
+    let materials = add_heading(&mut ledger, "Materials");
+    let labor = add_heading(&mut ledger, "Labor");
+    let undecided = add_tag(&mut ledger, "Undecided");
+    let nails = Line {
+        note: "Nails for O\u{2019}Dell\u{2019}s porch".to_owned(),
+        date: Date::new(2026, 5, 12).ok(),
+        tags: BTreeSet::from([undecided]),
+        ..line(
+            house,
+            materials,
+            Amount::Money(money(128_450)),
+            "Hilltop Supply",
+        )
+    };
+    add_line(&mut ledger, nails.clone());
+    let refund = Amount::Money(money(-8_412));
+    add_line(&mut ledger, line(house, labor, refund, "Marco"));
+    let drive = Amount::Miles(Miles::from_tenths(184));
+    add_line(&mut ledger, line(house, labor, drive, "Dana"));
+    let found = |words: &str| {
+        let filter = Filter {
+            words: words.to_owned(),
+            ..Filter::house(house)
+        };
+        ledger
+            .lines(&filter)
+            .map(|(_, line)| line.payee.clone())
+            .collect::<Vec<_>>()
+    };
+    for words in [
+        "hilltop",
+        "NAILS",
+        "O'Dell's",
+        "o\u{2019}dell\u{2019}s",
+        "materials",
+        "undecided",
+        "1284.50",
+        "1,284.50",
+        "$1,284.50",
+        "$1284.50",
+        "5/12/2026",
+        "  porch   hill ",
+        "undecided 1284 materials 5/12 supply",
+    ] {
+        assert_eq!(found(words), ["Hilltop Supply"], "{words}");
+    }
+    assert_eq!(found("credit"), ["Marco"]);
+    assert_eq!(found("credit $84.12"), ["Marco"]);
+    assert_eq!(found("18.4 mi"), ["Dana"]);
+    assert_eq!(found("3/9/2026"), ["Marco", "Dana"]);
+    assert_eq!(found("labor"), ["Marco", "Dana"]);
+    assert_eq!(found("hilltop marco"), Vec::<String>::new());
+}

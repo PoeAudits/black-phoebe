@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 mod amount;
 mod date;
 mod decimal;
+mod filter;
 mod heading;
 mod money;
 mod tag;
@@ -13,6 +14,7 @@ mod totals;
 
 pub use amount::{Amount, Miles, MilesError};
 pub use date::{Date, DateError, TypedDateError};
+pub use filter::{Filter, Join, Tagged, Wanted};
 pub use heading::{Colour, Drawing, Heading};
 pub use money::{Money, MoneyError};
 pub use tag::Tag;
@@ -161,13 +163,6 @@ struct Person<'a> {
     by_heading: BTreeMap<HeadingId, Money>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct Filter {
-    pub house: Option<HouseId>,
-    pub heading: Option<HeadingId>,
-    pub payee: Option<String>,
-}
-
 impl Ledger {
     pub fn apply(&mut self, action: Action) -> Result<Applied, ActionError> {
         let (next, applied) = self.applied(action)?;
@@ -312,14 +307,41 @@ impl Ledger {
         let house = filter.house;
         let heading = filter.heading;
         let payee = filter.payee.as_deref().map(person);
+        let words = filter::folded(&filter.words);
+        let tagged = filter.tagged.clone();
+        let always = filter.kept.clone();
         self.lines
             .iter()
-            .filter(move |(_, Kept { line, .. })| {
+            .filter(move |(id, kept)| {
+                let line = &kept.line;
                 house.is_none_or(|house| house == line.house)
                     && heading.is_none_or(|heading| heading == line.heading)
                     && payee.as_ref().is_none_or(|who| *who == person(&line.payee))
+                    && (always.contains(id)
+                        || (tagged.allows(&line.tags) && self.says(kept, &words)))
             })
             .map(|(id, kept)| (*id, kept))
+    }
+
+    fn says(&self, kept: &Kept, words: &str) -> bool {
+        if words.trim().is_empty() {
+            return true;
+        }
+        let line = &kept.line;
+        let heading = self.headings.get(&line.heading).map(|h| h.name.as_str());
+        let tags = line.tags.iter().filter_map(|id| self.tags.get(id));
+        let (amount, day) = (line.amount.to_string(), kept.day().to_string());
+        let ungrouped = amount.replace(',', "");
+        let said = [&line.payee, &line.note, &amount, &ungrouped, &day]
+            .into_iter()
+            .map(String::as_str)
+            .chain(heading)
+            .chain(tags.map(|tag| tag.name.as_str()))
+            .map(filter::folded)
+            .collect::<Vec<_>>();
+        words
+            .split_whitespace()
+            .all(|word| said.iter().any(|text| text.contains(word)))
     }
 
     pub fn totals(&self, filter: &Filter) -> Totals {
@@ -463,22 +485,6 @@ impl Default for Ledger {
             tags: BTreeMap::new(),
             houses: BTreeMap::new(),
             lines: BTreeMap::new(),
-        }
-    }
-}
-
-impl Filter {
-    pub fn house(id: HouseId) -> Filter {
-        Filter {
-            house: Some(id),
-            ..Filter::default()
-        }
-    }
-
-    pub fn payee(name: &str) -> Filter {
-        Filter {
-            payee: Some(name.to_owned()),
-            ..Filter::default()
         }
     }
 }
