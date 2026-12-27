@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
+use std::num::TryFromIntError;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::format;
 use crate::ledger::{
     Action, ActionError, Amount, Applied, Colour, Date, DateError, Drawing, Filter, Heading,
-    HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Tag,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Tag, TagId,
 };
 use crate::store::{self, ApplyError, OpenError, Store};
 
@@ -32,6 +33,7 @@ pub(super) enum Fill {
     Credits,
     Headings(usize),
     Tagged,
+    Full,
 }
 
 const MORE_HEADINGS: [&str; 12] = [
@@ -91,6 +93,8 @@ pub(super) enum FixtureError {
     Money(#[from] MoneyError),
     #[error("a fixture day is not a date: {0}")]
     Day(#[from] DateError),
+    #[error("a fixture month or day is too large: {0}")]
+    Calendar(#[from] TryFromIntError),
     #[error("the fixture did not get the id it expected")]
     Unexpected,
 }
@@ -132,6 +136,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::One => one(&mut ledger)?,
         Fill::Credits => credits(&mut ledger)?,
         Fill::Tagged => tagged(&mut ledger)?,
+        Fill::Full => full(&mut ledger)?,
         Fill::Headings(count) => headings(&mut ledger, count)?,
     };
     let book = path.join(store::BOOK);
@@ -550,6 +555,58 @@ fn many(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
         )?;
     }
     Ok(vec![finch, cedar, wren, pike])
+}
+
+fn full(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let opened = tagged(ledger)?;
+    let Some(&pike) = opened.last() else {
+        return Err(FixtureError::Unexpected);
+    };
+    let tags: Vec<TagId> = ledger.tags().map(|(id, _)| id).collect();
+    let headings: Vec<HeadingId> = ledger.headings().map(|(id, _)| id).collect();
+    let owners = [
+        "Alder", "Birch", "Cobb", "Delta", "Elm", "Fern", "Grove", "Harbor", "Iris",
+    ];
+    let trades = [
+        "Lumber", "Tile", "Glass", "Paint", "Rentals", "Hauling", "Supply",
+    ];
+    let notes = [
+        "Deck boards",
+        "",
+        "Joe’s order, screws and hangers",
+        "Primer",
+        "Sheet metal",
+    ];
+    for n in 0..271_u16 {
+        let i = usize::from(n);
+        let heading = match n % 8 {
+            0..5 => headings[3],
+            _ => headings[i / 8 % headings.len()],
+        };
+        let line = Line {
+            house: pike,
+            heading,
+            amount: Amount::Money(Money::from_cents(1_250 + i64::from(n) * 7_310 % 190_000)?),
+            payee: format!("{} {}", owners[i % owners.len()], trades[i % trades.len()]),
+            date: Some(Date::new(
+                2026,
+                u8::try_from(1 + n / 28)?,
+                u8::try_from(1 + n % 28)?,
+            )?),
+            note: notes[i % notes.len()].to_owned(),
+            tags: tags
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| i % (3 + 2 * at) == 1)
+                .map(|(_, id)| *id)
+                .collect(),
+        };
+        ledger.apply(Action::AddLine {
+            line,
+            added: Date::new(2026, 12, 10)?,
+        })?;
+    }
+    Ok(opened)
 }
 
 fn tagged(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {

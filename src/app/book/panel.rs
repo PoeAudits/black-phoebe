@@ -1,6 +1,6 @@
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
-use super::super::entry::{self, Entry, Width};
+use super::super::entry::{self, Entry, Press, Width};
 use super::super::state::{Back, State};
 use super::super::words;
 use super::{INK_LINE, Share, parts, ring_disc};
@@ -68,9 +68,16 @@ pub(super) fn view(
                 line,
                 with_disc: open.is_none(),
                 marked: state.reveal == Some(*id),
-                from,
+                press: Press::Open(from),
                 width: Width::Panel,
             });
+            let row = match state.reveal == Some(*id) {
+                true => row.on_mount({
+                    let key = words::key("line", *id);
+                    move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key.clone())
+                }),
+                false => row,
+            };
             [(i > 0).then(entry::rule), Some(row)]
         })
         .flatten();

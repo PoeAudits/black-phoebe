@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use crate::ledger::{
-    ActionError, CheckError, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money,
-    MoneyError, TagId, TypedDateError,
+    ActionError, CheckError, Date, HeadingId, HouseId, Join, Ledger, Line, LineId, Miles,
+    MilesError, Money, MoneyError, TagId, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError, SettingsError};
@@ -50,6 +50,56 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
+}
+
+pub fn total_of(shown: usize) -> String {
+    match shown {
+        1 => "Total of this 1 line ".to_owned(),
+        n => format!("Total of these {n} lines "),
+    }
+}
+
+pub fn showing(shown: usize, all: usize, tags: &str, search: &str, kept: bool) -> String {
+    let search = search.trim();
+    let mut said = format!("Showing {shown} of {}", lines(all));
+    if !search.is_empty() {
+        said.push_str(&format!(" that say \u{201c}{search}\u{201d}"));
+    }
+    if !search.is_empty() && !tags.is_empty() {
+        said.push(',');
+    }
+    if !tags.is_empty() {
+        said.push(' ');
+        said.push_str(tags);
+    }
+    if kept {
+        said.push_str(", and the ones you just pressed");
+    }
+    said
+}
+
+pub fn by_tags(ledger: &Ledger, tagged: &Tagged) -> String {
+    let Tagged::Chosen { join, tags } = tagged else {
+        return "with no tags".to_owned();
+    };
+    let names = |side: Wanted| {
+        tags.iter()
+            .filter(|(_, wanted)| **wanted == side)
+            .filter_map(|(id, _)| ledger.tag(*id))
+            .map(|tag| tag.name.as_str())
+            .collect::<Vec<_>>()
+    };
+    let with = names(Wanted::With).join(match join {
+        Join::Either => " or ",
+        Join::Both => " and ",
+    });
+    let without = names(Wanted::Without).join(" or ");
+    match (with.as_str(), without.as_str()) {
+        ("", "") => String::new(),
+        (with, "") => format!("with {with}"),
+        ("", without) => format!("without {without}"),
+        (with, without) => format!("with {with}, but without {without}"),
+    }
 }
 
 pub fn payees(n: usize) -> String {

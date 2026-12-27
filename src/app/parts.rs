@@ -317,7 +317,6 @@ pub(super) fn delete_button(key: &str, words: &str) -> El {
 
 pub(super) fn tag_mark(tag: &Tag, size: f32) -> El {
     row()
-        .key("tag")
         .min_w(0.0)
         .shrink()
         .px(size * 0.45)

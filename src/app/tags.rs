@@ -52,8 +52,8 @@ pub(super) fn list(state: &State, store: &Store, house: HouseId, line: Form) -> 
 pub(super) fn form(state: &State, store: &Store, form: TagForm) -> El {
     let ledger = store.ledger();
     let (title, save, delete, question, count) = match form {
-        TagForm::Add => ("New tag", "Save tag", el(), None, None),
-        TagForm::Edit { tag, ask } => {
+        TagForm::Add { .. } | TagForm::AddToHighlight => ("New tag", "Save tag", el(), None, None),
+        TagForm::Edit { tag, ask, .. } => {
             let lines = ledger.lines_tagged(tag);
             (
                 "Edit this tag",

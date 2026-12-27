@@ -1,10 +1,10 @@
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{Color, El, TextStyle, col, el, row, text};
 
 use super::parts;
 use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Amount, Heading, Ledger, Line, LineId, Tag};
+use crate::ledger::{Amount, Heading, Ledger, Line, LineId, Tag, TagId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
 const DOT: f32 = 12.0;
@@ -41,7 +41,6 @@ impl Width {
                 rest: INK.alpha(0.0),
                 mark: INK.alpha(0.07),
                 hover: INK.alpha(0.04),
-                scope: "page",
             },
             Width::Page => Look {
                 payee_w: 280.0,
@@ -58,7 +57,6 @@ impl Width {
                 rest: PAPER.color(),
                 mark: INK.tint(0.07).color(),
                 hover: INK.tint(0.04).color(),
-                scope: "every-line",
             },
         }
     }
@@ -79,7 +77,6 @@ struct Look {
     rest: Color,
     mark: Color,
     hover: Color,
-    scope: &'static str,
 }
 
 pub(super) struct Entry<'a> {
@@ -88,8 +85,14 @@ pub(super) struct Entry<'a> {
     pub(super) line: &'a Line,
     pub(super) with_disc: bool,
     pub(super) marked: bool,
-    pub(super) from: Back,
+    pub(super) press: Press,
     pub(super) width: Width,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Press {
+    Open(Back),
+    Highlight(TagId),
 }
 
 pub(super) fn view(entry: Entry) -> El {
@@ -99,7 +102,7 @@ pub(super) fn view(entry: Entry) -> El {
         line,
         with_disc,
         marked,
-        from,
+        press,
         width,
     } = entry;
     let look = width.look();
@@ -171,29 +174,40 @@ pub(super) fn view(entry: Entry) -> El {
                 .children(marks),
         ],
     };
-    let key = words::key("line", id);
-    let scope = look.scope;
-    let shown = row().key(key.clone());
-    let shown = match marked {
-        true => shown
-            .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in(scope, key.clone())),
-        false => shown,
+    let shown = row().key(words::key("line", id));
+    let shown = match press {
+        Press::Open(from) => shown
+            .h(match (width, tagged) {
+                (Width::Page, true) => TAGGED,
+                (Width::Page, false) | (Width::Panel, _) => width.height(),
+            })
+            .fill(if marked { look.mark } else { look.rest })
+            .hover_fill(look.hover)
+            .on_press(move |s: &mut State| s.start_edit(id, from)),
+        Press::Highlight(tag) => {
+            let on = line.tags.contains(&tag);
+            let ink = ledger.tag(tag).map_or(INK, |tag| look::tag(tag.colour));
+            shown
+                .role("checkbox")
+                .checked(on)
+                .h(TAGGED)
+                .fill(if on { ink.tint(0.6).color() } else { look.rest })
+                .hover_fill(if on {
+                    ink.tint(0.45).color()
+                } else {
+                    look.hover
+                })
+                .on_press(move |s: &mut State| s.highlight_line(id))
+        }
     };
     shown
         .label(label)
         .focusable(true)
         .w_full()
-        .h(match (width, tagged) {
-            (Width::Page, true) => TAGGED,
-            (Width::Page, false) | (Width::Panel, _) => width.height(),
-        })
         .px(14.0)
         .gap(look.gap)
         .center_y()
         .radius(12.0)
-        .fill(if marked { look.mark } else { look.rest })
-        .hover_fill(look.hover)
-        .on_press(move |s: &mut State| s.start_edit(id, from))
         .children(disc)
         .children(about)
         .child(

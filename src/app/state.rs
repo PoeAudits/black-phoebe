@@ -1,4 +1,5 @@
 use super::draft::{HeadingDraft, HouseDraft, LineDraft, TagDraft};
+use super::find::{Find, Hand};
 use super::opening::{Clock, Opened, Opener, calendar};
 use super::words;
 use crate::ledger::{
@@ -20,6 +21,7 @@ pub struct State {
     pub(super) sheet: usize,
     pub(super) reveal: Option<LineId>,
     pub(super) payees: Payees,
+    pub(super) find: Find,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +52,6 @@ pub(super) enum Page {
     },
     Tag {
         house: HouseId,
-        line: Form,
         form: TagForm,
     },
     Lines {
@@ -71,8 +72,9 @@ pub(super) enum HeadingForm {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TagForm {
-    Add,
-    Edit { tag: TagId, ask: Ask },
+    Add { line: Form },
+    AddToHighlight,
+    Edit { line: Form, tag: TagId, ask: Ask },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +127,7 @@ impl State {
             sheet: 0,
             reveal: None,
             payees: Payees::Chart,
+            find: Find::default(),
         }
     }
 
@@ -162,6 +165,7 @@ impl State {
 
     pub(super) fn show_houses(&mut self) {
         self.notice = None;
+        self.find = Find::default();
         self.page = Page::Houses;
     }
 
@@ -177,6 +181,7 @@ impl State {
         self.sheet = 0;
         self.reveal = None;
         self.payees = Payees::Chart;
+        self.find.put_down();
         self.page = Page::Book { house, open };
     }
 
@@ -193,7 +198,23 @@ impl State {
         self.notice = None;
         self.done = None;
         self.reveal = None;
+        self.find.enter(house);
         self.page = Page::Lines { house };
+    }
+
+    pub(super) fn highlight_line(&mut self, id: LineId) {
+        let Hand::Highlighting { tag, .. } = self.find.hand else {
+            return;
+        };
+        let Some(mut line) = self.store().and_then(|s| s.ledger().line(id)).cloned() else {
+            self.notice = Some(words::missing_line());
+            return;
+        };
+        if !line.tags.remove(&tag) {
+            line.tags.insert(tag);
+        }
+        self.find.keep(id);
+        self.apply(Action::EditLine(id, line));
     }
 
     pub(super) fn turn_sheet(&mut self, to: usize) {
@@ -216,6 +237,9 @@ impl State {
             return;
         };
         self.notice = None;
+        if let Back::Lines { .. } = from {
+            self.find.hold_place();
+        }
         self.line = LineDraft::from_line(&line);
         self.page = Page::Line {
             house: line.house,
@@ -273,7 +297,8 @@ impl State {
                 ..
             }
             | Page::Tag {
-                form: TagForm::Add, ..
+                form: TagForm::Add { .. } | TagForm::AddToHighlight,
+                ..
             }
             | Page::Tags { .. }
             | Page::Houses
@@ -290,8 +315,15 @@ impl State {
                 form: HeadingForm::Add { line },
             }
             | Page::Tags { house, line }
-            | Page::Tag { house, line, .. } => Some((house, line)),
-            Page::Heading {
+            | Page::Tag {
+                house,
+                form: TagForm::Add { line } | TagForm::Edit { line, .. },
+            } => Some((house, line)),
+            Page::Tag {
+                form: TagForm::AddToHighlight,
+                ..
+            }
+            | Page::Heading {
                 form: HeadingForm::Edit { .. },
                 ..
             }
@@ -373,9 +405,10 @@ impl State {
                 }
             }
             Page::Tags { house, line } => self.back_to_line(house, line),
-            Page::Tag { house, line, form } => match form {
-                TagForm::Add => self.back_to_line(house, line),
-                TagForm::Edit { .. } => self.show_tags(house, line),
+            Page::Tag { house, form } => match form {
+                TagForm::Add { line } => self.back_to_line(house, line),
+                TagForm::AddToHighlight => self.show_lines(house),
+                TagForm::Edit { line, .. } => self.show_tags(house, line),
             },
             Page::Houses | Page::AddHouse | Page::Book { .. } | Page::Lines { .. } => {}
         }
@@ -546,6 +579,15 @@ impl State {
     }
 
     pub(super) fn start_tag(&mut self, house: HouseId, line: Form) {
+        self.show_new_tag(house, TagForm::Add { line });
+    }
+
+    pub(super) fn start_tag_to_highlight(&mut self, house: HouseId) {
+        self.find.hold_place();
+        self.show_new_tag(house, TagForm::AddToHighlight);
+    }
+
+    fn show_new_tag(&mut self, house: HouseId, form: TagForm) {
         self.notice = None;
         self.done = None;
         self.tag = TagDraft::new(
@@ -553,11 +595,7 @@ impl State {
                 .map_or(Colour::Yellow, |store| store.ledger().unused_tag_colour()),
         );
         self.tag.name.focused = true;
-        self.page = Page::Tag {
-            house,
-            line,
-            form: TagForm::Add,
-        };
+        self.page = Page::Tag { house, form };
     }
 
     pub(super) fn start_tag_edit(&mut self, house: HouseId, line: Form, id: TagId) {
@@ -570,8 +608,8 @@ impl State {
         self.notice = None;
         self.page = Page::Tag {
             house,
-            line,
             form: TagForm::Edit {
+                line,
                 tag: id,
                 ask: Ask::Nothing,
             },
@@ -579,7 +617,7 @@ impl State {
     }
 
     pub(super) fn save_tag(&mut self) {
-        let Page::Tag { house, line, form } = self.page else {
+        let Page::Tag { house, form } = self.page else {
             return;
         };
         self.tag.tried = true;
@@ -588,13 +626,19 @@ impl State {
             return;
         }
         match form {
-            TagForm::Add => {
+            TagForm::Add { line } => {
                 if let Some(Applied::TagAdded(id)) = self.apply(Action::AddTag(tag)) {
                     self.line.tags.insert(id);
                     self.back_to_line(house, line);
                 }
             }
-            TagForm::Edit { tag: id, .. } => {
+            TagForm::AddToHighlight => {
+                if let Some(Applied::TagAdded(id)) = self.apply(Action::AddTag(tag)) {
+                    self.show_lines(house);
+                    self.find.highlight(id);
+                }
+            }
+            TagForm::Edit { line, tag: id, .. } => {
                 if self.apply(Action::EditTag(id, tag)).is_some() {
                     self.show_tags(house, line);
                 }
@@ -605,8 +649,7 @@ impl State {
     pub(super) fn delete_tag(&mut self) {
         let Page::Tag {
             house,
-            line,
-            form: TagForm::Edit { tag: id, .. },
+            form: TagForm::Edit { line, tag: id, .. },
         } = self.page
         else {
             return;
@@ -623,6 +666,7 @@ impl State {
             return;
         }
         self.line.tags.remove(&id);
+        self.find.forget(id);
         match self
             .store()
             .is_some_and(|s| s.ledger().tags().next().is_some())

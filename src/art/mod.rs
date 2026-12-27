@@ -43,6 +43,8 @@ pub enum Icon {
     Trash,
     Car,
     Close,
+    Search,
+    Highlighter,
 }
 
 pub fn house(look: HouseLook, frame: Frame) -> El {
@@ -66,6 +68,12 @@ pub fn icon(icon: Icon, color: Color) -> El {
         }
         Icon::Car => "M4 16 V12 L6.5 7.5 H17.5 L20 12 V16 Z M7 16 V18.5 M17 16 V18.5 M4 12 H20",
         Icon::Close => "M7 7 L17 17 M17 7 L7 17",
+        Icon::Search => {
+            "M17 10.5 C17 14.1 14.1 17 10.5 17 C6.9 17 4 14.1 4 10.5 C4 6.9 6.9 4 10.5 4 C14.1 4 17 6.9 17 10.5 Z M15.2 15.2 L20 20"
+        }
+        Icon::Highlighter => {
+            "M9 11 L16.5 3.5 L20.5 7.5 L13 15 Z M9 11 L7.5 14.5 L9.5 16.5 L13 15 M7.5 15.5 L5.5 18 H8.5 M4 21.5 H20"
+        }
     };
     let mut pen = Pen::new(Affine::IDENTITY);
     pen.stroke(d, 2.2, color);

@@ -4,9 +4,11 @@ mod add_heading;
 mod add_house;
 mod add_line;
 mod book;
+mod chips;
 mod draft;
 mod entry;
 mod every_line;
+mod find;
 mod fixture;
 mod houses;
 mod opening;
@@ -58,7 +60,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Heading { house, form } => add_heading::view(state, store, house, form),
         Page::Tags { house, line } => tags::list(state, store, house, line),
         Page::Tag { form, .. } => tags::form(state, store, form),
-        Page::Lines { house } => every_line::view(state, store, house),
+        Page::Lines { house } => every_line::view(state, cx, store, house),
     }
 }
 

@@ -5,7 +5,7 @@ use super::fixture::{self, Fill};
 use super::opening::{self, Opened, Opener};
 use super::state::{Ask, Back, Form, Page, Payees, State};
 use super::words;
-use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId};
+use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId, TagId, Wanted};
 use crate::store::{OpenError, Store};
 
 pub(super) type Scene = (&'static str, fn(&mut State));
@@ -314,6 +314,48 @@ pub(super) const ALL: &[Scene] = &[
         let house = load(s, Fill::Tagged);
         lines(s, house);
     }),
+    ("find-untouched", |s| find(s, "", &[])),
+    ("find-search", |s| find(s, "joe's birch", &[])),
+    ("find-tag", |s| {
+        find(s, "", &[("Undecided", Wanted::With)]);
+    }),
+    ("find-combination", |s| {
+        find(
+            s,
+            "deck",
+            &[
+                ("Undecided", Wanted::With),
+                ("Kitchen study", Wanted::With),
+                ("Tools", Wanted::Without),
+            ],
+        );
+    }),
+    ("find-untagged", |s| {
+        find(s, "", &[]);
+        s.find.press_untagged();
+    }),
+    ("find-nothing", |s| find(s, "marble fountain", &[])),
+    ("find-long-name", |s| {
+        find(
+            s,
+            "",
+            &[(
+                "Might come back from the insurance after the storm",
+                Wanted::With,
+            )],
+        );
+    }),
+    ("find-deep", |s| {
+        find(s, "", &[]);
+        s.find.scrolled().set(4300.0);
+        s.find.hold_place();
+    }),
+    ("highlight-pick", |s| {
+        find(s, "", &[]);
+        s.find.pick_up();
+    }),
+    ("highlight-lines", |s| highlight(s, "Undecided", "")),
+    ("highlight-found", |s| highlight(s, "Undecided", "tile")),
     ("open-failed", |s| {
         s.book = Opened::Failed(words::open_problem(&OpenError::AlreadyOpen(PathBuf::from(
             "/home/someone/.local/share/black-phoebe",
@@ -342,6 +384,32 @@ fn lines(state: &mut State, house: Option<HouseId>) {
     if let Some(house) = house {
         state.show_lines(house);
     }
+}
+
+fn find(state: &mut State, words: &str, tags: &[(&str, Wanted)]) {
+    let house = load(state, Fill::Full);
+    lines(state, house);
+    state.find.search.replace_text(words);
+    for (name, wanted) in tags {
+        if let Some(tag) = tag_named(state, name) {
+            state.find.press_tag(tag);
+            state.find.want(tag, *wanted);
+        }
+    }
+}
+
+fn highlight(state: &mut State, name: &str, words: &str) {
+    find(state, words, &[]);
+    if let Some(tag) = tag_named(state, name) {
+        state.find.highlight(tag);
+    }
+}
+
+fn tag_named(state: &State, name: &str) -> Option<TagId> {
+    state
+        .store()
+        .and_then(|store| store.ledger().tags().find(|(_, tag)| tag.name == name))
+        .map(|(id, _)| id)
 }
 
 fn find_line(state: &State, wanted: fn(&Line) -> bool) -> Option<LineId> {
@@ -389,11 +457,7 @@ fn make_tag(state: &mut State, name: &str) {
 
 fn edit_tag(state: &mut State, name: &str) {
     let house = load(state, Fill::Tagged);
-    let tag = state
-        .store()
-        .and_then(|store| store.ledger().tags().find(|(_, tag)| tag.name == name))
-        .map(|(id, _)| id);
-    if let (Some(house), Some(tag)) = (house, tag) {
+    if let (Some(house), Some(tag)) = (house, tag_named(state, name)) {
         state.start_line(house);
         state.start_tag_edit(house, Form::Add { ask: Ask::Nothing }, tag);
     }
