@@ -241,6 +241,7 @@ impl State {
             self.find.hold_place();
         }
         self.line = LineDraft::from_line(&line);
+        self.line.focus_amount();
         self.page = Page::Line {
             house: line.house,
             form: Form::Edit {
@@ -467,7 +468,7 @@ impl State {
         self.notice = None;
         self.done = None;
         self.line = LineDraft::default();
-        self.line.amount.focused = true;
+        self.line.focus_amount();
         self.page = Page::Line {
             house,
             form: Form::Add { ask: Ask::Nothing },

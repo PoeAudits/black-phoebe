@@ -18,9 +18,19 @@ pub(super) enum Kind {
     Miles,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum AmountPick {
+    #[default]
+    Away,
+    Whole,
+    Pressed,
+    Caret,
+}
+
 #[derive(Default)]
 pub(super) struct LineDraft {
     pub(super) amount: TextEdit,
+    amount_pick: AmountPick,
     pub(super) kind: Kind,
     pub(super) payee: TextEdit,
     pub(super) date: TextEdit,
@@ -129,6 +139,7 @@ impl LineDraft {
         };
         LineDraft {
             amount: TextEdit::new(amount),
+            amount_pick: AmountPick::Away,
             kind,
             payee: TextEdit::new(line.payee.clone()),
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
@@ -138,6 +149,43 @@ impl LineDraft {
             every_tag: false,
             tried: false,
         }
+    }
+
+    fn pick_whole_amount(&mut self) {
+        self.amount.set_selection(0, self.amount.text.len());
+    }
+
+    pub(super) fn focus_amount(&mut self) {
+        self.amount.focused = true;
+        self.amount_focused(true);
+    }
+
+    pub(super) fn amount_focused(&mut self, focused: bool) {
+        self.amount_pick = match (focused, self.amount_pick) {
+            (false, _) => AmountPick::Away,
+            (true, AmountPick::Pressed) => AmountPick::Pressed,
+            (true, AmountPick::Away | AmountPick::Whole | AmountPick::Caret) => AmountPick::Whole,
+        };
+        if focused {
+            self.pick_whole_amount();
+        }
+    }
+
+    pub(super) fn amount_pressed(&mut self) {
+        self.amount_pick = match self.amount_pick {
+            AmountPick::Away | AmountPick::Whole => AmountPick::Pressed,
+            AmountPick::Pressed | AmountPick::Caret => AmountPick::Caret,
+        };
+    }
+
+    pub(super) fn amount_caret_moved(&mut self) {
+        if self.amount_pick == AmountPick::Pressed && self.amount.anchor == self.amount.focus {
+            self.pick_whole_amount();
+        }
+    }
+
+    pub(super) fn amount_typed(&mut self) {
+        self.amount_pick = AmountPick::Caret;
     }
 
     fn money(&self) -> Result<Money, LineDraftError> {

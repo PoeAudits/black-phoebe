@@ -148,7 +148,21 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .align_y(Align::Center)
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
-                        .on_edit(|s: &mut State| &mut s.line.amount),
+                        .on_edit(|s: &mut State| &mut s.line.amount)
+                        .on_focus_change(|s: &mut State, focused, _| {
+                            s.line.amount_focused(focused);
+                        })
+                        .on_any_press(|s: &mut State, _, at, _| {
+                            if (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y) {
+                                s.line.amount_pressed();
+                            }
+                        })
+                        .on_input_selection(|s: &mut State, _| s.line.amount_caret_moved())
+                        .on_input_change(|s: &mut State, _| s.line.amount_typed())
+                        .on_input_key(|s: &mut State, _, _| {
+                            s.line.amount_typed();
+                            false
+                        }),
                 )
                 .children(miles.then(|| text("miles").font(look::HEADING).color(INK_3.color()))),
         )

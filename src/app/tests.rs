@@ -1830,3 +1830,102 @@ fn the_mark_lines_script_marks_three_lines_and_unmarks_one() {
     assert_eq!(tagged("unmarked"), ["Corner Hardware", "Sample Paint"]);
     assert!(play("mark-lines").shows("highlight"));
 }
+
+fn type_words(rt: &mut Runtime<State>, words: &str) {
+    for c in words.chars() {
+        press(rt, Key::Text(c.to_string()));
+    }
+    settle(rt);
+}
+
+fn press(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(0.02);
+}
+
+fn click_across(rt: &mut Runtime<State>, key: &str, part: f32) {
+    let [x, y, w, h] = rect(rt, key);
+    let (x, y) = (x + w * part, y + h / 2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 1.0, y);
+    rt.pointer_up(x + 1.0, y);
+    settle(rt);
+    rt.frame(1.0);
+}
+
+fn money(cents: i64) -> Amount {
+    Amount::Money(Money::from_cents(cents).unwrap())
+}
+
+#[test]
+fn typing_as_soon_as_a_line_opens_replaces_its_amount() {
+    let (mut rt, id) = opened_line("Paint");
+    type_words(&mut rt, "48500");
+    assert_eq!(rt.state.line.amount.text, "48500");
+    tap(&mut rt, "save");
+    assert_eq!(stored_line(&rt, id).amount, money(4_850_000));
+}
+
+#[test]
+fn typing_after_one_click_anywhere_in_the_amount_replaces_it() {
+    for part in [0.01, 0.1, 0.2, 0.4, 0.5, 0.9] {
+        let (mut rt, id) = opened_line("Paint");
+        click_across(&mut rt, "amount", part);
+        type_words(&mut rt, "48500");
+        assert_eq!(rt.state.line.amount.text, "48500", "clicked at {part}");
+        tap(&mut rt, "save");
+        assert_eq!(stored_line(&rt, id).amount, money(4_850_000));
+    }
+}
+
+#[test]
+fn a_second_click_in_the_amount_changes_one_digit() {
+    let (mut rt, _) = opened_line("Paint");
+    let before = rt.state.line.amount.text.clone();
+    click_across(&mut rt, "amount", 0.01);
+    click_across(&mut rt, "amount", 0.01);
+    press(&mut rt, Key::Delete);
+    type_words(&mut rt, "9");
+    assert_eq!(rt.state.line.amount.text, format!("9{}", &before[1..]));
+}
+
+#[test]
+fn an_arrow_key_after_opening_a_line_changes_one_digit() {
+    for clicks in [0, 1] {
+        let (mut rt, _) = opened_line("Paint");
+        let before = rt.state.line.amount.text.clone();
+        for _ in 0..clicks {
+            click_across(&mut rt, "amount", 0.5);
+        }
+        press(&mut rt, Key::Left);
+        type_words(&mut rt, "9");
+        assert_eq!(rt.state.line.amount.text, format!("9{before}"));
+    }
+}
+
+#[test]
+fn coming_back_to_the_amount_from_another_box_replaces_it() {
+    let (mut rt, _) = opened_line("Paint");
+    tap(&mut rt, "payee");
+    click_across(&mut rt, "amount", 0.1);
+    type_words(&mut rt, "48500");
+    assert_eq!(rt.state.line.amount.text, "48500");
+    tap(&mut rt, "payee");
+    rt.update(|_, tx| tx.focus("amount", true));
+    settle(&mut rt);
+    type_words(&mut rt, "49000");
+    assert_eq!(rt.state.line.amount.text, "49000");
+}
+
+#[test]
+fn a_pause_while_typing_an_amount_keeps_what_is_typed() {
+    let (mut rt, _) = opened_line("Paint");
+    click_across(&mut rt, "amount", 0.5);
+    type_words(&mut rt, "485");
+    rt.frame(5.0);
+    type_words(&mut rt, "00");
+    assert_eq!(rt.state.line.amount.text, "48500");
+}
