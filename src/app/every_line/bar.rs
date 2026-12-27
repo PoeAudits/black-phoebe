@@ -394,7 +394,7 @@ fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &T
                     .max_lines(1),
                 )
                 .child(
-                    text(detail)
+                    text(words::with_miles(detail, shown.miles()))
                         .key("shown-lines")
                         .font(look::SMALL)
                         .color(INK_2.color())

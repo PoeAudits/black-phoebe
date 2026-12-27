@@ -149,7 +149,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(words::lines(sub.lines))
+                    text(words::with_miles(words::lines(sub.lines), sub.miles))
                         .key("count")
                         .font(look::SMALL)
                         .color(ink)

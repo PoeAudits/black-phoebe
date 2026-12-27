@@ -52,6 +52,13 @@ pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
 }
 
+pub fn with_miles(said: String, miles: Miles) -> String {
+    match miles.tenths() {
+        0 => said,
+        _ => format!("{said} · {miles} kept apart"),
+    }
+}
+
 pub fn total_of(shown: usize) -> String {
     match shown {
         1 => "Total of this 1 line ".to_owned(),

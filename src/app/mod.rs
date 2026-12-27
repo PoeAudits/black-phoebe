@@ -27,7 +27,7 @@ use state::Page;
 #[cfg(test)]
 use crate::ledger::{
     Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
-    Money, TagId,
+    Miles, Money, TagId,
 };
 #[cfg(test)]
 use crate::store::Store;

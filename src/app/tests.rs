@@ -4,8 +4,8 @@ use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{
     Amount, Ask, Back, Colour, Date, Drawing, Fill, Filter, Form, Heading, HeadingForm, HeadingId,
-    HouseId, LONG_NOTE, Ledger, Line, LineId, Money, Opened, Opener, Page, State, Store, TagForm,
-    TagId, app, close_request, scenes, spec, words,
+    HouseId, LONG_NOTE, Ledger, Line, LineId, Miles, Money, Opened, Opener, Page, State, Store,
+    TagForm, TagId, app, close_request, scenes, spec, words,
 };
 
 fn runtime(fill: Fill) -> (Runtime<State>, Option<HouseId>) {
@@ -1530,6 +1530,19 @@ fn total_of_rows(rt: &Runtime<State>, rows: &BTreeSet<String>) -> String {
     Money::from_cents(cents).unwrap().to_string()
 }
 
+fn miles_of_rows(rt: &Runtime<State>, rows: &BTreeSet<String>) -> Miles {
+    let store = rt.state.store().unwrap();
+    store
+        .ledger()
+        .lines(&Filter::default())
+        .filter(|(id, _)| rows.contains(&words::key("line", *id)))
+        .filter_map(|(_, line)| match line.amount {
+            Amount::Money(_) => None,
+            Amount::Miles(miles) => Some(miles),
+        })
+        .sum()
+}
+
 fn scrolled_to(rt: &Runtime<State>) -> f32 {
     rect(rt, "every-line")[1] - rect(rt, "rows")[1]
 }
@@ -1610,7 +1623,10 @@ fn the_total_and_its_label_are_those_of_the_lines_shown() {
         );
         assert_eq!(
             shown_text(&rt, "shown-lines").unwrap(),
-            format!("Showing {} of 300 lines {said}", rows.len())
+            words::with_miles(
+                format!("Showing {} of 300 lines {said}", rows.len()),
+                miles_of_rows(&rt, &rows)
+            )
         );
     };
     let (base, _) = every_line_of(Fill::Full);
@@ -1647,6 +1663,29 @@ fn the_total_and_its_label_are_those_of_the_lines_shown() {
     tap(&mut rt, "show-all");
     assert_eq!(rows_shown(&rt), every);
     assert_eq!(shown_text(&rt, "shown-total").unwrap(), basis);
+}
+
+#[test]
+fn miles_among_the_lines_shown_are_said_to_be_kept_apart() {
+    let (mut rt, _) = every_line_of(Fill::Full);
+    assert_eq!(
+        shown_text(&rt, "shown-lines").unwrap(),
+        "300 lines · 58.7 mi kept apart"
+    );
+    type_into(&mut rt, "find-words", "18.4 mi");
+    assert_eq!(
+        shown_text(&rt, "shown-total").unwrap(),
+        "Total of this 1 line $0.00"
+    );
+    assert_eq!(
+        shown_text(&rt, "shown-lines").unwrap(),
+        "Showing 1 of 300 lines that say \u{201c}18.4 mi\u{201d} · 18.4 mi kept apart"
+    );
+    worded(&rt, "1 line · 18.4 mi kept apart");
+    tap(&mut rt, "clear-words");
+    type_into(&mut rt, "find-words", "harbor");
+    assert!(!rows_shown(&rt).is_empty());
+    assert!(!texts(&rt).iter().any(|said| said.contains("kept apart")));
 }
 
 #[test]
