@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use rune::TextEdit;
 
 use super::words;
@@ -5,7 +7,7 @@ use super::words;
 use crate::ledger::{Action, Applied, House, Ledger};
 use crate::ledger::{
     Amount, Colour, Date, Drawing, Heading, HeadingId, HouseId, Line, Miles, MilesError, Money,
-    MoneyError, TypedDateError,
+    MoneyError, Tag, TagId, TypedDateError,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,6 +26,8 @@ pub(super) struct LineDraft {
     pub(super) date: TextEdit,
     pub(super) note: TextEdit,
     pub(super) heading: Option<HeadingId>,
+    pub(super) tags: BTreeSet<TagId>,
+    pub(super) every_tag: bool,
     pub(super) tried: bool,
 }
 
@@ -65,6 +69,36 @@ impl HeadingDraft {
     }
 }
 
+pub(super) struct TagDraft {
+    pub(super) name: TextEdit,
+    pub(super) colour: Colour,
+    pub(super) tried: bool,
+}
+
+impl TagDraft {
+    pub(super) fn new(colour: Colour) -> TagDraft {
+        TagDraft {
+            name: TextEdit::default(),
+            colour,
+            tried: false,
+        }
+    }
+
+    pub(super) fn from_tag(tag: &Tag) -> TagDraft {
+        TagDraft {
+            name: TextEdit::new(tag.name.clone()),
+            ..TagDraft::new(tag.colour)
+        }
+    }
+
+    pub(super) fn tag(&self) -> Tag {
+        Tag {
+            name: self.name.text.trim().to_owned(),
+            colour: self.colour,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct HouseDraft {
     pub(super) name: TextEdit,
@@ -100,6 +134,8 @@ impl LineDraft {
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
             note: TextEdit::new(line.note.clone()),
             heading: Some(line.heading),
+            tags: line.tags.clone(),
+            every_tag: false,
             tried: false,
         }
     }
@@ -121,6 +157,7 @@ impl LineDraft {
             .iter()
             .any(|field| !field.text.trim().is_empty())
             || self.heading.is_some()
+            || !self.tags.is_empty()
     }
 
     pub(super) fn shown_kind(&self) -> Kind {
@@ -153,6 +190,7 @@ impl LineDraft {
             payee: self.payee.text.trim().to_owned(),
             date,
             note: self.note.text.trim().to_owned(),
+            tags: self.tags.clone(),
         })
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -5,8 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::format;
 use crate::ledger::{
-    Action, ActionError, Amount, Applied, Colour, Date, DateError, Drawing, Heading, HeadingId,
-    House, HouseId, Ledger, Line, Miles, Money, MoneyError,
+    Action, ActionError, Amount, Applied, Colour, Date, DateError, Drawing, Filter, Heading,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Tag,
 };
 use crate::store::{self, ApplyError, OpenError, Store};
 
@@ -30,6 +31,7 @@ pub(super) enum Fill {
     One,
     Credits,
     Headings(usize),
+    Tagged,
 }
 
 const MORE_HEADINGS: [&str; 12] = [
@@ -45,6 +47,20 @@ const MORE_HEADINGS: [&str; 12] = [
     "Landscaping",
     "Cleaning",
     "Moving",
+];
+
+const TAGS: [(&str, Colour); 8] = [
+    ("Undecided", Colour::Yellow),
+    ("Kitchen study", Colour::Green),
+    ("Ask the county", Colour::Pink),
+    ("Tools", Colour::Blue),
+    ("Rental half", Colour::Purple),
+    (
+        "Might come back from the insurance after the storm",
+        Colour::Orange,
+    ),
+    ("Paid in cash", Colour::Teal),
+    ("Shared", Colour::Grey),
 ];
 
 pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
@@ -115,6 +131,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
         Fill::Long => long(&mut ledger)?,
         Fill::One => one(&mut ledger)?,
         Fill::Credits => credits(&mut ledger)?,
+        Fill::Tagged => tagged(&mut ledger)?,
         Fill::Headings(count) => headings(&mut ledger, count)?,
     };
     let book = path.join(store::BOOK);
@@ -176,6 +193,7 @@ fn put(ledger: &mut Ledger, house: HouseId, row: Row<Amount>) -> Result<(), Fixt
         payee: payee.to_owned(),
         date: date.map(|(y, m, d)| Date::new(y, m, d)).transpose()?,
         note: note.to_owned(),
+        tags: BTreeSet::new(),
     };
     ledger.apply(Action::AddLine {
         line,
@@ -532,4 +550,42 @@ fn many(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
         )?;
     }
     Ok(vec![finch, cedar, wren, pike])
+}
+
+fn tagged(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
+    let opened = many(ledger)?;
+    let mut tags = Vec::new();
+    for (name, colour) in TAGS {
+        let tag = Tag {
+            name: name.to_owned(),
+            colour,
+        };
+        let Applied::TagAdded(id) = ledger.apply(Action::AddTag(tag))? else {
+            return Err(FixtureError::Unexpected);
+        };
+        tags.push(id);
+    }
+    for (note, picked) in [
+        ("Paint", &[0_usize][..]),
+        ("Caulk", &[0, 1]),
+        ("Deck boards", &[5]),
+        ("Returned nails", &[1, 2, 3]),
+        ("Shingles", &[0, 1, 2, 3, 4, 5, 6, 7]),
+        ("To the county office", &[2, 7]),
+        ("New roof", &[3]),
+        ("Porch steps", &[1, 4, 6]),
+        ("Kitchen sink", &[5, 0, 2]),
+        ("Points", &[2]),
+        ("Half year", &[6, 7]),
+    ] {
+        let found = ledger
+            .lines(&Filter::default())
+            .find(|(_, line)| line.note == note)
+            .map(|(id, line)| (id, line.clone()));
+        if let Some((id, mut line)) = found {
+            line.tags = picked.iter().map(|&at| tags[at]).collect();
+            ledger.apply(Action::EditLine(id, line))?;
+        }
+    }
+    Ok(opened)
 }

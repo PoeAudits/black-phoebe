@@ -1,10 +1,12 @@
+use std::collections::BTreeSet;
+
 use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
     Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Paid,
-    TypedDateError, person,
+    Tag, TagId, TypedDateError, person,
 };
 
 fn four_digit_year_date() -> impl Strategy<Value = Date> {
@@ -154,6 +156,7 @@ fn line(house: HouseId, heading: HeadingId, amount: Amount, payee: &str) -> Line
         payee: payee.to_owned(),
         date: None,
         note: String::new(),
+        tags: BTreeSet::new(),
     }
 }
 
@@ -663,4 +666,93 @@ proptest! {
             prop_assert_eq!(Date::try_from(jiff::civil::Date::from(date)), Ok(date));
         }
     }
+}
+
+fn tag(name: &str) -> Tag {
+    Tag {
+        name: name.to_owned(),
+        colour: Colour::Yellow,
+    }
+}
+
+fn add_tag(ledger: &mut Ledger, name: &str) -> TagId {
+    match ledger.apply(Action::AddTag(tag(name))) {
+        Ok(Applied::TagAdded(id)) => id,
+        other => panic!("expected a new tag, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_new_ledger_has_no_tags() {
+    assert_eq!(Ledger::default().tags().count(), 0);
+}
+
+#[test]
+fn a_tag_can_keep_its_name_but_not_take_another_tags() {
+    let mut ledger = Ledger::default();
+    let first = add_tag(&mut ledger, "Undecided");
+    let second = add_tag(&mut ledger, "Shared");
+    let respelled = ledger.apply(Action::EditTag(first, tag(" UNDECIDED ")));
+    assert_eq!(respelled, Ok(Applied::TagEdited(first)));
+    assert_eq!(ledger.tag(first), Some(&tag("UNDECIDED")));
+    let before = ledger.clone();
+    assert_eq!(
+        ledger.apply(Action::EditTag(second, tag("undecided"))),
+        Err(ActionError::Breaks(CheckError::TagsShareName {
+            first,
+            second
+        }))
+    );
+    assert_eq!(ledger, before);
+}
+
+#[test]
+fn a_tag_needs_a_name_when_added_or_edited() {
+    let mut ledger = Ledger::default();
+    let id = add_tag(&mut ledger, "Undecided");
+    let before = ledger.clone();
+    for action in [Action::AddTag(tag("  ")), Action::EditTag(id, tag(""))] {
+        assert!(matches!(
+            ledger.apply(action),
+            Err(ActionError::Breaks(CheckError::BlankTagName(_)))
+        ));
+        assert_eq!(ledger, before);
+    }
+}
+
+#[test]
+fn a_tag_that_is_not_in_the_book_is_refused_everywhere() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    let gone = add_tag(&mut ledger, "Undecided");
+    assert!(ledger.apply(Action::DeleteTag(gone)).is_ok());
+    let before = ledger.clone();
+    for action in [
+        Action::EditTag(gone, tag("Shared")),
+        Action::DeleteTag(gone),
+    ] {
+        assert_eq!(ledger.apply(action), Err(ActionError::NoSuchTag(gone)));
+    }
+    let tagged = Line {
+        tags: BTreeSet::from([gone]),
+        ..line(house, labor, Amount::Money(money(100)), "Marco")
+    };
+    assert!(matches!(
+        ledger.apply(adding(tagged)),
+        Err(ActionError::Breaks(CheckError::LineWithUnknownTag { tag, .. })) if tag == gone
+    ));
+    assert_eq!(ledger, before);
+}
+
+#[test]
+fn a_new_tag_starts_in_a_colour_no_other_tag_has_until_all_are_used() {
+    let mut ledger = Ledger::default();
+    for n in 0..Colour::ALL.len() {
+        let colour = ledger.unused_tag_colour();
+        assert!(ledger.tags().all(|(_, t)| t.colour != colour));
+        let name = format!("tag {n}");
+        assert!(ledger.apply(Action::AddTag(Tag { name, colour })).is_ok());
+    }
+    assert_eq!(ledger.unused_tag_colour(), Colour::Yellow);
 }

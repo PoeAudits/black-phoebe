@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
 use proptest::sample::select;
 
 use super::{
     Action, Amount, Applied, Colour, Drawing, Heading, HeadingDraft, HeadingId, House, HouseId,
-    Kind, Ledger, Line, LineDraft, LineDraftError, Miles, Money,
+    Kind, Ledger, Line, LineDraft, LineDraftError, Miles, Money, Tag, TagDraft, TagId,
 };
 
 fn house_and_heading() -> (HouseId, HeadingId) {
@@ -24,7 +26,26 @@ fn house_and_heading() -> (HouseId, HeadingId) {
     (house, heading)
 }
 
+fn tag_id() -> TagId {
+    let Ok(Applied::TagAdded(id)) = Ledger::default().apply(Action::AddTag(Tag {
+        name: "Undecided".to_owned(),
+        colour: Colour::Yellow,
+    })) else {
+        panic!("the tag was not added");
+    };
+    id
+}
+
 proptest! {
+    #[test]
+    fn a_tag_opened_for_editing_is_unchanged_until_he_changes_it(
+        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
+        colour in select(Colour::ALL.to_vec()),
+    ) {
+        let tag = Tag { name, colour };
+        prop_assert_eq!(TagDraft::from_tag(&tag).tag(), tag);
+    }
+
     #[test]
     fn a_heading_opened_for_editing_is_unchanged_until_he_changes_it(
         name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
@@ -71,11 +92,20 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
         payee: "Ollie Pratt".to_owned(),
         date: None,
         note: "Gutters".to_owned(),
+        tags: BTreeSet::from([tag_id()]),
     };
     let draft = LineDraft::from_line(&line);
     assert_eq!(draft.kind, Kind::Miles);
     assert!(draft.typed());
     assert_eq!(draft.line(house), Ok(line));
+}
+
+#[test]
+fn a_draft_with_only_a_tag_counts_as_typed() {
+    let mut draft = LineDraft::default();
+    assert!(!draft.typed());
+    draft.tags.insert(tag_id());
+    assert!(draft.typed());
 }
 
 #[test]

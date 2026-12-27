@@ -2,10 +2,11 @@ use black_phoebe::format::{self, DecodeError};
 use black_phoebe::ledger::CheckError;
 
 const BOOK: &str = r#"{"app": "black-phoebe", "version": 1, "ledger": {
-    "next_id": 4,
+    "next_id": 6,
     "headings": {"1": {"name": "Labor", "colour": "red", "drawing": "hammer"}},
+    "tags": {"4": {"name": "Undecided", "colour": "yellow"}, "5": {"name": "Shared", "colour": "pink"}},
     "houses": {"2": {"name": "15 Willow Lane", "town": "Springfield"}},
-    "lines": {"3": {"house": 2, "heading": 1, "amount": {"cents": 100}, "payee": "", "date": null, "note": "", "added": "2026-03-09"}}
+    "lines": {"3": {"house": 2, "heading": 1, "amount": {"cents": 100}, "payee": "", "date": null, "note": "", "tags": [4], "added": "2026-03-09"}}
 }}"#;
 
 #[test]
@@ -52,6 +53,14 @@ fn each_kind_of_bad_file_has_its_own_error() {
         Some(DecodeError::BadShape(_))
     ));
     assert!(matches!(
+        decode(&BOOK.replace("\"tags\": [4], ", "")),
+        Some(DecodeError::BadShape(_))
+    ));
+    assert!(matches!(
+        decode(&BOOK.replace("\"yellow\"", "\"mauve\"")),
+        Some(DecodeError::BadShape(_))
+    ));
+    assert!(matches!(
         decode(&BOOK.replace("{\"cents\": 100}", "{\"cents\": 100000000000001}")),
         Some(DecodeError::BadShape(_))
     ));
@@ -64,8 +73,8 @@ fn a_book_that_breaks_a_rule_names_the_rule() {
         _ => None,
     };
     assert!(matches!(
-        broken("\"next_id\": 4", "\"next_id\": 3"),
-        Some(CheckError::IdNotBelowNext { id: 3, next: 3 })
+        broken("\"next_id\": 6", "\"next_id\": 5"),
+        Some(CheckError::IdNotBelowNext { id: 5, next: 5 })
     ));
     assert!(matches!(
         broken("\"3\": {\"house\"", "\"2\": {\"house\""),
@@ -86,5 +95,17 @@ fn a_book_that_breaks_a_rule_names_the_rule() {
     assert!(matches!(
         broken("\"heading\": 1", "\"heading\": 2"),
         Some(CheckError::LineWithoutHeading { .. })
+    ));
+    assert!(matches!(
+        broken("\"Undecided\"", "\" \""),
+        Some(CheckError::BlankTagName(_))
+    ));
+    assert!(matches!(
+        broken("\"Undecided\"", "\" SHARED\""),
+        Some(CheckError::TagsShareName { .. })
+    ));
+    assert!(matches!(
+        broken("\"tags\": [4]", "\"tags\": [1]"),
+        Some(CheckError::LineWithUnknownTag { .. })
     ));
 }

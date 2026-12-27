@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 
 use black_phoebe::ledger::{
     Action, Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, House, HouseId, Ledger,
-    Line, LineId, Miles, Money,
+    Line, LineId, Miles, Money, Tag, TagId,
 };
 use proptest::arbitrary::any;
 use proptest::collection::vec;
@@ -24,8 +25,17 @@ pub enum Step {
     Open(Pick<HouseId>),
     AddHeading(Heading),
     EditHeading(Pick<HeadingId>, Heading),
-    AddLine(Pick<HouseId>, Pick<HeadingId>, Line, Date),
-    EditLine(Pick<LineId>, Pick<HouseId>, Pick<HeadingId>, Line),
+    AddTag(Tag),
+    EditTag(Pick<TagId>, Tag),
+    DeleteTag(Pick<TagId>),
+    AddLine(Pick<HouseId>, Pick<HeadingId>, Vec<Pick<TagId>>, Line, Date),
+    EditLine(
+        Pick<LineId>,
+        Pick<HouseId>,
+        Pick<HeadingId>,
+        Vec<Pick<TagId>>,
+        Line,
+    ),
     DeleteLine(Pick<LineId>),
 }
 
@@ -33,6 +43,12 @@ impl Step {
     pub fn action(&self, ledger: &Ledger) -> Action {
         let houses = || ledger.houses().map(|(id, _)| id).collect::<Vec<_>>();
         let headings = || ledger.headings().map(|(id, _)| id).collect::<Vec<_>>();
+        let tags = || ledger.tags().map(|(id, _)| id).collect::<Vec<_>>();
+        let chosen = |picks: &[Pick<TagId>]| {
+            let tags = tags();
+            let known = picks.iter().filter(|_| !tags.is_empty());
+            known.map(|pick| resolve(pick, &tags)).collect()
+        };
         let lines = || line_ids(ledger);
         match self {
             Step::AddHouse(house) => Action::AddHouse(house.clone()),
@@ -41,19 +57,24 @@ impl Step {
             Step::EditHeading(id, heading) => {
                 Action::EditHeading(resolve(id, &headings()), heading.clone())
             }
-            Step::AddLine(house, heading, line, added) => Action::AddLine {
+            Step::AddTag(tag) => Action::AddTag(tag.clone()),
+            Step::EditTag(id, tag) => Action::EditTag(resolve(id, &tags()), tag.clone()),
+            Step::DeleteTag(id) => Action::DeleteTag(resolve(id, &tags())),
+            Step::AddLine(house, heading, picks, line, added) => Action::AddLine {
                 line: Line {
                     house: resolve(house, &houses()),
                     heading: resolve(heading, &headings()),
+                    tags: chosen(picks),
                     ..line.clone()
                 },
                 added: *added,
             },
-            Step::EditLine(id, house, heading, line) => Action::EditLine(
+            Step::EditLine(id, house, heading, picks, line) => Action::EditLine(
                 resolve(id, &lines()),
                 Line {
                     house: resolve(house, &houses()),
                     heading: resolve(heading, &headings()),
+                    tags: chosen(picks),
                     ..line.clone()
                 },
             ),
@@ -91,8 +112,11 @@ pub fn step() -> impl Strategy<Value = Step> {
         1 => pick().prop_map(Step::Open),
         2 => heading().prop_map(Step::AddHeading),
         1 => (pick(), heading()).prop_map(|(id, heading)| Step::EditHeading(id, heading)),
-        6 => (pick(), pick(), line(), date()).prop_map(|(house, heading, line, added)| Step::AddLine(house, heading, line, added)),
-        2 => (pick(), pick(), pick(), line()).prop_map(|(id, house, heading, line)| Step::EditLine(id, house, heading, line)),
+        2 => tag().prop_map(Step::AddTag),
+        1 => (pick(), tag()).prop_map(|(id, tag)| Step::EditTag(id, tag)),
+        1 => pick().prop_map(Step::DeleteTag),
+        6 => (pick(), pick(), vec(pick(), 0..4), line(), date()).prop_map(|(house, heading, tags, line, added)| Step::AddLine(house, heading, tags, line, added)),
+        2 => (pick(), pick(), pick(), vec(pick(), 0..4), line()).prop_map(|(id, house, heading, tags, line)| Step::EditLine(id, house, heading, tags, line)),
         1 => pick().prop_map(Step::DeleteLine),
     ]
 }
@@ -131,6 +155,14 @@ fn heading() -> impl Strategy<Value = Heading> {
         })
 }
 
+fn tag() -> impl Strategy<Value = Tag> {
+    let name = prop_oneof![
+        name(),
+        select(vec!["Undecided", " undecided", "UNDECIDED "]).prop_map(str::to_owned),
+    ];
+    (name, select(Colour::ALL.to_vec())).prop_map(|(name, colour)| Tag { name, colour })
+}
+
 fn line() -> impl Strategy<Value = Line> {
     (
         stranger(),
@@ -147,6 +179,7 @@ fn line() -> impl Strategy<Value = Line> {
             payee,
             date,
             note,
+            tags: BTreeSet::new(),
         })
 }
 

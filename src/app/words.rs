@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::ledger::{
     ActionError, CheckError, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money,
-    MoneyError, TypedDateError,
+    MoneyError, TagId, TypedDateError,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError, SettingsError};
@@ -127,6 +127,29 @@ pub fn missing_heading() -> String {
     "That heading is not in the book any more, so nothing was saved.".to_owned()
 }
 
+pub fn missing_tag() -> String {
+    "That tag is not in the book any more, so nothing was saved.".to_owned()
+}
+
+pub fn delete_tag_question(name: &str, tagged: usize) -> String {
+    match tagged {
+        0 => format!("Delete the tag {name}? No line has it."),
+        1 => format!("Delete the tag {name}? It comes off 1 line. The line stays."),
+        _ => format!("Delete the tag {name}? It comes off {tagged} lines. The lines stay."),
+    }
+}
+
+pub fn deleted_tag(name: &str) -> String {
+    format!("The tag {name} was deleted.")
+}
+
+pub fn tagged(lines: usize) -> String {
+    match lines {
+        0 => "On no lines yet".to_owned(),
+        _ => format!("On {}", self::lines(lines)),
+    }
+}
+
 pub fn also_in_other_houses(others: usize) -> String {
     format!(
         "Also used in {}. It will change there too.",
@@ -174,6 +197,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
             "That house is not in the book any more, so nothing was saved.".to_owned()
         }
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
+        ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
@@ -186,6 +210,11 @@ fn check_problem(error: &CheckError) -> &'static str {
     match error {
         CheckError::BlankHouseName(_) => "The house needs a name.",
         CheckError::BlankHeadingName(_) => "The heading needs a name.",
+        CheckError::BlankTagName(_) => "The tag needs a name.",
+        CheckError::TagsShareName { .. } => "You already have a tag with that name.",
+        CheckError::LineWithUnknownTag { .. } => {
+            "One of the tags is not in the book any more, so nothing was saved."
+        }
         CheckError::LineWithoutHouse { .. }
         | CheckError::LineWithoutHeading { .. }
         | CheckError::IdNotBelowNext { .. }
@@ -255,6 +284,13 @@ impl Numbered for HeadingId {
     type Number = u64;
     fn number(self) -> u64 {
         HeadingId::number(self)
+    }
+}
+
+impl Numbered for TagId {
+    type Number = u64;
+    fn number(self) -> u64 {
+        TagId::number(self)
     }
 }
 

@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use black_phoebe::format;
 use black_phoebe::ledger::{
-    Action, ActionError, Amount, Applied, Date, Filter, Ledger, Line, LineId, Miles,
+    Action, ActionError, Amount, Applied, CheckError, Date, Filter, Ledger, Line, LineId, Miles,
+    Tag,
 };
 use black_phoebe::recent::Recent;
 use black_phoebe::store::Store;
 use common::{line_ids, play, step, steps};
+use proptest::arbitrary::any;
 use proptest::collection::vec;
 
 fn stored_line(ledger: &Ledger, id: LineId) -> Option<Line> {
@@ -57,7 +59,7 @@ proptest! {
                     let changed = before != ledger;
                     match applied {
                         Applied::HouseOpened(_) => prop_assert!(!changed),
-                        Applied::LineEdited(_) => {}
+                        Applied::HeadingEdited(_) | Applied::TagEdited(_) | Applied::LineEdited(_) => {}
                         _ => prop_assert!(changed),
                     }
                 }
@@ -84,6 +86,19 @@ proptest! {
                     let stored = ledger.heading(id).cloned();
                     prop_assert_eq!(stored.as_ref().map(|h| h.name.as_str()), Some(heading.name.trim()));
                     prop_assert_eq!(stored.map(|h| (h.colour, h.drawing)), Some((heading.colour, heading.drawing)));
+                }
+                (Action::AddTag(tag), Applied::TagAdded(id)) => {
+                    let wanted = Tag { name: tag.name.trim().to_owned(), ..tag };
+                    prop_assert_eq!(ledger.tag(id), Some(&wanted));
+                }
+                (Action::EditTag(asked, tag), Applied::TagEdited(id)) => {
+                    prop_assert_eq!(asked, id);
+                    let wanted = Tag { name: tag.name.trim().to_owned(), ..tag };
+                    prop_assert_eq!(ledger.tag(id), Some(&wanted));
+                }
+                (Action::DeleteTag(asked), Applied::TagDeleted(id)) => {
+                    prop_assert_eq!(asked, id);
+                    prop_assert_eq!(ledger.tag(id), None);
                 }
                 (Action::AddLine { line, added }, Applied::LineAdded(id)) => {
                     prop_assert_eq!(ledger.day(id), line.date.or(Some(added)));
@@ -194,6 +209,61 @@ proptest! {
                     was.heading(gone.heading).money.cents() - cents
                 );
             }
+        }
+    }
+
+    #[test]
+    fn editing_or_deleting_a_tag_leaves_every_line_otherwise_unchanged(steps in steps()) {
+        let mut ledger = play(&steps);
+        let tags: Vec<_> = ledger.tags().map(|(id, tag)| (id, tag.clone())).collect();
+        for (id, tag) in tags {
+            let before = ledger.clone();
+            let renamed = Tag { name: format!("{} again and again", tag.name), ..tag };
+            prop_assert_eq!(ledger.apply(Action::EditTag(id, renamed)), Ok(Applied::TagEdited(id)));
+            let everything = Filter::default();
+            prop_assert!(ledger.lines(&everything).eq(before.lines(&everything)));
+            let carrying = before.lines(&everything).filter(|(_, l)| l.tags.contains(&id)).count();
+            prop_assert_eq!(before.lines_tagged(id), carrying);
+            prop_assert_eq!(ledger.apply(Action::DeleteTag(id)), Ok(Applied::TagDeleted(id)));
+            prop_assert_eq!(ledger.lines_tagged(id), 0);
+            prop_assert_eq!(line_ids(&ledger), line_ids(&before));
+            prop_assert_eq!(added_days(&ledger).ok(), added_days(&before).ok());
+            for (line_id, was) in before.lines(&everything) {
+                let mut wanted = was.clone();
+                wanted.tags.remove(&id);
+                prop_assert_eq!(ledger.line(line_id), Some(&wanted));
+            }
+            let houses = before.houses().map(|(house, _)| Filter::house(house));
+            for filter in houses.chain([everything]) {
+                let (now, was) = (ledger.totals(&filter), before.totals(&filter));
+                prop_assert_eq!(now.basis(), was.basis());
+                prop_assert_eq!(now.miles(), was.miles());
+                prop_assert_eq!(now.lines(), was.lines());
+                for (heading, _) in before.headings() {
+                    prop_assert_eq!(now.heading(heading).money, was.heading(heading).money);
+                }
+            }
+        }
+        prop_assert_eq!(ledger.tags().count(), 0);
+    }
+
+    #[test]
+    fn no_two_tags_share_a_name_ignoring_case_and_surrounding_spaces(
+        steps in steps(),
+        spaces in " {0,3}",
+        upper in any::<bool>(),
+    ) {
+        let ledger = play(&steps);
+        let plain: BTreeSet<_> = ledger.tags().map(|(_, tag)| tag.name.trim().to_lowercase()).collect();
+        prop_assert_eq!(plain.len(), ledger.tags().count());
+        for (_, tag) in ledger.tags() {
+            let name = if upper { tag.name.to_uppercase() } else { tag.name.to_lowercase() };
+            let again = Tag { name: format!("{spaces}{name}{spaces}"), colour: tag.colour };
+            let mut tried = ledger.clone();
+            let refused = tried.apply(Action::AddTag(again));
+            let shares = matches!(refused, Err(ActionError::Breaks(CheckError::TagsShareName { .. })));
+            prop_assert!(shares, "{refused:?}");
+            prop_assert_eq!(&tried, &ledger);
         }
     }
 

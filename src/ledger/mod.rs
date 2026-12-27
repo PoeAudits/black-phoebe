@@ -8,12 +8,14 @@ mod date;
 mod decimal;
 mod heading;
 mod money;
+mod tag;
 mod totals;
 
 pub use amount::{Amount, Miles, MilesError};
 pub use date::{Date, DateError, TypedDateError};
 pub use heading::{Colour, Drawing, Heading};
 pub use money::{Money, MoneyError};
+pub use tag::Tag;
 pub use totals::{Subtotal, Totals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -23,6 +25,10 @@ pub struct HouseId(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct HeadingId(u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TagId(u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -42,6 +48,7 @@ pub struct Line {
     pub payee: String,
     pub date: Option<Date>,
     pub note: String,
+    pub tags: BTreeSet<TagId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +68,7 @@ impl Kept {
 pub struct Ledger {
     next_id: u64,
     headings: BTreeMap<HeadingId, Heading>,
+    tags: BTreeMap<TagId, Tag>,
     houses: BTreeMap<HouseId, House>,
     lines: BTreeMap<LineId, Kept>,
 }
@@ -71,6 +79,9 @@ pub enum Action {
     OpenHouse(HouseId),
     AddHeading(Heading),
     EditHeading(HeadingId, Heading),
+    AddTag(Tag),
+    EditTag(TagId, Tag),
+    DeleteTag(TagId),
     AddLine { line: Line, added: Date },
     EditLine(LineId, Line),
     DeleteLine(LineId),
@@ -82,6 +93,9 @@ pub enum Applied {
     HouseOpened(HouseId),
     HeadingAdded(HeadingId),
     HeadingEdited(HeadingId),
+    TagAdded(TagId),
+    TagEdited(TagId),
+    TagDeleted(TagId),
     LineAdded(LineId),
     LineEdited(LineId),
     LineDeleted(LineId),
@@ -94,6 +108,8 @@ pub enum ActionError {
     #[error("{0} is not in the book")]
     NoSuchHeading(HeadingId),
     #[error("{0} is not in the book")]
+    NoSuchTag(TagId),
+    #[error("{0} is not in the book")]
     NoSuchLine(LineId),
     #[error(transparent)]
     Breaks(#[from] CheckError),
@@ -105,10 +121,16 @@ pub enum CheckError {
     BlankHouseName(HouseId),
     #[error("{0} needs a name")]
     BlankHeadingName(HeadingId),
+    #[error("{0} needs a name")]
+    BlankTagName(TagId),
+    #[error("{first} and {second} have the same name")]
+    TagsShareName { first: TagId, second: TagId },
     #[error("{line} is for {house}, which is not in the book")]
     LineWithoutHouse { line: LineId, house: HouseId },
     #[error("{line} is under {heading}, which is not in the book")]
     LineWithoutHeading { line: LineId, heading: HeadingId },
+    #[error("{line} is tagged with {tag}, which is not in the book")]
+    LineWithUnknownTag { line: LineId, tag: TagId },
     #[error("id {id} is not below the next id {next}")]
     IdNotBelowNext { id: u64, next: u64 },
     #[error("id {0} is used more than once")]
@@ -164,6 +186,7 @@ impl Ledger {
         let mut seen = BTreeSet::new();
         let ids = (self.houses.keys().map(|id| id.0))
             .chain(self.headings.keys().map(|id| id.0))
+            .chain(self.tags.keys().map(|id| id.0))
             .chain(self.lines.keys().map(|id| id.0));
         for id in ids {
             if id >= self.next_id {
@@ -186,6 +209,15 @@ impl Ledger {
         if let Some(id) = (self.headings.iter()).find_map(|(id, h)| blank(&h.name).then_some(*id)) {
             return Err(CheckError::BlankHeadingName(id));
         }
+        let mut named: BTreeMap<String, TagId> = BTreeMap::new();
+        for (&second, tag) in &self.tags {
+            if blank(&tag.name) {
+                return Err(CheckError::BlankTagName(second));
+            }
+            if let Some(first) = named.insert(tag.name.trim().to_lowercase(), second) {
+                return Err(CheckError::TagsShareName { first, second });
+            }
+        }
         for (id, Kept { line, .. }) in &self.lines {
             if !self.houses.contains_key(&line.house) {
                 return Err(CheckError::LineWithoutHouse {
@@ -198,6 +230,9 @@ impl Ledger {
                     line: *id,
                     heading: line.heading,
                 });
+            }
+            if let Some(&tag) = line.tags.iter().find(|tag| !self.tags.contains_key(tag)) {
+                return Err(CheckError::LineWithUnknownTag { line: *id, tag });
             }
         }
         Ok(())
@@ -229,6 +264,28 @@ impl Ledger {
             .find(|d| self.headings.values().all(|h| h.drawing != *d))
             .unwrap_or(Drawing::Keys);
         (colour, drawing)
+    }
+
+    pub fn tag(&self, id: TagId) -> Option<&Tag> {
+        self.tags.get(&id)
+    }
+
+    pub fn tags(&self) -> impl Iterator<Item = (TagId, &Tag)> {
+        self.tags.iter().map(|(id, tag)| (*id, tag))
+    }
+
+    pub fn unused_tag_colour(&self) -> Colour {
+        Colour::ALL
+            .into_iter()
+            .find(|c| self.tags.values().all(|tag| tag.colour != *c))
+            .unwrap_or(Colour::Yellow)
+    }
+
+    pub fn lines_tagged(&self, id: TagId) -> usize {
+        self.lines
+            .values()
+            .filter(|kept| kept.line.tags.contains(&id))
+            .count()
     }
 
     pub fn line(&self, id: LineId) -> Option<&Line> {
@@ -358,6 +415,23 @@ impl Ledger {
                 *slot = trimmed(heading);
                 Ok(Applied::HeadingEdited(id))
             }
+            Action::AddTag(tag) => {
+                let id = TagId(self.take_id());
+                self.tags.insert(id, tag.trimmed());
+                Ok(Applied::TagAdded(id))
+            }
+            Action::EditTag(id, tag) => {
+                let slot = self.tags.get_mut(&id).ok_or(ActionError::NoSuchTag(id))?;
+                *slot = tag.trimmed();
+                Ok(Applied::TagEdited(id))
+            }
+            Action::DeleteTag(id) => {
+                self.tags.remove(&id).ok_or(ActionError::NoSuchTag(id))?;
+                for kept in self.lines.values_mut() {
+                    kept.line.tags.remove(&id);
+                }
+                Ok(Applied::TagDeleted(id))
+            }
             Action::AddLine { line, added } => {
                 let id = LineId(self.take_id());
                 self.lines.insert(id, Kept { line, added });
@@ -386,6 +460,7 @@ impl Default for Ledger {
         Ledger {
             next_id: 1,
             headings: BTreeMap::new(),
+            tags: BTreeMap::new(),
             houses: BTreeMap::new(),
             lines: BTreeMap::new(),
         }
@@ -438,6 +513,12 @@ impl HeadingId {
     }
 }
 
+impl TagId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 impl LineId {
     pub fn number(self) -> u64 {
         self.0
@@ -453,6 +534,12 @@ impl fmt::Display for HouseId {
 impl fmt::Display for HeadingId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "heading {}", self.0)
+    }
+}
+
+impl fmt::Display for TagId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "tag {}", self.0)
     }
 }
 
