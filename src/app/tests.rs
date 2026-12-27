@@ -1419,3 +1419,34 @@ fn rows_say_the_names_of_their_tags() {
         );
     }
 }
+
+#[test]
+fn the_tag_line_script_tags_two_lines_and_renames_the_tag() {
+    assert_eq!(play_to("tag-line", "tagged").rt.state.line.tags.len(), 1);
+    let ledger = play("tag-line").saved();
+    let tags: Vec<_> = ledger.tags().map(|(id, tag)| (id, tag.clone())).collect();
+    let [(id, tag)] = &tags[..] else {
+        panic!("the script makes one tag, not {tags:?}");
+    };
+    assert_eq!(tag.name, "Ask first");
+    assert_eq!(tag.colour, Colour::Pink);
+    let lines = money_lines(&ledger);
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|(_, line)| line.tags == [*id].into()));
+}
+
+#[test]
+fn work_on_tags_that_cannot_be_saved_stays_on_the_page() {
+    let mut played = play_to("tag-line", "tag");
+    std::fs::remove_dir_all(played._folder.path()).unwrap();
+    tap(&mut played.rt, "save-tag");
+    assert!(matches!(played.rt.state.page, Page::Tag { .. }));
+    assert!(played.rt.state.notice.is_some());
+    assert_eq!(played.rt.state.tag.name.text, "Undecided");
+    let mut played = play_to("tag-line", "tagged");
+    std::fs::remove_dir_all(played._folder.path()).unwrap();
+    tap(&mut played.rt, "save");
+    assert!(matches!(played.rt.state.page, Page::Line { .. }));
+    assert!(played.rt.state.notice.is_some());
+    assert_eq!(played.rt.state.line.tags.len(), 1);
+}
