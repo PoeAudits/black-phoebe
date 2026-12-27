@@ -21,7 +21,6 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum AmountPick {
     #[default]
-    Away,
     Whole,
     Pressed,
     Caret,
@@ -148,7 +147,7 @@ impl LineDraft {
         };
         LineDraft {
             amount: TextEdit::new(amount),
-            amount_pick: AmountPick::Away,
+            amount_pick: AmountPick::Whole,
             kind,
             payee: TextEdit::new(line.payee.clone()),
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
@@ -172,9 +171,8 @@ impl LineDraft {
 
     pub(super) fn amount_focused(&mut self, focused: bool) {
         self.amount_pick = match (focused, self.amount_pick) {
-            (false, _) => AmountPick::Away,
             (true, AmountPick::Pressed) => AmountPick::Pressed,
-            (true, AmountPick::Away | AmountPick::Whole | AmountPick::Caret) => AmountPick::Whole,
+            (false, _) | (true, AmountPick::Whole | AmountPick::Caret) => AmountPick::Whole,
         };
         if focused {
             self.pick_whole_amount();
@@ -183,7 +181,7 @@ impl LineDraft {
 
     pub(super) fn amount_pressed(&mut self) {
         self.amount_pick = match self.amount_pick {
-            AmountPick::Away | AmountPick::Whole => AmountPick::Pressed,
+            AmountPick::Whole => AmountPick::Pressed,
             AmountPick::Pressed | AmountPick::Caret => AmountPick::Caret,
         };
     }

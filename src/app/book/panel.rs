@@ -123,15 +123,14 @@ pub(super) fn view(
 fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
     let (badge, title, about, total) = match open {
         Some(share) => {
-            let detail = if share.sub.miles.tenths() > 0 {
-                format!("{} kept apart", share.sub.miles)
-            } else {
-                "newest first".to_owned()
-            };
+            let lines = words::lines(share.sub.lines);
             (
                 ring_disc(share.heading, 46.0),
                 share.heading.name.clone(),
-                format!("{} · {detail}", words::lines(share.sub.lines)),
+                match share.sub.miles.tenths() {
+                    0 => format!("{lines} · newest first"),
+                    _ => words::with_miles(lines, share.sub.miles),
+                },
                 Some(share.sub.money.to_string()),
             )
         }

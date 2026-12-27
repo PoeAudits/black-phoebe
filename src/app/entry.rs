@@ -204,7 +204,7 @@ pub(super) fn view(entry: Entry) -> El {
     };
     shown
         .label(
-            [name_and_amount(line)]
+            [words::shown_name(&line.payee), line.amount.to_string()]
                 .into_iter()
                 .chain(tags.iter().map(|tag| tag.name.clone()))
                 .collect::<Vec<_>>()
@@ -286,10 +286,6 @@ fn amount_width(line: &Line, look: &Look) -> f32 {
         Amount::Money(_) => 0.0,
     };
     (figure.ceil() + car).max(look.amount_w)
-}
-
-fn name_and_amount(line: &Line) -> String {
-    format!("{}, {}", words::shown_name(&line.payee), line.amount)
 }
 
 pub(super) fn rule() -> El {

@@ -235,7 +235,7 @@ pub(super) fn entry(
         .on_edit(pick)
 }
 
-pub(super) fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
+fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
     col()
         .key(key)
         .role("alertdialog")
