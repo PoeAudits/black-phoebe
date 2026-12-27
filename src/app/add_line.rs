@@ -149,6 +149,7 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
                         .on_edit(|s: &mut State| &mut s.line.amount)
+                        .on_submit(|s: &mut State, _| s.save_line())
                         .on_focus_change(|s: &mut State, focused, _| {
                             s.line.amount_focused(focused);
                         })
@@ -170,11 +171,14 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
-        .child(parts::field(
-            "payee",
-            &draft.payee,
-            "A person, a store, a company",
-            |s: &mut State| &mut s.line.payee,
+        .child(parts::boxed(
+            parts::entry(
+                "payee",
+                &draft.payee,
+                "A person, a store, a company",
+                |s: &mut State| &mut s.line.payee,
+            )
+            .on_submit(|s: &mut State, _| s.save_line()),
         ))
         .children(chips(store, &draft.payee.text));
     let date = col()
@@ -199,11 +203,14 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                     })
                 })),
         )
-        .child(parts::field(
-            "date",
-            &draft.date,
-            "Month / Day / Year",
-            |s: &mut State| &mut s.line.date,
+        .child(parts::boxed(
+            parts::entry(
+                "date",
+                &draft.date,
+                "Month / Day / Year",
+                |s: &mut State| &mut s.line.date,
+            )
+            .on_submit(|s: &mut State, _| s.save_line()),
         ));
     let note = col()
         .grow(1.0)
@@ -232,7 +239,8 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .w_full()
                         .color(INK.color())
                         .placeholder("What it was for", INK_3.color())
-                        .on_edit(|s: &mut State| &mut s.line.note),
+                        .on_edit(|s: &mut State| &mut s.line.note)
+                        .on_submit(|s: &mut State, _| s.line.note.insert("\n")),
                     1,
                     12,
                 )),

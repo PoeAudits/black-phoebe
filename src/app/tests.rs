@@ -2031,3 +2031,60 @@ fn changing_a_remembered_heading_counts_as_typed_and_is_saved() {
     let added = saved.iter().find(|l| l.amount == money(7_701)).unwrap();
     assert_eq!(added.heading, second);
 }
+
+#[test]
+fn enter_in_the_amount_payee_or_date_saves_the_line_once() {
+    for key in ["amount", "payee", "date"] {
+        let mut rt = adding_a_line();
+        let before = lines(&rt).len();
+        let heading = first_heading(&rt);
+        tap(&mut rt, &words::key("pick", heading));
+        tap(&mut rt, key);
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Enter);
+        settle(&mut rt);
+        assert!(matches!(rt.state.page, Page::Book { .. }), "{key}");
+        let saved = lines(&rt);
+        assert_eq!(saved.len(), before + 1, "{key}");
+        assert!(saved.iter().any(|l| l.amount == money(1_250)), "{key}");
+    }
+}
+
+#[test]
+fn enter_on_an_incomplete_line_says_what_is_missing_and_saves_nothing() {
+    for key in ["amount", "payee", "date"] {
+        let mut rt = adding_a_line();
+        let before = lines(&rt).len();
+        tap(&mut rt, key);
+        press(&mut rt, Key::Enter);
+        settle(&mut rt);
+        assert!(shows_words(&rt, "Pick a heading."), "{key}");
+        assert_eq!(lines(&rt).len(), before, "{key}");
+    }
+}
+
+#[test]
+fn enter_in_the_note_adds_a_line_to_it() {
+    let (mut rt, id) = opened_line("Paint");
+    tap(&mut rt, "note");
+    press(&mut rt, Key::End);
+    press(&mut rt, Key::Enter);
+    type_words(&mut rt, "Two coats");
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    tap(&mut rt, "save");
+    assert_eq!(stored_line(&rt, id).note, "Paint\nTwo coats");
+}
+
+#[test]
+fn enter_leaves_a_focused_button_to_itself() {
+    let mut rt = adding_a_line();
+    let before = lines(&rt).len();
+    let heading = first_heading(&rt);
+    tap(&mut rt, &words::key("pick", heading));
+    rt.update(|_, tx| tx.focus("today", true));
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert_eq!(lines(&rt).len(), before);
+}

@@ -202,6 +202,10 @@ pub(super) fn field(
     hint: &str,
     pick: fn(&mut State) -> &mut TextEdit,
 ) -> El {
+    boxed(entry(key, edit, hint, pick))
+}
+
+pub(super) fn boxed(entry: El) -> El {
     row()
         .w_full()
         .h(64.0)
@@ -210,17 +214,24 @@ pub(super) fn field(
         .fill(WHITE.color())
         .border(1.5, INK.alpha(0.14))
         .center_y()
-        .child(
-            text_input(edit, look::BODY)
-                .single_line()
-                .key(key)
-                .label(hint)
-                .w_full()
-                .align_y(Align::Center)
-                .color(INK.color())
-                .placeholder(hint, INK_3.color())
-                .on_edit(pick),
-        )
+        .child(entry)
+}
+
+pub(super) fn entry(
+    key: &str,
+    edit: &TextEdit,
+    hint: &str,
+    pick: fn(&mut State) -> &mut TextEdit,
+) -> El {
+    text_input(edit, look::BODY)
+        .single_line()
+        .key(key)
+        .label(hint)
+        .w_full()
+        .align_y(Align::Center)
+        .color(INK.color())
+        .placeholder(hint, INK_3.color())
+        .on_edit(pick)
 }
 
 pub(super) fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
