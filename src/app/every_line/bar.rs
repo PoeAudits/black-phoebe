@@ -144,12 +144,18 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
         all if all == tags.len() => all,
         _ => chips::fitting(tags, NO_TAGS + GAP + MORE, room),
     };
-    let open = find.every_tag || tags[fits..].iter().any(|(id, _)| chosen(*id).is_some());
-    let shown = if open { tags.len() } else { fits };
-    let more = (shown < tags.len()).then(|| {
-        button("find-more-tags", "More", None, |s| {
+    let needed = tags[fits..].iter().any(|(id, _)| chosen(*id).is_some());
+    let shown = match find.every_tag || needed {
+        true => tags.len(),
+        false => fits,
+    };
+    let more_or_fewer = (fits < tags.len() && !needed).then(|| match find.every_tag {
+        true => button("find-fewer-tags", "Fewer", None, |s| {
+            s.find.every_tag = false;
+        }),
+        false => button("find-more-tags", "More", None, |s| {
             s.find.every_tag = true;
-        })
+        }),
     });
     wrapped("find-tags", "Show lines by tag")
         .children(tags[..shown].iter().map(|(id, tag)| {
@@ -163,7 +169,7 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
             s.find.press_untagged();
             to_top(tx);
         }))
-        .children(more)
+        .children(more_or_fewer)
 }
 
 fn wrapped(key: &str, label: &str) -> El {

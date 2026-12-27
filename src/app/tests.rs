@@ -1329,6 +1329,30 @@ fn every_tag_shows_at_once_when_the_line_has_one_that_would_be_hidden() {
 }
 
 #[test]
+fn the_opened_tag_row_closes_again_unless_that_would_hide_a_chosen_tag() {
+    let mut rt = scene_at("find-untouched", (1180.0, 760.0));
+    let first = words::key("find-tag", tag_named(&rt, "Undecided"));
+    let last = words::key("find-tag", tag_named(&rt, "Shared"));
+    let closed = rect(&rt, "find-tags")[3];
+    assert!(rt.find("find-fewer-tags").is_none());
+    tap(&mut rt, "find-more-tags");
+    settle(&mut rt);
+    assert!(rt.find("find-more-tags").is_none());
+    assert!(rect(&rt, "find-tags")[3] > closed);
+    tap(&mut rt, &last);
+    assert!(rt.find("find-fewer-tags").is_none());
+    assert!(rt.find("find-more-tags").is_none());
+    tap(&mut rt, &last);
+    tap(&mut rt, &first);
+    tap(&mut rt, "find-fewer-tags");
+    settle(&mut rt);
+    assert!(rt.find("find-more-tags").is_some());
+    assert!(rt.find(&last).is_none());
+    assert!(rt.find(&first).is_some());
+    assert_eq!(rect(&rt, "find-tags")[3], closed);
+}
+
+#[test]
 fn a_new_tag_goes_on_the_line_and_keeps_everything_typed() {
     let mut rt = adding_a_line();
     type_into(&mut rt, "payee", "Hilltop");
