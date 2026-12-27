@@ -1,19 +1,25 @@
-use rune::{El, ScrollSpec, Span, col, el, rich, row, text};
+use std::collections::BTreeMap;
 
-use super::entry::{self, Entry, Width};
+use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
+
+use super::entry::{self, Entry, Press, Width};
+use super::find::Hand;
 use super::parts::{self, SIDE, ring_disc};
 use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Date, Filter, Heading, HeadingId, HouseId, Line, LineId, Money, Subtotal};
-use crate::look::{self, INK, INK_2, OUTLINE, PAPER};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId, Subtotal};
+use crate::look::{self, CREAM, INK, OUTLINE, PAPER};
 use crate::store::Store;
+
+mod bar;
 
 const EDGE: f32 = 2.0;
 const ROUND: f32 = 16.0;
 const INSET: f32 = 10.0;
+const NARROWEST: f32 = 1180.0;
 
-pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
+pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId) -> El {
     let header = parts::header(
         parts::back("back", "Back to the book", move |s: &mut State| {
             s.show_book(house, None);
@@ -27,67 +33,97 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId) -> El {
         ),
     );
     let ledger = store.ledger();
-    let totals = ledger.totals(&Filter::house(house));
-    if totals.lines() == 0 {
+    let all = ledger.totals(&Filter::house(house));
+    if all.lines() == 0 {
         return parts::frame(state, header, empty());
     }
-    let mut rows = vec![title(totals.lines(), totals.basis())];
-    for (id, heading) in ledger.headings() {
-        let sub = totals.heading(id);
-        if sub.lines == 0 {
-            continue;
-        }
-        rows.push(band(id, heading, sub));
-        let filter = Filter {
-            heading: Some(id),
-            ..Filter::house(house)
-        };
-        let mut lines = ledger.lines(&filter).peekable();
-        while let Some((line_id, line)) = lines.next() {
-            rows.push(line_row(
-                state,
-                line_id,
-                line,
-                ledger.day(line_id),
-                heading,
-                lines.peek().is_none(),
-            ));
-        }
-        rows.push(el().key(words::key("gap", id)).w_full().h(30.0));
+    let filter = state.find.filter(house);
+    let shown = ledger.totals(&filter);
+    let mut under: BTreeMap<HeadingId, Vec<(LineId, &Line)>> = BTreeMap::new();
+    for (id, line) in ledger.lines(&filter) {
+        under.entry(line.heading).or_default().push((id, line));
     }
-    let list = col().key("every-line").scroll(ScrollSpec::default()).child(
+    let room = cx.layout("every-line").map_or(NARROWEST, |r| r[2]) - 2.0 * SIDE;
+    parts::frame(
+        state,
+        header,
         col()
-            .key("rows")
-            .w_full()
-            .px(SIDE)
-            .pt(4.0)
-            .pb(56.0)
-            .children(rows),
-    );
-    parts::frame(state, header, list)
+            .child(bar::view(state, ledger, house, &all, &shown, room))
+            .child(
+                col()
+                    .key("every-line")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec::default())
+                    .scroll_anchor()
+                    .on_scroll_offset({
+                        let scrolled = state.find.scrolled();
+                        move |at| {
+                            scrolled.set(at.offset[1]);
+                        }
+                    })
+                    .on_mount(settle)
+                    .child(
+                        col()
+                            .key("rows")
+                            .w_full()
+                            .px(SIDE)
+                            .pb(26.0)
+                            .children(ledger.headings().filter_map(|(id, heading)| {
+                                Some(section(
+                                    state,
+                                    ledger,
+                                    (id, heading),
+                                    shown.heading(id),
+                                    under.get(&id)?,
+                                    room,
+                                ))
+                            }))
+                            .children((shown.lines() == 0).then(nothing)),
+                    ),
+            ),
+    )
 }
 
-fn title(lines: usize, basis: Money) -> El {
-    let count = format!("{} · Total Basis ", words::lines(lines));
-    let start = count.len();
-    let about = format!("{count}{basis}");
-    let end = about.len();
-    row()
-        .key("every-line-title")
+fn settle(state: &mut State, tx: &mut Tx) {
+    let row = state.reveal.map(|id| words::key("line", id));
+    let Some(place) = state.find.take_place() else {
+        if let Some(row) = row {
+            tx.scroll_center_in("every-line", row);
+        }
+        return;
+    };
+    tx.scroll_to_instant("every-line", 0.0, place);
+    if let Some(row) = row {
+        tx.scroll_into_view_in("every-line", row);
+    }
+}
+
+fn section(
+    state: &State,
+    ledger: &Ledger,
+    (id, heading): (HeadingId, &Heading),
+    sub: Subtotal,
+    lines: &[(LineId, &Line)],
+    room: f32,
+) -> El {
+    col()
+        .key(words::key("section", id))
         .w_full()
-        .pb(24.0)
-        .gap(20.0)
-        .items_end()
-        .child(text("Every line").font(look::HEADING).color(INK.color()))
+        .pb(30.0)
         .child(
-            rich(
-                about,
-                vec![Span::new(start, end).weight(700.0).color(INK.color())],
-            )
-            .key("every-line-about")
-            .font(look::BODY)
-            .color(INK_2.color())
-            .pb(4.0),
+            col()
+                .w_full()
+                .sticky_top(0.0)
+                .fill(CREAM.color())
+                .child(band(id, heading, sub)),
+        )
+        .children(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(at, line)| line_row(state, ledger, *line, at + 1 == lines.len(), room)),
         )
 }
 
@@ -116,7 +152,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(words::lines(sub.lines))
+                    text(words::with_miles(words::lines(sub.lines), sub.miles))
                         .key("count")
                         .font(look::SMALL)
                         .color(ink)
@@ -143,11 +179,10 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
 
 fn line_row(
     state: &State,
-    id: LineId,
-    line: &Line,
-    day: Option<Date>,
-    heading: &Heading,
+    ledger: &Ledger,
+    (id, line): (LineId, &Line),
     last: bool,
+    room: f32,
 ) -> El {
     let (bottom, under) = match last {
         true => (ROUND, EDGE),
@@ -158,16 +193,18 @@ fn line_row(
         .w_full()
         .child(
             entry::view(Entry {
+                ledger,
                 id,
                 line,
-                day,
-                heading: Some(heading),
                 with_disc: false,
                 marked: state.reveal == Some(id),
-                from: Back::Lines { house: line.house },
+                press: match state.find.hand {
+                    Hand::Highlighting { tag, .. } => Press::Highlight(tag),
+                    Hand::Free | Hand::PickingUp => Press::Open(Back::Lines { house: line.house }),
+                },
                 width: Width::Page,
+                room: room - 2.0 * (INSET + EDGE),
             })
-            .px(22.0)
             .radius(0.0),
         )
         .children((!last).then(entry::rule));
@@ -187,6 +224,38 @@ fn line_row(
                     .child(row),
             ),
     )
+}
+
+fn show_all() -> El {
+    parts::answer("show-all", "Show every line", PAPER, |s, tx| {
+        s.find.clear();
+        to_top(tx);
+    })
+    .border(1.5, INK.alpha(0.3))
+    .hover_border(INK.color())
+}
+
+fn to_top(tx: &mut Tx) {
+    tx.scroll_to_instant("every-line", 0.0, 0.0);
+}
+
+fn nothing() -> El {
+    col()
+        .key("nothing-found")
+        .w_full()
+        .py(44.0)
+        .radius(32.0)
+        .fill(PAPER.color())
+        .border(2.0, INK.alpha(0.12))
+        .border_dash(10.0, 8.0)
+        .items_center()
+        .gap(22.0)
+        .child(
+            text("No lines found")
+                .font(look::HEADING)
+                .color(INK.color()),
+        )
+        .child(show_all())
 }
 
 fn empty() -> El {

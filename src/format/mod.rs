@@ -1,10 +1,10 @@
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::ledger::{CheckError, Ledger};
 
 const APP: &str = "black-phoebe";
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
@@ -58,14 +58,28 @@ pub fn decode(text: &str) -> Result<Ledger, DecodeError> {
             supported: VERSION,
         });
     }
-    if version < VERSION {
+    if version == 0 {
         return Err(DecodeError::UnknownVersion(version));
     }
-    let raw = file
+    let mut raw = file
         .get_mut("ledger")
         .map(Value::take)
         .ok_or(DecodeError::NoLedger)?;
+    if version == 1 {
+        add_tags(&mut raw);
+    }
     let ledger: Ledger = serde_json::from_value(raw).map_err(DecodeError::BadShape)?;
     ledger.check().map_err(DecodeError::BreaksRule)?;
     Ok(ledger)
+}
+
+fn add_tags(ledger: &mut Value) {
+    if let Some(lines) = ledger.get_mut("lines").and_then(Value::as_object_mut) {
+        for line in lines.values_mut().filter_map(Value::as_object_mut) {
+            line.entry("tags").or_insert_with(|| json!([]));
+        }
+    }
+    if let Some(ledger) = ledger.as_object_mut() {
+        ledger.entry("tags").or_insert_with(|| json!({}));
+    }
 }

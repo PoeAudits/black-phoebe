@@ -14,6 +14,9 @@ impl Recent {
             Applied::HouseAdded(id) | Applied::HouseOpened(id) => id,
             Applied::HeadingAdded(_)
             | Applied::HeadingEdited(_)
+            | Applied::TagAdded(_)
+            | Applied::TagEdited(_)
+            | Applied::TagDeleted(_)
             | Applied::LineAdded(_)
             | Applied::LineEdited(_)
             | Applied::LineDeleted(_) => {

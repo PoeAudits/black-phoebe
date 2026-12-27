@@ -1,8 +1,12 @@
+use std::collections::BTreeSet;
+
+use proptest::collection::btree_set;
 use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
+use proptest::sample::select;
 
 use super::{
-    Action, Amount, Applied, Colour, Drawing, Heading, HeadingId, House, HouseId, Kind, Ledger,
-    Line, LineDraft, LineDraftError, Miles, Money,
+    Action, Amount, Applied, Colour, Drawing, Heading, HeadingDraft, HeadingId, House, HouseId,
+    Kind, Ledger, Line, LineDraft, LineDraftError, Miles, Money, Tag, TagDraft, TagId,
 };
 
 fn house_and_heading() -> (HouseId, HeadingId) {
@@ -23,7 +27,36 @@ fn house_and_heading() -> (HouseId, HeadingId) {
     (house, heading)
 }
 
+fn tag_id() -> TagId {
+    let Ok(Applied::TagAdded(id)) = Ledger::default().apply(Action::AddTag(Tag {
+        name: "Undecided".to_owned(),
+        colour: Colour::Yellow,
+    })) else {
+        panic!("the tag was not added");
+    };
+    id
+}
+
 proptest! {
+    #[test]
+    fn a_tag_opened_for_editing_is_unchanged_until_he_changes_it(
+        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
+        colour in select(Colour::ALL.to_vec()),
+    ) {
+        let tag = Tag { name, colour };
+        prop_assert_eq!(TagDraft::from_tag(&tag).tag(), tag);
+    }
+
+    #[test]
+    fn a_heading_opened_for_editing_is_unchanged_until_he_changes_it(
+        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
+        colour in select(Colour::ALL.to_vec()),
+        drawing in select(Drawing::ALL.to_vec()),
+    ) {
+        let heading = Heading { name, colour, drawing };
+        prop_assert_eq!(HeadingDraft::from_heading(&heading).heading(), Some(heading));
+    }
+
     #[test]
     fn a_typed_credit_saves_as_a_credit_whichever_way_the_toggle_points(
         cents in 1..=Money::LIMIT_CENTS,
@@ -48,6 +81,16 @@ proptest! {
         prop_assert_eq!(line.amount, Amount::Money(Money::from_cents(expected).unwrap()));
         prop_assert_eq!(draft.shown_kind() == Kind::Credit, credit);
     }
+
+    #[test]
+    fn a_draft_with_only_tags_counts_as_typed(ids in btree_set(any::<u64>(), 0..5)) {
+        let draft = LineDraft {
+            tags: serde_json::from_value(serde_json::to_value(&ids).unwrap()).unwrap(),
+            ..Default::default()
+        };
+        prop_assert_eq!(draft.tags.len(), ids.len());
+        prop_assert_eq!(draft.typed(), !ids.is_empty());
+    }
 }
 
 #[test]
@@ -60,6 +103,7 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
         payee: "Ollie Pratt".to_owned(),
         date: None,
         note: "Gutters".to_owned(),
+        tags: BTreeSet::from([tag_id()]),
     };
     let draft = LineDraft::from_line(&line);
     assert_eq!(draft.kind, Kind::Miles);

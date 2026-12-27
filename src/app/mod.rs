@@ -4,15 +4,18 @@ mod add_heading;
 mod add_house;
 mod add_line;
 mod book;
+mod chips;
 mod draft;
 mod entry;
 mod every_line;
+mod find;
 mod fixture;
 mod houses;
 mod opening;
 mod parts;
 mod scenes;
 mod state;
+mod tags;
 mod words;
 
 pub use state::State;
@@ -23,14 +26,17 @@ use state::Page;
 
 #[cfg(test)]
 use crate::ledger::{
-    Amount, Colour, Date, Drawing, Filter, HeadingId, HouseId, Ledger, Line, LineId, Money,
+    Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
+    Miles, Money, TagId,
 };
+#[cfg(test)]
+use crate::look;
 #[cfg(test)]
 use crate::store::Store;
 #[cfg(test)]
 use fixture::LONG_NOTE;
 #[cfg(test)]
-use state::{Ask, Back, Form};
+use state::{Ask, Back, Form, HeadingForm, TagForm};
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
@@ -53,8 +59,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::AddHouse => add_house::view(state, store),
         Page::Book { house, open } => book::view(state, cx, store, house, open),
         Page::Line { house, form } => add_line::view(state, store, house, form),
-        Page::AddHeading { house, form } => add_heading::view(state, house, form),
-        Page::Lines { house } => every_line::view(state, store, house),
+        Page::Heading { house, form } => add_heading::view(state, store, house, form),
+        Page::Tags { house, line } => tags::list(state, store, house, line),
+        Page::Tag { form, .. } => tags::form(state, store, form),
+        Page::Lines { house } => every_line::view(state, cx, store, house),
     }
 }
 

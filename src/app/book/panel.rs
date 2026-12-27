@@ -1,11 +1,11 @@
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
-use super::super::entry::{self, Entry, Width};
+use super::super::entry::{self, Entry, Press, Width};
 use super::super::state::{Back, State};
 use super::super::words;
 use super::{INK_LINE, Share, parts, ring_disc};
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, HouseId, Line, LineId};
+use crate::ledger::{Filter, HeadingId, HouseId, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
 use crate::store::Store;
 
@@ -13,6 +13,9 @@ const FEWEST: usize = 3;
 const STRIDE: f32 = Width::Panel.height() + 1.0;
 const FOOTER: f32 = 56.0;
 const PAD: f32 = 6.0;
+const NARROWEST: f32 = 460.0;
+const EDGE: f32 = 2.0;
+const SIDE: f32 = 10.0;
 const BELOW: f32 = 2.0 * PAD + FOOTER + 2.0 + 2.0;
 
 pub(super) fn per_sheet(
@@ -38,6 +41,7 @@ pub(super) fn view(
     open: Option<&Share>,
     all_lines: usize,
     per_sheet: usize,
+    lines_wide: Option<f32>,
 ) -> El {
     let ledger = store.ledger();
     let filter = Filter {
@@ -63,15 +67,22 @@ pub(super) fn view(
         .enumerate()
         .flat_map(|(i, (id, line))| {
             let row = entry::view(Entry {
+                ledger,
                 id: *id,
                 line,
-                day: ledger.day(*id),
-                heading: ledger.heading(line.heading),
                 with_disc: open.is_none(),
                 marked: state.reveal == Some(*id),
-                from,
+                press: Press::Open(from),
                 width: Width::Panel,
+                room: lines_wide.unwrap_or(NARROWEST - 2.0 * EDGE) - 2.0 * SIDE,
             });
+            let row = match state.reveal == Some(*id) {
+                true => row.on_mount({
+                    let key = words::key("line", *id);
+                    move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key.clone())
+                }),
+                false => row,
+            };
             [(i > 0).then(entry::rule), Some(row)]
         })
         .flatten();
@@ -93,7 +104,7 @@ pub(super) fn view(
             col()
                 .key("lines")
                 .w_full()
-                .px(10.0)
+                .px(SIDE)
                 .py(PAD)
                 .child(col().w_full().min_h(floor).children(shown)),
         )
@@ -101,9 +112,9 @@ pub(super) fn view(
     col()
         .key("panel")
         .grow(1.0)
-        .min_w(460.0)
+        .min_w(NARROWEST)
         .radius(22.0)
-        .padding(2.0)
+        .padding(EDGE)
         .fill(INK_LINE.color())
         .shadow(5.0, 0.0, INK_LINE.color())
         .child(inside)
@@ -112,14 +123,14 @@ pub(super) fn view(
 fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
     let (badge, title, about, total) = match open {
         Some(share) => {
-            let mut about = format!("{} · newest first", words::lines(share.sub.lines));
-            if share.sub.miles.tenths() > 0 {
-                about = format!("{about} · {} kept apart", share.sub.miles);
-            }
+            let lines = words::lines(share.sub.lines);
             (
                 ring_disc(share.heading, 46.0),
                 share.heading.name.clone(),
-                about,
+                match share.sub.miles.tenths() {
+                    0 => format!("{lines} · newest first"),
+                    _ => words::with_miles(lines, share.sub.miles),
+                },
                 Some(share.sub.money.to_string()),
             )
         }
@@ -171,6 +182,26 @@ fn top(store: &Store, house: HouseId, open: Option<&Share>) -> El {
                     .truncate(),
             ),
         )
+        .children(open.map(|share| edit_button(house, share.id)))
+}
+
+fn edit_button(house: HouseId, heading: HeadingId) -> El {
+    row()
+        .key("edit-heading")
+        .label("Edit this heading")
+        .focusable(true)
+        .h(48.0)
+        .px(14.0)
+        .gap(6.0)
+        .radius(24.0)
+        .center_y()
+        .fill(PAPER.color())
+        .border(1.5, INK.alpha(0.2))
+        .hover_border(INK.alpha(0.5))
+        .press_scale(0.97)
+        .on_press(move |s: &mut State| s.start_heading_edit(house, heading))
+        .child(art::icon(Icon::Edit, INK.color()).size(20.0, 20.0))
+        .child(text("Edit").font(look::BUTTON).color(INK.color()))
 }
 
 fn footer(house: HouseId, count: usize, sheet: usize, sheets: usize) -> El {

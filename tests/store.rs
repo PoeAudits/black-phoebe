@@ -1,18 +1,19 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use black_phoebe::format::DecodeError;
 use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
-    HeadingId, House, HouseId, Ledger, Line, Miles, Money,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, Tag,
 };
 use black_phoebe::store::{ApplyError, BackupError, OpenError, SaveError, SettingsError, Store};
 
-const VERSION_1_BOOK: &str = r#"{
+const VERSION_2_BOOK: &str = r#"{
   "app": "black-phoebe",
-  "version": 1,
+  "version": 2,
   "ledger": {
-    "next_id": 7,
+    "next_id": 8,
     "headings": {
       "1": {
         "name": "Labor",
@@ -25,15 +26,21 @@ const VERSION_1_BOOK: &str = r#"{
         "drawing": "lumber"
       }
     },
-    "houses": {
+    "tags": {
       "3": {
+        "name": "Undecided",
+        "colour": "yellow"
+      }
+    },
+    "houses": {
+      "4": {
         "name": "15 Willow Lane",
         "town": "Springfield"
       }
     },
     "lines": {
-      "4": {
-        "house": 3,
+      "5": {
+        "house": 4,
         "heading": 1,
         "amount": {
           "cents": 2000000
@@ -41,10 +48,11 @@ const VERSION_1_BOOK: &str = r#"{
         "payee": "Marco",
         "date": "2025-11-27",
         "note": "thru 11/27",
+        "tags": [],
         "added": "2026-03-09"
       },
-      "5": {
-        "house": 3,
+      "6": {
+        "house": 4,
         "heading": 2,
         "amount": {
           "cents": -2550
@@ -52,10 +60,13 @@ const VERSION_1_BOOK: &str = r#"{
         "payee": "Home Depot",
         "date": null,
         "note": "returned tile",
+        "tags": [
+          3
+        ],
         "added": "2026-03-09"
       },
-      "6": {
-        "house": 3,
+      "7": {
+        "house": 4,
         "heading": 2,
         "amount": {
           "tenth_miles": 125
@@ -63,6 +74,7 @@ const VERSION_1_BOOK: &str = r#"{
         "payee": "Home Depot",
         "date": null,
         "note": "",
+        "tags": [],
         "added": "2026-03-09"
       }
     }
@@ -107,19 +119,27 @@ fn a_new_book_starts_empty_and_writes_no_book_file() {
 }
 
 #[test]
-fn every_change_is_written_in_the_version_1_form() {
+fn every_change_is_written_in_the_version_2_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
     let labor = add_heading(&mut store, "Labor", Colour::Red, Drawing::Hammer);
     let materials = add_heading(&mut store, "Materials", Colour::Orange, Drawing::Lumber);
+    let undecided = Tag {
+        name: "Undecided".to_owned(),
+        colour: Colour::Yellow,
+    };
+    let Ok(Applied::TagAdded(undecided)) = store.apply(Action::AddTag(undecided)) else {
+        panic!("the tag was not added");
+    };
     let house = add_house(&mut store, "15 Willow Lane");
-    for (heading, amount, payee, date, note) in [
+    for (heading, amount, payee, date, note, tags) in [
         (
             labor,
             Amount::Money(Money::parse("20,000").unwrap()),
             "Marco",
             Some(Date::new(2025, 11, 27).unwrap()),
             "thru 11/27",
+            BTreeSet::new(),
         ),
         (
             materials,
@@ -127,6 +147,7 @@ fn every_change_is_written_in_the_version_1_form() {
             "Home Depot",
             None,
             "returned tile",
+            BTreeSet::from([undecided]),
         ),
         (
             materials,
@@ -134,6 +155,7 @@ fn every_change_is_written_in_the_version_1_form() {
             "Home Depot",
             None,
             "",
+            BTreeSet::new(),
         ),
     ] {
         let line = Line {
@@ -143,21 +165,22 @@ fn every_change_is_written_in_the_version_1_form() {
             payee: payee.to_owned(),
             date,
             note: note.to_owned(),
+            tags,
         };
         let added = Date::new(2026, 3, 9).unwrap();
         store.apply(Action::AddLine { line, added }).unwrap();
     }
     assert_eq!(
         fs::read_to_string(book_file(dir.path())).unwrap(),
-        VERSION_1_BOOK
+        VERSION_2_BOOK
     );
     assert!(!dir.path().join("ledger.json.tmp").exists());
 }
 
 #[test]
-fn a_version_1_book_loads_with_its_totals() {
+fn a_version_2_book_loads_with_its_totals() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(book_file(dir.path()), VERSION_1_BOOK).unwrap();
+    fs::write(book_file(dir.path()), VERSION_2_BOOK).unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     let houses = store.houses_by_recency();
     assert_eq!(houses.len(), 1);
@@ -275,15 +298,15 @@ fn a_second_copy_cannot_open_the_book_until_the_first_closes() {
 
 #[test]
 fn a_book_from_a_newer_app_is_refused_and_left_alone() {
-    let newer = VERSION_1_BOOK.replace("\"version\": 1", "\"version\": 2");
+    let newer = VERSION_2_BOOK.replace("\"version\": 2", "\"version\": 3");
     let dir = tempfile::tempdir().unwrap();
     fs::write(book_file(dir.path()), &newer).unwrap();
     assert!(matches!(
         Store::open(dir.path().to_owned()),
         Err(OpenError::BadBook {
             source: DecodeError::NewerVersion {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             },
             ..
         })

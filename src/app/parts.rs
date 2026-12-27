@@ -1,9 +1,9 @@
-use rune::{Align, Color, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
+use rune::{Align, Color, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
-use super::state::State;
+use super::state::{Exit, State};
 use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
-use crate::ledger::{Heading, HouseId};
+use crate::ledger::{Heading, HouseId, Tag};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, Srgb, WHITE};
 use crate::store::Store;
 
@@ -30,8 +30,8 @@ pub(super) fn frame(state: &State, header: El, middle: El) -> El {
         .gradient(look::DAWN.color(), CREAM.color())
         .child(header)
         .children(notice(state))
-        .child(middle.w_full().grow(1.0).min_h(0.0))
         .children(done(state))
+        .child(middle.w_full().grow(1.0).min_h(0.0))
 }
 
 fn dismiss(key: &str, hover: Color, ink: Color, size: f32, go: fn(&mut State)) -> El {
@@ -48,7 +48,6 @@ fn dismiss(key: &str, hover: Color, ink: Color, size: f32, go: fn(&mut State)) -
 
 fn done(state: &State) -> Option<El> {
     let words = state.done.clone()?;
-    let beside = SIDE + SLOT + 24.0;
     let toast = row()
         .key("done")
         .role("status")
@@ -81,7 +80,9 @@ fn done(state: &State) -> Option<El> {
         ));
     Some(
         row()
-            .pin(Some(beside), Some(20.0), Some(beside), None)
+            .w_full()
+            .px(SIDE)
+            .pb(16.0)
             .justify_center()
             .child(toast),
     )
@@ -187,12 +188,35 @@ pub(super) fn labelled(label: El, field: El) -> El {
     col().gap(14.0).child(label).child(field)
 }
 
+pub(super) fn scrolling_sheet(width: f32, fade: f32, fields: El, footer: El) -> El {
+    col()
+        .key("sheet")
+        .w(width)
+        .shrink()
+        .min_h(0.0)
+        .radius(28.0)
+        .fill(PAPER.color())
+        .border(1.0, look::line())
+        .child(
+            col()
+                .key("fields")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(fade)
+                .scroll_margin(2.0 * fade)
+                .child(fields.w_full()),
+        )
+        .child(footer.w_full())
+}
+
 pub(super) fn save_row(status: El, button: El) -> El {
     row()
         .w_full()
         .gap(20.0)
         .center_y()
-        .child(status)
+        .child(status.min_w(0.0))
         .child(button)
 }
 
@@ -202,6 +226,10 @@ pub(super) fn field(
     hint: &str,
     pick: fn(&mut State) -> &mut TextEdit,
 ) -> El {
+    boxed(entry(key, edit, hint, pick))
+}
+
+pub(super) fn boxed(entry: El) -> El {
     row()
         .w_full()
         .h(64.0)
@@ -210,23 +238,147 @@ pub(super) fn field(
         .fill(WHITE.color())
         .border(1.5, INK.alpha(0.14))
         .center_y()
+        .child(entry)
+}
+
+pub(super) fn entry(
+    key: &str,
+    edit: &TextEdit,
+    hint: &str,
+    pick: fn(&mut State) -> &mut TextEdit,
+) -> El {
+    text_input(edit, look::BODY)
+        .single_line()
+        .key(key)
+        .label(hint)
+        .w_full()
+        .align_y(Align::Center)
+        .color(INK.color())
+        .placeholder(hint, INK_3.color())
+        .on_edit(pick)
+}
+
+fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
+    col()
+        .key(key)
+        .role("alertdialog")
+        .label(words.clone())
+        .w_full()
+        .padding(24.0)
+        .gap(18.0)
+        .radius(22.0)
+        .fill(PAPER.color())
+        .border(2.0, INK.alpha(0.7))
+        .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key))
         .child(
-            text_input(edit, look::BODY)
-                .single_line()
-                .key(key)
-                .label(hint)
-                .w_full()
-                .align_y(Align::Center)
+            text(words)
+                .key(format!("{key}-words"))
+                .font(look::STRONG)
                 .color(INK.color())
-                .placeholder(hint, INK_3.color())
-                .on_edit(pick),
+                .wrap(),
         )
+        .child(row().gap(12.0).children(buttons))
+}
+
+pub(super) fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El {
+    let ink = if fill == PAPER { INK } else { CREAM };
+    row()
+        .key(key)
+        .label(words)
+        .focusable(true)
+        .h(52.0)
+        .px(26.0)
+        .radius(26.0)
+        .center()
+        .fill(fill.color())
+        .border(1.5, INK.alpha(0.2))
+        .press_scale(0.97)
+        .on_press_tx(go)
+        .child(text(words).font(look::BUTTON).color(ink.color()))
+}
+
+pub(super) fn leave_question(changed: &str, exit: Exit) -> El {
+    question(
+        "leave-question",
+        format!("You changed this {changed}. Leave without saving the changes?"),
+        [
+            answer("leave-stay", "Keep editing", INK, |s, _| s.keep_editing()),
+            answer(
+                "leave-discard",
+                "Discard changes",
+                PAPER,
+                match exit {
+                    Exit::Page => |s, _| s.discard_changes(),
+                    Exit::Window => |s, tx| {
+                        s.discard_changes();
+                        if !s.ask_before_closing() {
+                            tx.close_window();
+                        }
+                    },
+                },
+            ),
+        ],
+    )
+}
+
+pub(super) fn delete_question(words: String, go: fn(&mut State, &mut Tx)) -> El {
+    question(
+        "delete-question",
+        words,
+        [
+            answer("delete-confirm", "Delete", look::ALARM, go),
+            answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
+        ],
+    )
+}
+
+pub(super) fn delete_button(key: &str, words: &str) -> El {
+    row()
+        .key(key)
+        .label(words)
+        .focusable(true)
+        .h(52.0)
+        .px(24.0)
+        .gap(10.0)
+        .radius(26.0)
+        .center_y()
+        .border(1.5, look::ALARM.alpha(0.45))
+        .hover_fill(look::ALARM.alpha(0.06))
+        .press_scale(0.97)
+        .on_press(|s: &mut State| s.ask_delete())
+        .child(art::icon(Icon::Trash, look::ALARM.color()).size(22.0, 22.0))
+        .child(text(words).font(look::BUTTON).color(look::ALARM.color()))
+}
+
+pub(super) fn tag_mark(tag: &Tag, size: f32) -> El {
+    row()
+        .min_w(0.0)
+        .shrink()
+        .px(size * 0.45)
+        .radius(size * 0.25)
+        .center_y()
+        .fill(look::tag(tag.colour).color())
+        .child(
+            text(tag.name.clone())
+                .font(look::style(size, 600.0))
+                .color(INK.color())
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
+}
+
+pub(super) fn tag_mark_width(tag: &Tag, size: f32) -> f32 {
+    let (name, _) = rune::text::measure(&tag.name, &[], look::style(size, 600.0), None);
+    name.ceil() + 2.0 * size * 0.45
 }
 
 pub(super) fn problem(words: &str) -> El {
     text(words)
         .font(look::STRONG)
         .color(look::ALARM.color())
+        .shrink()
+        .min_w(0.0)
         .wrap()
 }
 

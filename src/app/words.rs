@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use crate::ledger::{
-    ActionError, CheckError, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money,
-    MoneyError, TypedDateError,
+    ActionError, CheckError, Date, HeadingId, HouseId, Join, Ledger, Line, LineId, Miles,
+    MilesError, Money, MoneyError, TagId, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, OpenError, SettingsError};
@@ -50,6 +50,65 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
+}
+
+pub fn with_miles(said: String, miles: Miles) -> String {
+    match miles.tenths() {
+        0 => said,
+        _ => format!("{said} · {miles} kept apart"),
+    }
+}
+
+pub fn total_of(shown: usize) -> String {
+    match shown {
+        1 => "Total of this 1 line ".to_owned(),
+        n => format!("Total of these {n} lines "),
+    }
+}
+
+pub fn showing(shown: usize, all: usize, tags: &str, search: &str, kept: bool) -> String {
+    let search = search.trim();
+    let mut said = format!("Showing {shown} of {}", lines(all));
+    if !search.is_empty() {
+        said.push_str(&format!(" that say \u{201c}{search}\u{201d}"));
+    }
+    if !search.is_empty() && !tags.is_empty() {
+        said.push(',');
+    }
+    if !tags.is_empty() {
+        said.push(' ');
+        said.push_str(tags);
+    }
+    if kept {
+        said.push_str(", and the ones you just pressed");
+    }
+    said
+}
+
+pub fn by_tags(ledger: &Ledger, tagged: &Tagged) -> String {
+    let (join, tags) = match tagged {
+        Tagged::Any => return String::new(),
+        Tagged::Untagged => return "with no tags".to_owned(),
+        Tagged::Chosen { join, tags } => (join, tags),
+    };
+    let names = |side: Wanted| {
+        tags.iter()
+            .filter(|(_, wanted)| **wanted == side)
+            .filter_map(|(id, _)| ledger.tag(*id))
+            .map(|tag| tag.name.as_str())
+            .collect::<Vec<_>>()
+    };
+    let with = names(Wanted::With).join(match join {
+        Join::Either => " or ",
+        Join::Both => " and ",
+    });
+    let without = names(Wanted::Without).join(" or ");
+    match (with.as_str(), without.as_str()) {
+        ("", "") => String::new(),
+        (with, "") => format!("with {with}"),
+        ("", without) => format!("without {without}"),
+        (with, without) => format!("with {with}, but without {without}"),
+    }
 }
 
 pub fn payees(n: usize) -> String {
@@ -119,8 +178,50 @@ pub fn deleted(line: &Line) -> String {
     format!("{}, {}, was deleted.", named(line, "The line"), line.amount)
 }
 
+pub fn moved(line: &Line, house: &str) -> String {
+    format!(
+        "{}, {}, is now in {house}.",
+        named(line, "The line"),
+        line.amount
+    )
+}
+
 pub fn missing_line() -> String {
     "That line is not in the book any more, so nothing was changed.".to_owned()
+}
+
+pub fn missing_heading() -> String {
+    "That heading is not in the book any more, so nothing was changed.".to_owned()
+}
+
+pub fn missing_tag() -> String {
+    "That tag is not in the book any more, so nothing was changed.".to_owned()
+}
+
+pub fn delete_tag_question(name: &str, tagged: usize) -> String {
+    match tagged {
+        0 => format!("Delete the tag {name}? No line has it."),
+        1 => format!("Delete the tag {name}? It comes off 1 line. The line stays."),
+        _ => format!("Delete the tag {name}? It comes off {tagged} lines. The lines stay."),
+    }
+}
+
+pub fn deleted_tag(name: &str) -> String {
+    format!("The tag {name} was deleted.")
+}
+
+pub fn tagged(lines: usize) -> String {
+    match lines {
+        0 => "On no lines yet".to_owned(),
+        _ => format!("On {}", self::lines(lines)),
+    }
+}
+
+pub fn also_in_other_houses(others: usize) -> String {
+    format!(
+        "Also used in {}. It will change there too.",
+        count(others, "other house", "other houses")
+    )
 }
 
 pub fn no_today() -> String {
@@ -162,9 +263,8 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHouse(_)) => {
             "That house is not in the book any more, so nothing was saved.".to_owned()
         }
-        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => {
-            "That heading is not in the book any more, so nothing was saved.".to_owned()
-        }
+        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
+        ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
@@ -177,6 +277,11 @@ fn check_problem(error: &CheckError) -> &'static str {
     match error {
         CheckError::BlankHouseName(_) => "The house needs a name.",
         CheckError::BlankHeadingName(_) => "The heading needs a name.",
+        CheckError::BlankTagName(_) => "The tag needs a name.",
+        CheckError::TagsShareName { .. } => "You already have a tag with that name.",
+        CheckError::LineWithUnknownTag { .. } => {
+            "One of the tags is not in the book any more, so nothing was saved."
+        }
         CheckError::LineWithoutHouse { .. }
         | CheckError::LineWithoutHeading { .. }
         | CheckError::IdNotBelowNext { .. }
@@ -246,6 +351,13 @@ impl Numbered for HeadingId {
     type Number = u64;
     fn number(self) -> u64 {
         HeadingId::number(self)
+    }
+}
+
+impl Numbered for TagId {
+    type Number = u64;
+    fn number(self) -> u64 {
+        TagId::number(self)
     }
 }
 

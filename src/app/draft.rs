@@ -1,11 +1,13 @@
+use std::collections::BTreeSet;
+
 use rune::TextEdit;
 
 use super::words;
 #[cfg(test)]
-use crate::ledger::{Action, Applied, Heading, House, Ledger};
+use crate::ledger::{Action, Applied, House, Ledger};
 use crate::ledger::{
-    Amount, Colour, Date, Drawing, HeadingId, HouseId, Line, Miles, MilesError, Money, MoneyError,
-    TypedDateError,
+    Amount, Colour, Date, Drawing, Heading, HeadingId, HouseId, Line, Miles, MilesError, Money,
+    MoneyError, Tag, TagId, TypedDateError,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -16,14 +18,26 @@ pub(super) enum Kind {
     Miles,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum AmountPick {
+    #[default]
+    Whole,
+    Pressed,
+    Caret,
+}
+
 #[derive(Default)]
 pub(super) struct LineDraft {
     pub(super) amount: TextEdit,
+    amount_pick: AmountPick,
     pub(super) kind: Kind,
     pub(super) payee: TextEdit,
     pub(super) date: TextEdit,
     pub(super) note: TextEdit,
     pub(super) heading: Option<HeadingId>,
+    offered: Option<HeadingId>,
+    pub(super) tags: BTreeSet<TagId>,
+    pub(super) every_tag: bool,
     pub(super) tried: bool,
 }
 
@@ -41,6 +55,56 @@ impl Default for HeadingDraft {
             colour: Colour::Blue,
             drawing: Drawing::Keys,
             tried: false,
+        }
+    }
+}
+
+impl HeadingDraft {
+    pub(super) fn from_heading(heading: &Heading) -> HeadingDraft {
+        HeadingDraft {
+            name: TextEdit::new(heading.name.clone()),
+            colour: heading.colour,
+            drawing: heading.drawing,
+            tried: false,
+        }
+    }
+
+    pub(super) fn heading(&self) -> Option<Heading> {
+        let name = self.name.text.trim();
+        (!name.is_empty()).then(|| Heading {
+            name: name.to_owned(),
+            colour: self.colour,
+            drawing: self.drawing,
+        })
+    }
+}
+
+pub(super) struct TagDraft {
+    pub(super) name: TextEdit,
+    pub(super) colour: Colour,
+    pub(super) tried: bool,
+}
+
+impl TagDraft {
+    pub(super) fn new(colour: Colour) -> TagDraft {
+        TagDraft {
+            name: TextEdit::default(),
+            colour,
+            tried: false,
+        }
+    }
+
+    pub(super) fn from_tag(tag: &Tag) -> TagDraft {
+        TagDraft {
+            name: TextEdit::new(tag.name.clone()),
+            ..TagDraft::new(tag.colour)
+        }
+    }
+
+    pub(super) fn tag(&self) -> Tag {
+        Tag {
+            name: self.name.text.trim().to_owned(),
+            colour: self.colour,
         }
     }
 }
@@ -67,6 +131,14 @@ pub(super) enum LineDraftError {
 }
 
 impl LineDraft {
+    pub(super) fn offering(heading: Option<HeadingId>) -> LineDraft {
+        LineDraft {
+            heading,
+            offered: heading,
+            ..LineDraft::default()
+        }
+    }
+
     pub(super) fn from_line(line: &Line) -> LineDraft {
         let (kind, amount) = match line.amount {
             Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
@@ -75,13 +147,53 @@ impl LineDraft {
         };
         LineDraft {
             amount: TextEdit::new(amount),
+            amount_pick: AmountPick::Whole,
             kind,
             payee: TextEdit::new(line.payee.clone()),
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
             note: TextEdit::new(line.note.clone()),
             heading: Some(line.heading),
+            offered: None,
+            tags: line.tags.clone(),
+            every_tag: false,
             tried: false,
         }
+    }
+
+    fn pick_whole_amount(&mut self) {
+        self.amount.set_selection(0, self.amount.text.len());
+    }
+
+    pub(super) fn focus_amount(&mut self) {
+        self.amount.focused = true;
+        self.amount_focused(true);
+    }
+
+    pub(super) fn amount_focused(&mut self, focused: bool) {
+        self.amount_pick = match (focused, self.amount_pick) {
+            (true, AmountPick::Pressed) => AmountPick::Pressed,
+            (false, _) | (true, AmountPick::Whole | AmountPick::Caret) => AmountPick::Whole,
+        };
+        if focused {
+            self.pick_whole_amount();
+        }
+    }
+
+    pub(super) fn amount_pressed(&mut self) {
+        self.amount_pick = match self.amount_pick {
+            AmountPick::Whole => AmountPick::Pressed,
+            AmountPick::Pressed | AmountPick::Caret => AmountPick::Caret,
+        };
+    }
+
+    pub(super) fn amount_caret_moved(&mut self) {
+        if self.amount_pick == AmountPick::Pressed && self.amount.anchor == self.amount.focus {
+            self.pick_whole_amount();
+        }
+    }
+
+    pub(super) fn amount_typed(&mut self) {
+        self.amount_pick = AmountPick::Caret;
     }
 
     fn money(&self) -> Result<Money, LineDraftError> {
@@ -100,7 +212,8 @@ impl LineDraft {
         [&self.amount, &self.payee, &self.date, &self.note]
             .iter()
             .any(|field| !field.text.trim().is_empty())
-            || self.heading.is_some()
+            || self.heading != self.offered
+            || !self.tags.is_empty()
     }
 
     pub(super) fn shown_kind(&self) -> Kind {
@@ -133,6 +246,7 @@ impl LineDraft {
             payee: self.payee.text.trim().to_owned(),
             date,
             note: self.note.text.trim().to_owned(),
+            tags: self.tags.clone(),
         })
     }
 }

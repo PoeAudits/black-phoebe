@@ -1,15 +1,20 @@
-use rune::{Align, El, Tx, col, el, row, text, text_input};
+use rune::{Align, El, ScrollSpec, col, el, row, text, text_input};
 
 use super::draft::Kind;
 use super::parts;
 use super::state::{Ask, Back, Form, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId, Line};
-use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, Srgb, WHITE};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, person};
+use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
 
+mod tags;
+
 const SUGGESTIONS: usize = 6;
+const WIDTH: f32 = 620.0;
+const INSET: f32 = 32.0;
+const EDGE: f32 = 24.0;
 
 pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let name = store
@@ -45,121 +50,58 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: Form) -> 
                     )
                     .child(text(title).font(look::HEADING).color(INK.color())),
             ),
-        stored.map_or_else(el, |_| delete_button()),
+        stored.map_or_else(el, |_| {
+            parts::delete_button("delete-line", "Delete this line")
+        }),
     );
     let ask = match form {
         Form::Add { ask } | Form::Edit { ask, .. } => ask,
     };
     let question = match (ask, stored) {
-        (Ask::Leave, _) => Some(leave_question(|s, _| s.discard_changes())),
-        (Ask::Close, _) => Some(leave_question(|s, tx| {
-            s.discard_changes();
-            tx.close_window();
-        })),
-        (Ask::Delete, Some(line)) => Some(delete_question(line)),
+        (Ask::Leave(exit), _) => Some(parts::leave_question("line", exit)),
+        (Ask::Delete, Some(line)) => Some(parts::delete_question(
+            words::delete_question(line),
+            |s, _| s.delete_line(),
+        )),
         (Ask::Delete, None) | (Ask::Nothing, _) => None,
     };
-    let left = col().w(620.0).child(sheet(state, store, house, form));
     let right = col()
+        .key("headings")
         .grow(1.0)
         .min_w(0.0)
-        .gap(28.0)
-        .children(stored.map(|_| house_picker(store, house)))
-        .child(picker(state, store, house, form));
-    let body = col().w_full().gap(20.0).children(question).child(
-        row()
-            .w_full()
-            .gap(40.0)
-            .items_start()
-            .child(left)
-            .child(right),
-    );
-    parts::screen(state, header, body)
-}
-
-fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
-    col()
-        .key(key)
-        .role("alertdialog")
-        .label(words.clone())
-        .w_full()
-        .padding(24.0)
-        .gap(18.0)
-        .radius(22.0)
-        .fill(PAPER.color())
-        .border(2.0, INK.alpha(0.7))
-        .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in("page", key))
+        .h_full()
+        .scroll(ScrollSpec::default())
         .child(
-            text(words)
-                .key(format!("{key}-words"))
-                .font(look::STRONG)
-                .color(INK.color())
-                .wrap(),
-        )
-        .child(row().gap(12.0).children(buttons))
-}
-
-fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut Tx)) -> El {
-    let ink = if fill == PAPER { INK } else { CREAM };
-    row()
-        .key(key)
-        .label(words)
-        .focusable(true)
-        .h(52.0)
-        .px(26.0)
-        .radius(26.0)
-        .center()
-        .fill(fill.color())
-        .border(1.5, INK.alpha(0.2))
-        .press_scale(0.97)
-        .on_press_tx(go)
-        .child(text(words).font(look::BUTTON).color(ink.color()))
-}
-
-fn leave_question(discard: fn(&mut State, &mut Tx)) -> El {
-    question(
-        "leave-question",
-        "You changed this line. Leave without saving the changes?".to_owned(),
-        [
-            answer("leave-stay", "Keep editing", INK, |s, _| s.keep_editing()),
-            answer("leave-discard", "Discard changes", PAPER, discard),
-        ],
+            col()
+                .w_full()
+                .pl(40.0)
+                .pr(parts::SIDE)
+                .pb(parts::BOTTOM)
+                .gap(28.0)
+                .children(stored.map(|_| house_picker(store, house)))
+                .child(picker(state, store, house, form)),
+        );
+    parts::frame(
+        state,
+        header,
+        col()
+            .gap(20.0)
+            .children(question.map(|question| col().w_full().px(parts::SIDE).child(question)))
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(
+                        col()
+                            .h_full()
+                            .pl(parts::SIDE)
+                            .pb(parts::BOTTOM)
+                            .child(sheet(state, store, house, form)),
+                    )
+                    .child(right),
+            ),
     )
-}
-
-fn delete_question(line: &Line) -> El {
-    question(
-        "delete-question",
-        words::delete_question(line),
-        [
-            answer("delete-confirm", "Delete", look::ALARM, |s, _| {
-                s.delete_line()
-            }),
-            answer("delete-keep", "Keep it", PAPER, |s, _| s.keep_editing()),
-        ],
-    )
-}
-
-fn delete_button() -> El {
-    row()
-        .key("delete-line")
-        .label("Delete this line")
-        .focusable(true)
-        .h(52.0)
-        .px(24.0)
-        .gap(10.0)
-        .radius(26.0)
-        .center_y()
-        .border(1.5, look::ALARM.alpha(0.45))
-        .hover_fill(look::ALARM.alpha(0.06))
-        .press_scale(0.97)
-        .on_press(|s: &mut State| s.ask_delete())
-        .child(art::icon(Icon::Trash, look::ALARM.color()).size(22.0, 22.0))
-        .child(
-            text("Delete this line")
-                .font(look::BUTTON)
-                .color(look::ALARM.color()),
-        )
 }
 
 fn house_picker(store: &Store, chosen: HouseId) -> El {
@@ -230,7 +172,23 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .align_y(Align::Center)
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
-                        .on_edit(|s: &mut State| &mut s.line.amount),
+                        .reveal_caret_on_focus(true)
+                        .on_edit(|s: &mut State| &mut s.line.amount)
+                        .on_submit(|s: &mut State, _| s.save_line())
+                        .on_focus_change(|s: &mut State, focused, _| {
+                            s.line.amount_focused(focused);
+                        })
+                        .on_any_press(|s: &mut State, _, at, _| {
+                            if (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y) {
+                                s.line.amount_pressed();
+                            }
+                        })
+                        .on_input_selection(|s: &mut State, _| s.line.amount_caret_moved())
+                        .on_input_change(|s: &mut State, _| s.line.amount_typed())
+                        .on_input_key(|s: &mut State, _, _| {
+                            s.line.amount_typed();
+                            false
+                        }),
                 )
                 .children(miles.then(|| text("miles").font(look::HEADING).color(INK_3.color()))),
         )
@@ -238,11 +196,15 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
-        .child(parts::field(
-            "payee",
-            &draft.payee,
-            "A person, a store, a company",
-            |s: &mut State| &mut s.line.payee,
+        .child(parts::boxed(
+            parts::entry(
+                "payee",
+                &draft.payee,
+                "A person, a store, a company",
+                |s: &mut State| &mut s.line.payee,
+            )
+            .reveal_caret_on_focus(true)
+            .on_submit(|s: &mut State, _| s.save_line()),
         ))
         .children(chips(store, &draft.payee.text));
     let date = col()
@@ -267,11 +229,15 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                     })
                 })),
         )
-        .child(parts::field(
-            "date",
-            &draft.date,
-            "Month / Day / Year",
-            |s: &mut State| &mut s.line.date,
+        .child(parts::boxed(
+            parts::entry(
+                "date",
+                &draft.date,
+                "Month / Day / Year",
+                |s: &mut State| &mut s.line.date,
+            )
+            .reveal_caret_on_focus(true)
+            .on_submit(|s: &mut State, _| s.save_line()),
         ));
     let note = col()
         .grow(1.0)
@@ -300,7 +266,9 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                         .w_full()
                         .color(INK.color())
                         .placeholder("What it was for", INK_3.color())
-                        .on_edit(|s: &mut State| &mut s.line.note),
+                        .reveal_caret_on_focus(true)
+                        .on_edit(|s: &mut State| &mut s.line.note)
+                        .on_submit(|s: &mut State, _| s.line.note.insert("\n")),
                     1,
                     12,
                 )),
@@ -350,35 +318,41 @@ fn sheet(state: &State, store: &Store, house: HouseId, form: Form) -> El {
                 .color(INK_3.color()),
         ),
     };
-    col()
-        .key("sheet")
-        .w(620.0)
-        .padding(32.0)
-        .gap(24.0)
-        .radius(28.0)
-        .fill(PAPER.color())
-        .border(1.0, look::line())
-        .child(amount)
-        .child(payee)
-        .child(when_and_why)
-        .child(
-            el().w_full()
-                .h(0.0)
-                .border(1.5, INK.alpha(0.16))
-                .border_dash(8.0, 7.0),
-        )
-        .child(parts::save_row(
-            status,
-            parts::save_button(
-                "save",
-                match form {
-                    Form::Add { .. } => "Save",
-                    Form::Edit { .. } => "Save changes",
-                },
-                result.is_ok(),
-                |s: &mut State| s.save_line(),
-            ),
-        ))
+    parts::scrolling_sheet(
+        WIDTH,
+        EDGE,
+        col()
+            .px(INSET)
+            .pt(INSET)
+            .pb(EDGE)
+            .gap(EDGE)
+            .child(amount)
+            .child(payee)
+            .child(when_and_why)
+            .child(tags::row_of(state, store, house, form)),
+        col()
+            .px(INSET)
+            .pb(INSET)
+            .gap(EDGE)
+            .child(
+                el().w_full()
+                    .h(0.0)
+                    .border(1.5, INK.alpha(0.16))
+                    .border_dash(8.0, 7.0),
+            )
+            .child(parts::save_row(
+                status,
+                parts::save_button(
+                    "save",
+                    match form {
+                        Form::Add { .. } => "Save",
+                        Form::Edit { .. } => "Save changes",
+                    },
+                    result.is_ok(),
+                    |s: &mut State| s.save_line(),
+                ),
+            )),
+    )
 }
 
 fn kind_choice(kind: Kind) -> El {
@@ -437,12 +411,12 @@ fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
 }
 
 fn chips(store: &Store, typed: &str) -> Option<El> {
-    let wanted = typed.trim().to_lowercase();
+    let wanted = person(typed);
     let names: Vec<&str> = store
         .ledger()
         .payees()
         .into_iter()
-        .filter(|name| name.to_lowercase().contains(&wanted))
+        .filter(|name| person(name).contains(&wanted))
         .take(SUGGESTIONS)
         .collect();
     if names.is_empty() {
@@ -455,11 +429,13 @@ fn chips(store: &Store, typed: &str) -> Option<El> {
             .flex_wrap()
             .gaps(10.0, 10.0)
             .children(names.into_iter().enumerate().map(|(i, name)| {
-                let chosen = name.to_lowercase() == wanted;
                 let owned = name.to_owned();
-                chip(&format!("payee/{i}"), name, chosen, move |s: &mut State| {
-                    s.line.payee.replace_text(&owned)
-                })
+                chip(
+                    &format!("payee/{i}"),
+                    name,
+                    person(name) == wanted,
+                    move |s: &mut State| s.line.payee.replace_text(&owned),
+                )
             })),
     )
 }

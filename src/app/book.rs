@@ -151,6 +151,7 @@ pub(super) fn view(
                         cx.layout("book-left"),
                         cx.layout("lines"),
                     ),
+                    cx.layout("lines").map(|r| r[2]),
                 )),
         );
     parts::screen(state, header, body)

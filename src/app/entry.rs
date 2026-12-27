@@ -1,12 +1,16 @@
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{Color, El, TextStyle, col, el, row, text};
 
+use super::parts;
 use super::state::{Back, State};
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Amount, Date, Heading, Line, LineId};
+use crate::ledger::{Amount, Heading, Ledger, Line, LineId, Tag, TagId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER};
 
 const DOT: f32 = 12.0;
+const TAGGED: f32 = 58.0;
+const CAR: f32 = 20.0;
+const CAR_GAP: f32 = 8.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Width {
@@ -17,7 +21,7 @@ pub(super) enum Width {
 impl Width {
     pub(super) const fn height(self) -> f32 {
         match self {
-            Width::Panel => 40.0,
+            Width::Panel => 41.0,
             Width::Page => 50.0,
         }
     }
@@ -25,6 +29,7 @@ impl Width {
     fn look(self) -> Look {
         match self {
             Width::Panel => Look {
+                side: 14.0,
                 payee_w: 128.0,
                 date_w: 80.0,
                 amount_w: 96.0,
@@ -34,12 +39,14 @@ impl Width {
                 date: look::style(15.0, 450.0),
                 added: look::style(12.0, 600.0),
                 amount: look::style(18.0, 650.0),
+                tag: 13.0,
+                widest_tag: 150.0,
                 rest: INK.alpha(0.0),
                 mark: INK.alpha(0.07),
                 hover: INK.alpha(0.04),
-                scope: "page",
             },
             Width::Page => Look {
+                side: 22.0,
                 payee_w: 280.0,
                 date_w: 130.0,
                 amount_w: 200.0,
@@ -49,16 +56,18 @@ impl Width {
                 date: look::SMALL,
                 added: look::style(13.0, 600.0),
                 amount: look::LINE_AMOUNT,
+                tag: 15.0,
+                widest_tag: 200.0,
                 rest: PAPER.color(),
                 mark: INK.tint(0.07).color(),
                 hover: INK.tint(0.04).color(),
-                scope: "every-line",
             },
         }
     }
 }
 
 struct Look {
+    side: f32,
     payee_w: f32,
     date_w: f32,
     amount_w: f32,
@@ -68,37 +77,45 @@ struct Look {
     date: TextStyle,
     added: TextStyle,
     amount: TextStyle,
+    tag: f32,
+    widest_tag: f32,
     rest: Color,
     mark: Color,
     hover: Color,
-    scope: &'static str,
 }
 
 pub(super) struct Entry<'a> {
+    pub(super) ledger: &'a Ledger,
     pub(super) id: LineId,
     pub(super) line: &'a Line,
-    pub(super) day: Option<Date>,
-    pub(super) heading: Option<&'a Heading>,
     pub(super) with_disc: bool,
     pub(super) marked: bool,
-    pub(super) from: Back,
+    pub(super) press: Press,
     pub(super) width: Width,
+    pub(super) room: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Press {
+    Open(Back),
+    Highlight(TagId),
 }
 
 pub(super) fn view(entry: Entry) -> El {
     let Entry {
+        ledger,
         id,
         line,
-        day,
-        heading,
         with_disc,
         marked,
-        from,
+        press,
         width,
+        room,
     } = entry;
     let look = width.look();
-    let name = words::shown_name(&line.payee);
-    let who = text(name.clone())
+    let heading = ledger.heading(line.heading);
+    let tags: Vec<&Tag> = line.tags.iter().filter_map(|id| ledger.tag(*id)).collect();
+    let who = text(words::shown_name(&line.payee))
         .key("payee")
         .font(look.payee)
         .color(match line.payee.trim().is_empty() {
@@ -108,7 +125,7 @@ pub(super) fn view(entry: Entry) -> El {
         .w(look.payee_w)
         .truncate();
     let note = (!line.note.is_empty()).then(|| {
-        text(line.note.clone())
+        text(line.note.split_whitespace().collect::<Vec<_>>().join(" "))
             .key("note")
             .font(look.note)
             .color(INK_2.color())
@@ -120,29 +137,87 @@ pub(super) fn view(entry: Entry) -> El {
             .radius(3.0)
             .fill(look::heading(h.colour).color())
     });
-    let key = words::key("line", id);
-    let scope = look.scope;
-    let shown = row().key(key.clone());
-    let shown = match marked {
-        true => shown
-            .on_mount(move |_: &mut State, tx: &mut Tx| tx.scroll_center_in(scope, key.clone())),
-        false => shown,
+    let tagged = !tags.is_empty();
+    let marks = tagged.then(|| {
+        let before = match width {
+            Width::Panel if disc.is_some() => DOT + look.gap,
+            Width::Panel => 0.0,
+            Width::Page => look.payee_w + look.gap,
+        };
+        marks(
+            &tags,
+            &look,
+            room - 2.0 * (look.side + look.gap) - before - look.date_w - amount_width(line, &look),
+        )
+    });
+    let about = match width {
+        Width::Panel => vec![
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(look.gap)
+                        .center_y()
+                        .child(who)
+                        .child(row().grow(1.0).min_w(0.0).children(note)),
+                )
+                .children(marks),
+        ],
+        Width::Page => vec![
+            who,
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .children(note)
+                .children(marks),
+        ],
+    };
+    let shown = row().key(words::key("line", id));
+    let shown = match press {
+        Press::Open(from) => shown
+            .h(match (width, tagged) {
+                (Width::Page, true) => TAGGED,
+                (Width::Page, false) | (Width::Panel, _) => width.height(),
+            })
+            .fill(if marked { look.mark } else { look.rest })
+            .hover_fill(look.hover)
+            .on_press(move |s: &mut State| s.start_edit(id, from)),
+        Press::Highlight(tag) => {
+            let on = line.tags.contains(&tag);
+            let ink = ledger.tag(tag).map_or(INK, |tag| look::tag(tag.colour));
+            shown
+                .role("checkbox")
+                .checked(on)
+                .h(TAGGED)
+                .fill(if on { ink.tint(0.6).color() } else { look.rest })
+                .hover_fill(if on {
+                    ink.tint(0.45).color()
+                } else {
+                    look.hover
+                })
+                .on_press(move |s: &mut State| s.highlight_line(id))
+        }
     };
     shown
-        .label(format!("{name}, {}", line.amount))
+        .label(
+            [words::shown_name(&line.payee), line.amount.to_string()]
+                .into_iter()
+                .chain(tags.iter().map(|tag| tag.name.clone()))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
         .focusable(true)
         .w_full()
-        .h(width.height())
-        .px(14.0)
+        .px(look.side)
         .gap(look.gap)
         .center_y()
         .radius(12.0)
-        .fill(if marked { look.mark } else { look.rest })
-        .hover_fill(look.hover)
-        .on_press(move |s: &mut State| s.start_edit(id, from))
         .children(disc)
-        .child(who)
-        .child(row().grow(1.0).min_w(0.0).children(note))
+        .children(about)
         .child(
             col()
                 .w(look.date_w)
@@ -153,7 +228,7 @@ pub(super) fn view(entry: Entry) -> El {
                         .font(look.added)
                         .color(INK_3.color())
                 }))
-                .children(day.map(|d| {
+                .children(ledger.day(id).map(|d| {
                     text(d.to_string())
                         .key("date")
                         .font(look.date)
@@ -168,6 +243,51 @@ pub(super) fn view(entry: Entry) -> El {
         )
 }
 
+fn marks(tags: &[&Tag], look: &Look, room: f32) -> El {
+    let gap = look.tag * 0.4;
+    let names: Vec<f32> = tags
+        .iter()
+        .map(|tag| parts::tag_mark_width(tag, look.tag).min(look.widest_tag))
+        .collect();
+    let font = look::style(look.tag, 600.0);
+    let fits = (1..=tags.len())
+        .rev()
+        .find(|&count| {
+            let rest = match tags.len() - count {
+                0 => 0.0,
+                hidden => gap + rune::text::measure(&format!("+{hidden}"), &[], font, None).0,
+            };
+            names[..count].iter().sum::<f32>() + gap * (count - 1) as f32 + rest <= room
+        })
+        .unwrap_or(1);
+    row()
+        .key("tags")
+        .w_full()
+        .min_w(0.0)
+        .gap(gap)
+        .children(
+            tags[..fits]
+                .iter()
+                .map(|tag| parts::tag_mark(tag, look.tag).max_w(look.widest_tag)),
+        )
+        .children((fits < tags.len()).then(|| {
+            text(format!("+{}", tags.len() - fits))
+                .key("tags-hidden")
+                .font(font)
+                .color(INK_2.color())
+                .max_lines(1)
+        }))
+}
+
+fn amount_width(line: &Line, look: &Look) -> f32 {
+    let (figure, _) = rune::text::measure(&line.amount.to_string(), &[], look.amount, None);
+    let car = match line.amount {
+        Amount::Miles(_) => CAR + CAR_GAP,
+        Amount::Money(_) => 0.0,
+    };
+    (figure.ceil() + car).max(look.amount_w)
+}
+
 pub(super) fn rule() -> El {
     el().mx(14.0).h(1.0).fill(look::line())
 }
@@ -176,9 +296,9 @@ fn amount(line: &Line, heading: Option<&Heading>, font: TextStyle) -> El {
     match line.amount {
         Amount::Miles(miles) => row()
             .key("amount")
-            .gap(8.0)
+            .gap(CAR_GAP)
             .center_y()
-            .child(art::icon(Icon::Car, INK_3.color()).size(20.0, 20.0))
+            .child(art::icon(Icon::Car, INK_3.color()).size(CAR, CAR))
             .child(text(miles.to_string()).font(font).color(INK_3.color())),
         Amount::Money(money) if money.is_credit() => text(money.to_string())
             .key("amount")
