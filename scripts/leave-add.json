@@ -1,0 +1,19 @@
+[
+  {"t": 0.4, "type": "tap", "key": "add-first-house"},
+  {"t": 0.7, "type": "tap", "key": "house-name"},
+  {"t": 0.8, "type": "type", "text": "12 Sample Street", "every": 0.02},
+  {"t": 1.32, "type": "tap", "key": "save-house"},
+  {"t": 1.62, "type": "tap", "key": "add-first-line"},
+  {"t": 1.92, "type": "tap", "key": "back"},
+  {"t": 2.22, "type": "mark", "name": "left-empty"},
+  {"t": 2.52, "type": "tap", "key": "add-first-line"},
+  {"t": 2.82, "type": "tap", "key": "payee"},
+  {"t": 2.92, "type": "type", "text": "Test Plumbing", "every": 0.02},
+  {"t": 3.32, "type": "tap", "key": "back"},
+  {"t": 3.62, "type": "mark", "name": "asked"},
+  {"t": 3.92, "type": "tap", "key": "leave-stay"},
+  {"t": 4.22, "type": "mark", "name": "stayed"},
+  {"t": 4.52, "type": "tap", "key": "back"},
+  {"t": 4.82, "type": "tap", "key": "leave-discard"},
+  {"t": 5.12, "type": "mark", "name": "end"}
+]

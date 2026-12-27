@@ -1,0 +1,4 @@
+# overlord:begin clippy v2
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# overlord:end clippy

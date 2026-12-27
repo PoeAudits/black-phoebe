@@ -1,0 +1,16 @@
+# overlord:begin ci v2
+# Runs make lint only when started by hand (workflow_dispatch); pull requests
+# and pushes do not start it.
+name: lint
+on:
+  workflow_dispatch:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # uvx runs the no-comments check and Python's linters. setup-uv
+      # publishes no moving major tag, so pin the release.
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: make lint
+# overlord:end ci

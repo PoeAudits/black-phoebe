@@ -1,0 +1,6 @@
+# This Project's Overlord settings. Setup creates this file and never changes it.
+#
+# layout-check: on runs ~/.agents/layout/check in make check and lists the
+# layout lines in docs/coding-standards.md. Set it to off for a Project that
+# does not follow the layout rules yet, then run overlord setup.
+layout-check: on
