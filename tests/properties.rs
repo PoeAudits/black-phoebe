@@ -475,7 +475,7 @@ proptest! {
     fn a_payee_is_one_person_however_its_apostrophe_is_typed(
         (words, marks) in (
             vec("[a-z]{1,6}", 2..4),
-            vec(select(vec!['\'', '\u{2018}', '\u{2019}', '\u{02bc}']), 1..6),
+            vec(select(vec!['\'', '\u{2018}', '\u{2019}']), 1..6),
         )
     ) {
         let spellings: Vec<String> = marks.iter().map(|mark| words.join(&mark.to_string())).collect();

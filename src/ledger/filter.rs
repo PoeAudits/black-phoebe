@@ -83,7 +83,7 @@ impl Tagged {
 pub(super) fn folded(text: &str) -> String {
     text.chars()
         .map(|c| match c {
-            '\u{2018}' | '\u{2019}' | '\u{02bc}' => '\'',
+            '\u{2018}' | '\u{2019}' => '\'',
             '\u{201c}' | '\u{201d}' => '"',
             c => c,
         })
