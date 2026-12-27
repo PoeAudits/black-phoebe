@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rune::{El, col, el, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 
 use super::parts;
 use super::state::{HeadingForm, State};
@@ -9,6 +9,9 @@ use crate::art::{self, Icon};
 use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND};
 use crate::store::Store;
+
+const INSET: f32 = 36.0;
+const GAP: f32 = 30.0;
 
 pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingForm) -> El {
     let draft = &state.heading;
@@ -94,42 +97,66 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
     let sheet = col()
         .key("sheet")
         .w(720.0)
-        .padding(36.0)
-        .gap(30.0)
+        .shrink()
+        .min_h(0.0)
         .radius(28.0)
         .fill(PAPER.color())
         .border(1.0, look::line())
-        .child(parts::labelled(
-            parts::label("Name"),
-            parts::field(
-                "heading-name",
-                &draft.name,
-                "Like Repairs, Materials or Taxes",
-                |s: &mut State| &mut s.heading.name,
-            ),
-        ))
-        .child(parts::labelled(
-            parts::label("Colour"),
-            el().w(386.0)
-                .equal_columns(5)
-                .gaps(14.0, 14.0)
-                .children(swatches),
-        ))
-        .child(parts::labelled(
-            parts::label("Drawing"),
-            el().w_full()
-                .equal_columns(4)
-                .gaps(12.0, 12.0)
-                .children(tiles),
-        ))
-        .child(parts::save_row(
-            row().grow(1.0).children(
-                (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
-            ),
-            parts::save_button("save-heading", save, !blank, |s: &mut State| {
-                s.save_heading()
-            }),
-        ));
+        .child(
+            col()
+                .key("fields")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(GAP)
+                .scroll_margin(2.0 * GAP)
+                .child(
+                    col()
+                        .w_full()
+                        .px(INSET)
+                        .pt(INSET)
+                        .gap(GAP)
+                        .child(parts::labelled(
+                            parts::label("Name"),
+                            parts::field(
+                                "heading-name",
+                                &draft.name,
+                                "Like Repairs, Materials or Taxes",
+                                |s: &mut State| &mut s.heading.name,
+                            ),
+                        ))
+                        .child(parts::labelled(
+                            parts::label("Colour"),
+                            el().w(386.0)
+                                .equal_columns(5)
+                                .gaps(14.0, 14.0)
+                                .children(swatches),
+                        ))
+                        .child(parts::labelled(
+                            parts::label("Drawing"),
+                            el().w_full()
+                                .equal_columns(4)
+                                .gaps(12.0, 12.0)
+                                .children(tiles),
+                        )),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .px(INSET)
+                .pt(GAP)
+                .pb(INSET)
+                .child(parts::save_row(
+                    row().grow(1.0).children(
+                        (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
+                    ),
+                    parts::save_button("save-heading", save, !blank, |s: &mut State| {
+                        s.save_heading()
+                    }),
+                )),
+        );
     let shown = if blank {
         nameless.to_owned()
     } else {
@@ -174,16 +201,23 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                 .wrap(),
         )
         .children(shared);
-    let body = col().w_full().gap(20.0).children(question).child(
-        row()
-            .w_full()
-            .gap(48.0)
-            .items_start()
-            .justify_center()
-            .child(sheet)
-            .child(preview),
-    );
-    parts::screen(state, header, body)
+    let body = col()
+        .px(parts::SIDE)
+        .pb(parts::BOTTOM)
+        .gap(20.0)
+        .children(question)
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(48.0)
+                .items_start()
+                .justify_center()
+                .child(col().h_full().child(sheet))
+                .child(preview),
+        );
+    parts::frame(state, header, body)
 }
 
 fn shared_note(store: &Store, house: HouseId, heading: HeadingId) -> Option<El> {

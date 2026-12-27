@@ -2268,6 +2268,28 @@ fn save_is_in_reach_on_every_line_form_in_the_smallest_window() {
 }
 
 #[test]
+fn save_and_what_is_wrong_are_in_reach_on_every_heading_form_in_the_smallest_window() {
+    let mut nameless = 0;
+    for (name, _) in scenes::ALL {
+        let mut rt = scene_at(name, (1180.0, 760.0));
+        if !matches!(rt.state.page, Page::Heading { .. }) {
+            continue;
+        }
+        let [_, top, _, h] = rect(&rt, "save-heading");
+        assert!(top + h <= 760.0, "{name}: save ends at {}", top + h);
+        if rt.state.heading.name.text.trim().is_empty() {
+            nameless += 1;
+            tap(&mut rt, "save-heading");
+            let [_, says, _, tall] = worded(&rt, "Give the heading a name.");
+            assert!(says + tall <= 760.0, "{name}: message at {says}");
+        }
+        tap(&mut rt, "drawing/bulb");
+        assert_eq!(rt.state.heading.drawing, Drawing::Bulb);
+    }
+    assert!(nameless > 1);
+}
+
+#[test]
 fn the_last_field_is_reached_above_save_with_every_tag_shown() {
     let mut rt = scene_at("tags-open", (1180.0, 760.0));
     let [x, y, w, h] = rect(&rt, "fields");
