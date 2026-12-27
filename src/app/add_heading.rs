@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rune::{El, col, el, row, text};
 
 use super::parts;
-use super::state::{HeadingForm, State};
+use super::state::{Ask, HeadingForm, State};
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
@@ -27,7 +27,10 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
     let (question, shared) = match form {
         HeadingForm::Add { .. } => (None, None),
         HeadingForm::Edit { heading, ask } => (
-            ask.map(|exit| parts::leave_question("heading", exit)),
+            match ask {
+                Ask::Nothing | Ask::Delete => None,
+                Ask::Leave(exit) => Some(parts::leave_question("heading", exit)),
+            },
             shared_note(store, house, heading),
         ),
     };

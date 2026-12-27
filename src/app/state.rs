@@ -64,13 +64,8 @@ pub(super) enum Page {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeadingForm {
-    Add {
-        line: Form,
-    },
-    Edit {
-        heading: HeadingId,
-        ask: Option<Exit>,
-    },
+    Add { line: Form },
+    Edit { heading: HeadingId, ask: Ask },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,15 +157,20 @@ impl State {
         }
     }
 
+    fn go_to(&mut self, page: Page) {
+        self.notice = None;
+        self.done = None;
+        self.page = page;
+    }
+
     pub(super) fn retry(&mut self) {
         self.book = self.opener.open();
-        self.page = Page::Houses;
+        self.go_to(Page::Houses);
     }
 
     pub(super) fn show_houses(&mut self) {
-        self.notice = None;
         self.find = Find::default();
-        self.page = Page::Houses;
+        self.go_to(Page::Houses);
     }
 
     pub(super) fn open_house(&mut self, house: HouseId) {
@@ -180,13 +180,11 @@ impl State {
     }
 
     pub(super) fn show_book(&mut self, house: HouseId, open: Option<HeadingId>) {
-        self.notice = None;
-        self.done = None;
         self.sheet = 0;
         self.reveal = None;
         self.payees = Payees::Chart;
         self.find.put_down();
-        self.page = Page::Book { house, open };
+        self.go_to(Page::Book { house, open });
     }
 
     pub(super) fn show_payees(&mut self, payees: Payees) {
@@ -199,11 +197,9 @@ impl State {
     }
 
     pub(super) fn show_lines(&mut self, house: HouseId) {
-        self.notice = None;
-        self.done = None;
         self.reveal = None;
         self.find.enter(house);
-        self.page = Page::Lines { house };
+        self.go_to(Page::Lines { house });
     }
 
     pub(super) fn highlight_line(&mut self, id: LineId) {
@@ -240,20 +236,19 @@ impl State {
             self.notice = Some(words::missing_line());
             return;
         };
-        self.notice = None;
         if let Back::Lines { .. } = from {
             self.find.hold_place();
         }
         self.line = LineDraft::from_line(&line);
         self.line.focus_amount();
-        self.page = Page::Line {
+        self.go_to(Page::Line {
             house: line.house,
             form: Form::Edit {
                 line: id,
                 from,
                 ask: Ask::Nothing,
             },
-        };
+        });
     }
 
     pub(super) fn editing(&self) -> Option<(LineId, &Line)> {
@@ -345,6 +340,10 @@ impl State {
             form: Form::Add { ask } | Form::Edit { ask, .. },
             ..
         }
+        | Page::Heading {
+            form: HeadingForm::Edit { ask, .. },
+            ..
+        }
         | Page::Tag {
             form: TagForm::Edit { ask, .. },
             ..
@@ -352,17 +351,6 @@ impl State {
         {
             *ask = asked;
         }
-    }
-
-    fn ask_to_leave(&mut self, exit: Option<Exit>) {
-        if let Page::Heading {
-            form: HeadingForm::Edit { ask, .. },
-            ..
-        } = &mut self.page
-        {
-            *ask = exit;
-        }
-        self.ask(exit.map_or(Ask::Nothing, Ask::Leave));
     }
 
     pub(super) fn ask_before_closing(&mut self) -> bool {
@@ -373,9 +361,9 @@ impl State {
             else {
                 return false;
             };
-            self.page = Page::Line { house, form };
+            self.go_to(Page::Line { house, form });
         }
-        self.ask_to_leave(Some(Exit::Window));
+        self.ask(Ask::Leave(Exit::Window));
         true
     }
 
@@ -387,7 +375,7 @@ impl State {
 
     pub(super) fn leave(&mut self) {
         if self.unsaved() {
-            self.ask_to_leave(Some(Exit::Page));
+            self.ask(Ask::Leave(Exit::Page));
             return;
         }
         self.discard_changes();
@@ -405,13 +393,13 @@ impl State {
             Page::Heading { house, form } => {
                 self.heading = HeadingDraft::default();
                 match form {
-                    HeadingForm::Add { line } => self.back_to_line(house, line),
+                    HeadingForm::Add { line } => self.go_to(Page::Line { house, form: line }),
                     HeadingForm::Edit { heading, .. } => self.show_book(house, Some(heading)),
                 }
             }
-            Page::Tags { house, line } => self.back_to_line(house, line),
+            Page::Tags { house, line } => self.go_to(Page::Line { house, form: line }),
             Page::Tag { house, form } => match form {
-                TagForm::Add { line } => self.back_to_line(house, line),
+                TagForm::Add { line } => self.go_to(Page::Line { house, form: line }),
                 TagForm::AddToHighlight => self.show_lines(house),
                 TagForm::Edit { line, .. } => self.show_tags(house, line),
             },
@@ -420,7 +408,7 @@ impl State {
     }
 
     pub(super) fn keep_editing(&mut self) {
-        self.ask_to_leave(None);
+        self.ask(Ask::Nothing);
     }
 
     pub(super) fn ask_delete(&mut self) {
@@ -447,10 +435,9 @@ impl State {
     }
 
     pub(super) fn start_house(&mut self) {
-        self.notice = None;
         self.house = HouseDraft::default();
         self.house.name.focused = true;
-        self.page = Page::AddHouse;
+        self.go_to(Page::AddHouse);
     }
 
     pub(super) fn save_house(&mut self) {
@@ -469,8 +456,6 @@ impl State {
     }
 
     pub(super) fn start_line(&mut self, house: HouseId) {
-        self.notice = None;
-        self.done = None;
         let open = match self.page {
             Page::Book { open, .. } => open,
             Page::Houses
@@ -483,16 +468,10 @@ impl State {
         };
         self.line = LineDraft::offering(open.or_else(|| self.last_added.get(&house).copied()));
         self.line.focus_amount();
-        self.page = Page::Line {
+        self.go_to(Page::Line {
             house,
             form: Form::Add { ask: Ask::Nothing },
-        };
-    }
-
-    fn back_to_line(&mut self, house: HouseId, form: Form) {
-        self.notice = None;
-        self.done = None;
-        self.page = Page::Line { house, form };
+        });
     }
 
     pub(super) fn save_line(&mut self) {
@@ -549,16 +528,15 @@ impl State {
     }
 
     pub(super) fn start_heading(&mut self, house: HouseId, line: Form) {
-        self.notice = None;
         self.heading = HeadingDraft::default();
         if let Some(store) = self.store() {
             (self.heading.colour, self.heading.drawing) = store.ledger().unused_look();
         }
         self.heading.name.focused = true;
-        self.page = Page::Heading {
+        self.go_to(Page::Heading {
             house,
             form: HeadingForm::Add { line },
-        };
+        });
     }
 
     pub(super) fn start_heading_edit(&mut self, house: HouseId, id: HeadingId) {
@@ -568,14 +546,13 @@ impl State {
             return;
         };
         self.heading = HeadingDraft::from_heading(heading);
-        self.notice = None;
-        self.page = Page::Heading {
+        self.go_to(Page::Heading {
             house,
             form: HeadingForm::Edit {
                 heading: id,
-                ask: None,
+                ask: Ask::Nothing,
             },
-        };
+        });
     }
 
     pub(super) fn save_heading(&mut self) {
@@ -591,7 +568,7 @@ impl State {
                 if let Some(Applied::HeadingAdded(id)) = self.apply(Action::AddHeading(heading)) {
                     self.heading = HeadingDraft::default();
                     self.line.heading = Some(id);
-                    self.page = Page::Line { house, form: line };
+                    self.go_to(Page::Line { house, form: line });
                 }
             }
             HeadingForm::Edit { heading: id, .. } => {
@@ -604,9 +581,7 @@ impl State {
     }
 
     pub(super) fn show_tags(&mut self, house: HouseId, line: Form) {
-        self.notice = None;
-        self.done = None;
-        self.page = Page::Tags { house, line };
+        self.go_to(Page::Tags { house, line });
     }
 
     pub(super) fn start_tag(&mut self, house: HouseId, line: Form) {
@@ -619,14 +594,12 @@ impl State {
     }
 
     fn show_new_tag(&mut self, house: HouseId, form: TagForm) {
-        self.notice = None;
-        self.done = None;
         self.tag = TagDraft::new(
             self.store()
                 .map_or(Colour::Yellow, |store| store.ledger().unused_tag_colour()),
         );
         self.tag.name.focused = true;
-        self.page = Page::Tag { house, form };
+        self.go_to(Page::Tag { house, form });
     }
 
     pub(super) fn start_tag_edit(&mut self, house: HouseId, line: Form, id: TagId) {
@@ -636,15 +609,14 @@ impl State {
             return;
         };
         self.tag = TagDraft::from_tag(tag);
-        self.notice = None;
-        self.page = Page::Tag {
+        self.go_to(Page::Tag {
             house,
             form: TagForm::Edit {
                 line,
                 tag: id,
                 ask: Ask::Nothing,
             },
-        };
+        });
     }
 
     pub(super) fn save_tag(&mut self) {
@@ -660,7 +632,7 @@ impl State {
             TagForm::Add { line } => {
                 if let Some(Applied::TagAdded(id)) = self.apply(Action::AddTag(tag)) {
                     self.line.tags.insert(id);
-                    self.back_to_line(house, line);
+                    self.go_to(Page::Line { house, form: line });
                 }
             }
             TagForm::AddToHighlight => {
@@ -703,7 +675,7 @@ impl State {
             .is_some_and(|s| s.ledger().tags().next().is_some())
         {
             true => self.show_tags(house, line),
-            false => self.back_to_line(house, line),
+            false => self.go_to(Page::Line { house, form: line }),
         }
         self.done = Some(words::deleted_tag(&name));
     }

@@ -1455,6 +1455,64 @@ fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
         rt.update(move |s, _| {
             s.start_tag_edit(house, form, tag);
             s.delete_tag();
+#[test]
+fn the_deleted_message_does_not_follow_him_to_the_new_heading_page() {
+    let mut rt = adding_a_line();
+    let Page::Line { house, form } = rt.state.page else {
+        panic!("not on the line form");
+    };
+    let store = rt.state.store().unwrap();
+    let tags: Vec<_> = store.ledger().tags().map(|(id, _)| id).collect();
+    rt.update(|s, _| {
+        for tag in tags {
+            s.start_tag_edit(house, form, tag);
+            s.delete_tag();
+        }
+    });
+    settle(&mut rt);
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert!(rt.find("done").is_some());
+    tap(&mut rt, "new-heading");
+    assert!(matches!(rt.state.page, Page::Heading { .. }));
+    assert!(rt.find("done").is_none());
+}
+
+#[test]
+fn every_move_to_another_page_leaves_the_messages_behind() {
+    let mut rt = adding_a_line();
+    let Page::Line { house, form } = rt.state.page else {
+        panic!("not on the line form");
+    };
+    let (line, _) = line_with_note(&rt, "Caulk");
+    let (heading, _) = heading_named(&rt, "Materials");
+    let tag = tag_named(&rt, "Undecided");
+    let from = Back::Lines { house };
+    let moves: [&dyn Fn(&mut State); 13] = [
+        &|s| s.show_tags(house, form),
+        &|s| s.start_tag(house, form),
+        &|s| s.start_tag_edit(house, form, tag),
+        &|s| s.leave(),
+        &|s| s.leave(),
+        &|s| s.start_heading(house, form),
+        &|s| assert!(s.ask_before_closing()),
+        &|s| s.show_lines(house),
+        &|s| s.start_edit(line, from),
+        &|s| s.start_heading_edit(house, heading),
+        &|s| s.show_houses(),
+        &|s| s.start_house(),
+        &|s| s.show_book(house, None),
+    ];
+    for (at, go) in moves.into_iter().enumerate() {
+        let before = rt.state.page;
+        rt.state.notice = Some("Not saved.".to_owned());
+        rt.state.done = Some("Deleted.".to_owned());
+        go(&mut rt.state);
+        assert_ne!(rt.state.page, before, "move {at}");
+        assert_eq!(rt.state.notice, None, "move {at}");
+        assert_eq!(rt.state.done, None, "move {at}");
+    }
+}
+
         });
         settle(&mut rt);
         let [x, y, w, h] = rect(&rt, "done");
