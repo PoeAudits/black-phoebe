@@ -30,8 +30,8 @@ pub(super) fn frame(state: &State, header: El, middle: El) -> El {
         .gradient(look::DAWN.color(), CREAM.color())
         .child(header)
         .children(notice(state))
-        .child(middle.w_full().grow(1.0).min_h(0.0))
         .children(done(state))
+        .child(middle.w_full().grow(1.0).min_h(0.0))
 }
 
 fn dismiss(key: &str, hover: Color, ink: Color, size: f32, go: fn(&mut State)) -> El {
@@ -48,7 +48,6 @@ fn dismiss(key: &str, hover: Color, ink: Color, size: f32, go: fn(&mut State)) -
 
 fn done(state: &State) -> Option<El> {
     let words = state.done.clone()?;
-    let beside = SIDE + SLOT + 24.0;
     let toast = row()
         .key("done")
         .role("status")
@@ -81,7 +80,9 @@ fn done(state: &State) -> Option<El> {
         ));
     Some(
         row()
-            .pin(Some(beside), Some(20.0), Some(beside), None)
+            .w_full()
+            .px(SIDE)
+            .pb(16.0)
             .justify_center()
             .child(toast),
     )

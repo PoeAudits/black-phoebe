@@ -500,6 +500,7 @@ impl State {
             return;
         };
         self.line.tried = true;
+        self.done = None;
         let Ok(line) = self.line.line(house) else {
             return;
         };

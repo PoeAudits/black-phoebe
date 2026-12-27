@@ -1444,6 +1444,34 @@ fn deleting_a_tag_asks_with_its_count_and_takes_it_off_the_line_being_written() 
 }
 
 #[test]
+fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
+    let mut rt = adding_a_line();
+    let Page::Line { house, form } = rt.state.page else {
+        panic!("not on the line form");
+    };
+    let store = rt.state.store().unwrap();
+    let tags: Vec<_> = store.ledger().tags().map(|(id, _)| id).collect();
+    for tag in tags {
+        rt.update(move |s, _| {
+            s.start_tag_edit(house, form, tag);
+            s.delete_tag();
+        });
+        settle(&mut rt);
+        let [x, y, w, h] = rect(&rt, "done");
+        for found in rt.elements() {
+            let [left, top, wide, tall] = found.rect;
+            let apart = left >= x + w || left + wide <= x || top >= y + h || top + tall <= y;
+            let inside = left >= x && left + wide <= x + w && top >= y && top + tall <= y + h;
+            assert!(found.text.is_none() || apart || inside, "{:?}", found.text);
+        }
+    }
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    tap(&mut rt, "save");
+    assert!(matches!(rt.state.page, Page::Line { .. }));
+    assert!(rt.find("done").is_none());
+}
+
+#[test]
 fn rows_say_the_names_of_their_tags() {
     let (mut rt, _) = runtime(Fill::Tagged);
     let (id, house) = line_with_note(&rt, "Caulk");
