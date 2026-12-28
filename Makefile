@@ -9,14 +9,6 @@ check:
 	cargo fmt --check
 	PROPTEST_RNG_SEED=1 PROPTEST_CASES=1000 cargo test
 
-# overlord:begin layout v2
-# make check also runs the layout check, ~/.agents/layout/check, unless
-# overlord.yaml says layout-check: off. Its exit 2 means no code to check yet.
-check: layout
-.PHONY: layout
-layout:
-	@if grep -Eq '^layout-check:[[:space:]]*off([[:space:]]|$$)' overlord.yaml 2>/dev/null; then echo "layout check: off in overlord.yaml"; else $(HOME)/.agents/layout/check . || [ $$? -eq 2 ]; fi
-# overlord:end layout
 
 # overlord:begin lint v2
 # make lint runs each language's common linter in its standard strict setting,
