@@ -1,4 +1,3 @@
-# overlord:begin general v2
 # Files that hold credentials. Setup will not push a history that tracks one.
 .env
 .env.*
@@ -35,9 +34,6 @@ __pycache__/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
-# overlord:end general
 
-# overlord:begin lang-rust v2
 # Rust build output.
 target/
-# overlord:end lang-rust
