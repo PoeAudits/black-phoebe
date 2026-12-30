@@ -3,7 +3,7 @@ use rune::{El, Tx, el, row, text};
 use super::state::State;
 use crate::art::{self, Icon};
 use crate::ledger::{Tag, TagId, Wanted};
-use crate::look::{self, INK, INK_2, PAPER, Srgb};
+use crate::look::{self, INK, PAPER};
 
 pub(super) const GAP: f32 = 10.0;
 pub(super) const MORE: f32 = 84.0;
@@ -116,26 +116,4 @@ fn plain(key: String, label: &str, chosen: bool, go: impl Fn(&mut State, &mut Tx
         )
         .hover_border(INK.alpha(0.6))
         .on_press_tx(go)
-}
-
-pub(super) fn button(
-    key: &str,
-    words: &str,
-    icon: Option<Icon>,
-    go: impl Fn(&mut State) + 'static,
-) -> El {
-    row()
-        .key(key)
-        .label(words)
-        .focusable(true)
-        .h(46.0)
-        .px(18.0)
-        .gap(BETWEEN)
-        .radius(23.0)
-        .center_y()
-        .fill(look::SAND.color())
-        .hover_fill(Srgb::hex(0xe6dacb).color())
-        .on_press(go)
-        .children(icon.map(|icon| art::icon(icon, INK_2.color()).size(18.0, 18.0)))
-        .child(text(words).font(look::BODY).color(INK.color()).max_lines(1))
 }

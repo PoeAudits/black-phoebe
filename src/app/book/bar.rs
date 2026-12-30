@@ -1,9 +1,10 @@
 use rune::{El, col, el, row, text};
 
+use super::super::parts;
 use super::super::words;
-use super::{INK_LINE, Share, heading_button, ring_disc, wash, widths};
-use crate::ledger::{HeadingId, HouseId};
-use crate::look::{self, INK, INK_2, Srgb};
+use super::{Part, heading_button, ring_disc, wash, widths};
+use crate::ledger::{HeadingId, HouseId, Money};
+use crate::look::{self, INK, INK_2, OUTLINE, Srgb};
 
 const FACE: f32 = 62.0;
 const DEPTH: f32 = 12.0;
@@ -19,7 +20,7 @@ const CALLOUTS: usize = 6;
 const ABOVE: f32 = 12.0;
 
 struct Piece<'a> {
-    share: &'a Share<'a>,
+    part: &'a Part<'a>,
     from_right: f32,
     width: f32,
     percent: String,
@@ -27,30 +28,30 @@ struct Piece<'a> {
 
 pub(super) fn view(
     house: HouseId,
-    shares: &[Share],
-    basis: i64,
+    headings: &[Part],
     open: Option<HeadingId>,
     room: f32,
     head: El,
 ) -> El {
-    let parts: Vec<&Share> = shares.iter().filter(|s| s.sub.money.cents() > 0).collect();
-    let whole: i64 = parts.iter().map(|s| s.sub.money.cents()).sum();
-    if whole <= 0 {
+    let paying: Vec<&Part> = headings
+        .iter()
+        .filter(|part| !part.share.is_none())
+        .collect();
+    if paying.is_empty() {
         return head;
     }
-    let of = basis.max(whole);
     let inner = room - 2.0 * EDGE;
-    let cents: Vec<i64> = parts.iter().map(|s| s.sub.money.cents()).collect();
+    let amounts: Vec<Money> = paying.iter().map(|part| part.sub.money).collect();
     let mut left = 0.0;
-    let pieces: Vec<Piece> = parts
-        .iter()
-        .zip(widths(&cents, inner, LEAST))
-        .map(|(share, width)| {
+    let pieces: Vec<Piece> = paying
+        .into_iter()
+        .zip(widths(&amounts, inner, LEAST))
+        .map(|(part, width)| {
             let piece = Piece {
-                share,
+                part,
                 from_right: room - EDGE - left - width / 2.0,
                 width,
-                percent: words::percent(share.sub.money.cents(), of),
+                percent: words::percent(part.share),
             };
             left += width;
             piece
@@ -65,7 +66,7 @@ pub(super) fn view(
     narrow.reverse();
     let slab_h = FACE + DEPTH + 2.0 * EDGE;
     let leaders = narrow.iter().enumerate().map(|(row_at, piece)| {
-        let lifted = match open == Some(piece.share.id) {
+        let lifted = match open == Some(piece.part.id) {
             true => LIFT,
             false => 0.0,
         };
@@ -78,7 +79,7 @@ pub(super) fn view(
         )
         .w(2.0)
         .h(rise)
-        .fill(INK_LINE.color())
+        .fill(OUTLINE.color())
     });
     let callouts = col()
         .items_end()
@@ -97,8 +98,8 @@ pub(super) fn view(
         .padding(EDGE)
         .items_start()
         .radius(ROUND)
-        .fill(INK_LINE.color())
-        .border(EDGE, INK_LINE.color())
+        .fill(OUTLINE.color())
+        .border(EDGE, OUTLINE.color())
         .children(
             pieces
                 .iter()
@@ -109,48 +110,42 @@ pub(super) fn view(
 }
 
 fn callout(house: HouseId, piece: &Piece) -> El {
-    let share = piece.share;
-    let full = look::heading(share.heading.colour);
+    let part = piece.part;
     heading_button(
         row(),
         "bar-label",
         house,
-        share.id,
-        format!("{} {}", share.heading.name, piece.percent),
+        part.id,
+        format!("{} {}", part.heading.name, piece.percent),
     )
     .h(CALLOUT)
     .gap(8.0)
     .center_y()
     .pr(piece.from_right + 10.0)
+    .child(parts::colour_mark(part.heading.colour).size(14.0, 14.0))
     .child(
-        el().size(14.0, 14.0)
-            .radius(4.0)
-            .fill(full.color())
-            .border(2.0, INK_LINE.color()),
-    )
-    .child(
-        text(share.heading.name.clone())
-            .font(look::style(15.0, 520.0))
+        text(part.heading.name.clone())
+            .font(look::DETAIL)
             .color(INK_2.color())
             .max_lines(1),
     )
     .child(
         text(piece.percent.clone())
-            .font(look::style(15.0, 720.0))
+            .font(look::DETAIL_STRONG)
             .color(INK.color()),
     )
 }
 
 fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, last: bool) -> El {
-    let share = piece.share;
-    let id = share.id;
-    let full = look::heading(share.heading.colour);
-    let tones = look::tones(share.heading.colour);
+    let part = piece.part;
+    let id = part.id;
+    let tones = look::tones(part.heading.colour);
+    let full = tones.full;
     let picked = open == Some(id);
     let dim = open.is_some() && !picked;
     let (face, lip, ink): (Srgb, Srgb, Srgb) = match dim {
         true => (full.tint(0.42), full.tint(0.62), full.shade(0.45)),
-        false => (full, full.shade(0.28), tones.on_full),
+        false => (full, tones.lip, tones.on_full),
     };
     let ends = |r: f32| {
         [
@@ -163,11 +158,11 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
     let mut label = row().h(FACE).w_full().px(8.0).gap(10.0).center();
     if piece.width >= NARROW {
         if piece.width >= DRAWN {
-            label = label.child(ring_disc(share.heading, 40.0));
+            label = label.child(ring_disc(part.heading, 40.0));
         }
         if piece.width >= NAMED {
             label = label.child(
-                text(share.heading.name.clone())
+                text(part.heading.name.clone())
                     .font(look::STRONG)
                     .color(ink.color())
                     .min_w(0.0)
@@ -177,7 +172,7 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
         }
         label = label.child(
             text(piece.percent.clone())
-                .font(look::style(21.0, 720.0))
+                .font(look::SHARE)
                 .color(ink.color()),
         );
     }
@@ -190,7 +185,7 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
         .gap(2.0)
         .corners(inner)
         .clip_corners(inner)
-        .fill(INK_LINE.color())
+        .fill(OUTLINE.color())
         .child(label.fill(face.color()))
         .child(el().w_full().h(lip_h - 2.0).fill(lip.color()));
     let block = heading_button(
@@ -198,10 +193,10 @@ fn segment(house: HouseId, piece: &Piece, open: Option<HeadingId>, first: bool, 
         "bar-segment",
         house,
         id,
-        format!("{} {}", share.heading.name, piece.percent),
+        format!("{} {}", part.heading.name, piece.percent),
     )
     .w(piece.width)
-    .fill(INK_LINE.color())
+    .fill(OUTLINE.color())
     .child(inside)
     .child(wash(0.08));
     match picked {

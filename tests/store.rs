@@ -7,7 +7,9 @@ use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
     HeadingId, House, HouseId, Ledger, Line, Miles, Money, Tag,
 };
-use black_phoebe::store::{ApplyError, BackupError, OpenError, SaveError, SettingsError, Store};
+use black_phoebe::store::{
+    ApplyError, BackupError, OpenError, SaveError, SettingsError, Store, Worry,
+};
 
 const VERSION_2_BOOK: &str = r#"{
   "app": "black-phoebe",
@@ -238,10 +240,7 @@ fn opening_a_house_does_not_write_the_book() {
     let second = add_house(&mut store, "8 Elm");
     fs::remove_file(book_file(dir.path())).unwrap();
     fs::create_dir(book_file(dir.path())).unwrap();
-    assert!(matches!(
-        store.apply(Action::OpenHouse(first)),
-        Ok(Applied::HouseOpened(id)) if id == first
-    ));
+    assert!(store.open_house(first));
     let order: Vec<HouseId> = store
         .houses_by_recency()
         .iter()
@@ -258,7 +257,7 @@ fn the_opening_order_is_kept_outside_the_book_and_survives_a_reopen() {
         let mut store = Store::open(dir.path().to_owned()).unwrap();
         let first = add_house(&mut store, "15 Willow Lane");
         let second = add_house(&mut store, "8 Elm");
-        store.apply(Action::OpenHouse(first)).unwrap();
+        assert!(store.open_house(first));
         (first, second)
     };
     let book = fs::read_to_string(book_file(dir.path())).unwrap();
@@ -280,7 +279,7 @@ fn a_damaged_settings_file_never_blocks_anything() {
     fs::remove_file(dir.path().join("settings.json")).unwrap();
     fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
     let house = add_house(&mut store, "15 Willow Lane");
-    assert!(store.apply(Action::OpenHouse(house)).is_ok());
+    assert!(store.open_house(house));
     assert!(book_file(dir.path()).exists());
 }
 
@@ -339,7 +338,7 @@ fn the_first_save_of_the_day_keeps_a_copy_of_the_book_before_it() {
     add_house(&mut store, "2 Second");
     add_house(&mut store, "3 Third");
     assert_eq!(fs::read_to_string(today_copy).unwrap(), before);
-    assert!(store.backup_problem().is_none());
+    assert!(store.worry().is_none());
 }
 
 #[test]
@@ -352,8 +351,8 @@ fn a_failed_copy_does_not_stop_the_save_and_is_reported() {
     fs::create_dir(&blocker).unwrap();
     add_house(&mut store, "2 Second");
     assert!(matches!(
-        store.backup_problem(),
-        Some(BackupError::Copy { .. })
+        store.worry(),
+        Some(Worry::Backup(BackupError::Copy { .. }))
     ));
     let reopened = {
         drop(store);
@@ -370,7 +369,7 @@ fn settings_file(dir: &Path) -> PathBuf {
 fn no_settings_yet_is_no_problem() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
-    assert!(store.settings_problem().is_none());
+    assert!(store.worry().is_none());
 }
 
 #[test]
@@ -379,8 +378,8 @@ fn settings_that_cannot_be_read_open_the_book_and_say_so() {
     fs::create_dir(settings_file(dir.path())).unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     assert!(matches!(
-        store.settings_problem(),
-        Some(SettingsError::Read { .. })
+        store.worry(),
+        Some(Worry::Settings(SettingsError::Read { .. }))
     ));
 }
 
@@ -396,8 +395,8 @@ fn settings_that_are_not_settings_open_the_book_and_say_so() {
     fs::write(settings_file(dir.path()), "not json").unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     assert!(matches!(
-        store.settings_problem(),
-        Some(SettingsError::Parse { .. })
+        store.worry(),
+        Some(Worry::Settings(SettingsError::Parse { .. }))
     ));
     assert_eq!(store.houses_by_recency().len(), houses.len());
 }
@@ -409,8 +408,10 @@ fn settings_that_cannot_be_written_still_save_the_change_and_say_so() {
     fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
     add_house(&mut store, "1 First");
     assert!(matches!(
-        store.settings_problem(),
-        Some(SettingsError::Write(SaveError::WriteTemp { .. }))
+        store.worry(),
+        Some(Worry::Settings(SettingsError::Write(
+            SaveError::WriteTemp { .. }
+        )))
     ));
     let reopened = {
         drop(store);
@@ -426,9 +427,60 @@ fn a_settings_write_that_works_again_clears_the_problem() {
     let blocker = dir.path().join("settings.json.tmp");
     fs::create_dir(&blocker).unwrap();
     let first = add_house(&mut store, "1 First");
-    assert!(store.settings_problem().is_some());
+    assert!(store.worry().is_some());
     fs::remove_dir(&blocker).unwrap();
     add_house(&mut store, "2 Second");
-    store.apply(Action::OpenHouse(first)).unwrap();
-    assert!(store.settings_problem().is_none());
+    assert!(store.open_house(first));
+    assert!(store.worry().is_none());
+}
+
+#[test]
+fn a_house_that_is_not_in_the_book_does_not_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    let house = add_house(&mut store, "1 First");
+    let stranger = serde_json::from_str("999").unwrap();
+    assert!(!store.open_house(stranger));
+    assert_eq!(store.houses_by_recency()[0].0, house);
+}
+
+#[test]
+fn a_dismissed_worry_is_gone_until_it_happens_again() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(settings_file(dir.path())).unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    assert!(store.worry().is_some());
+    store.dismiss_worry();
+    assert!(store.worry().is_none());
+    add_house(&mut store, "1 First");
+    assert!(matches!(store.worry(), Some(Worry::Settings(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_whose_folder_cannot_be_flushed_is_made_and_worried_about() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().to_owned()).unwrap();
+    let allow = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o300);
+    let unreadable = fs::File::open(dir.path()).is_err();
+    let house = House {
+        name: "1 First".to_owned(),
+        town: String::new(),
+    };
+    let applied = store.apply(Action::AddHouse(house));
+    allow(0o700);
+    assert!(applied.is_ok(), "{applied:?}");
+    assert_eq!(store.ledger().houses().count(), 1);
+    if unreadable {
+        let worries: Vec<bool> = std::iter::from_fn(|| {
+            let unflushed = store.worry().map(|w| matches!(w, Worry::Unflushed { .. }));
+            store.dismiss_worry();
+            unflushed
+        })
+        .collect();
+        assert!(worries.contains(&true), "{worries:?}");
+    }
 }

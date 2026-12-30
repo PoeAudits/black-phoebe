@@ -1,6 +1,8 @@
 use proptest::strategy::Strategy;
 use proptest::{prop_assert, prop_assert_eq, proptest};
 
+use crate::ledger::{HouseId, Split};
+
 use super::{
     Miles, Money, count, key, page_of, percent, short, shown_name, split_cents, typed_miles,
     typed_money, whole,
@@ -56,7 +58,9 @@ proptest! {
     }
 
     #[test]
-    fn typed_money_reads_back_as_its_size(money in money()) {
+    fn typed_money_reads_back_as_its_size(
+        money in money().prop_filter("not zero", |money| money.cents() != 0),
+    ) {
         let back = Money::parse(&typed_money(money)).unwrap();
         prop_assert_eq!(back.cents(), money.cents().abs());
     }
@@ -68,20 +72,29 @@ proptest! {
     }
 
     #[test]
-    fn a_percent_is_between_0_and_100(part in 0i64..1_000_000, extra in 0i64..1_000_000) {
-        let shown = percent(part, part + extra);
-        let number: String = shown.chars().filter(char::is_ascii_digit).collect();
-        if let Ok(value) = number.parse::<u32>() {
-            prop_assert!(value <= 100);
+    fn a_percent_is_between_0_and_100(
+        cents in proptest::collection::vec(-1_000_000i64..1_000_000, 1..12),
+    ) {
+        let parts: Vec<Money> = cents.iter().map(|c| Money::from_cents(*c).unwrap()).collect();
+        let split = Split::of(parts.iter().copied());
+        for part in parts {
+            let shown = percent(split.share(part));
+            let number: String = shown.chars().filter(char::is_ascii_digit).collect();
+            prop_assert!(number.parse::<u32>().unwrap() <= 100);
+            prop_assert_eq!(shown == "0%", part.cents() <= 0);
         }
     }
 }
 
 #[test]
 fn tiny_shares_are_not_rounded_to_nothing() {
-    assert_eq!(percent(1, 1000), "<1%");
-    assert_eq!(percent(0, 1000), "0%");
-    assert_eq!(percent(500, 1000), "50%");
+    let of_a_thousand = |cents: i64| {
+        let parts = [cents, 1000 - cents].map(|c| Money::from_cents(c).unwrap());
+        percent(Split::of(parts).share(parts[0]))
+    };
+    assert_eq!(of_a_thousand(1), "<1%");
+    assert_eq!(of_a_thousand(0), "0%");
+    assert_eq!(of_a_thousand(500), "50%");
 }
 
 #[test]
@@ -98,8 +111,9 @@ fn short_totals_round_to_a_few_figures() {
 
 proptest! {
     #[test]
-    fn a_key_is_its_kind_and_the_number(kind in "[a-z-]{1,12}", number in 0usize..usize::MAX) {
-        prop_assert_eq!(key(&kind, number), format!("{kind}/{number}"));
+    fn a_key_is_its_kind_and_the_number(kind in "[a-z-]{1,12}", number in 0u64..u64::MAX) {
+        let id: HouseId = serde_json::from_value(number.into()).unwrap();
+        prop_assert_eq!(key(&kind, id), format!("{kind}/{number}"));
     }
 
     #[test]

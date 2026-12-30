@@ -1,11 +1,12 @@
 use std::path::Path;
 
+use crate::format::DecodeError;
 use crate::ledger::{
-    ActionError, CheckError, Date, HeadingId, HouseId, Join, Ledger, Line, LineId, Miles,
-    MilesError, Money, MoneyError, TagId, Tagged, TypedDateError, Wanted,
+    ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Miles, MilesError, Money,
+    MoneyError, Share, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
-use crate::store::{ApplyError, OpenError, SettingsError};
+use crate::store::{ApplyError, BackupError, OpenError, SettingsError, Worry};
 
 pub fn whole(money: Money) -> String {
     let dollars = money.rounded_dollars();
@@ -30,15 +31,12 @@ pub fn split_cents(money: Money) -> (String, String) {
     )
 }
 
-pub fn percent(part: i64, whole: i64) -> String {
-    if whole <= 0 || part <= 0 {
-        return "0%".to_owned();
+pub fn percent(share: Share) -> String {
+    match share.thousandths() {
+        _ if share.is_none() => "0%".to_owned(),
+        0..10 => "<1%".to_owned(),
+        tenths => format!("{}%", (tenths + 5) / 10),
     }
-    let tenths = part.saturating_mul(1000) / whole;
-    if tenths < 10 {
-        return "<1%".to_owned();
-    }
-    format!("{}%", (tenths + 5) / 10)
 }
 
 pub fn count(n: usize, one: &str, many: &str) -> String {
@@ -153,9 +151,9 @@ pub fn miles_problem(error: &MilesError) -> &'static str {
     match error {
         MilesError::Empty => "Type how many miles it was.",
         MilesError::NotANumber => "Type the miles as a number, like 12.5.",
+        MilesError::MisplacedComma => "Check the comma. Type 1,250.5, or leave the comma out.",
         MilesError::TooManyTenths => "Use at most one number after the dot.",
         MilesError::TooMany => "That is too many miles.",
-        MilesError::Zero => "Type miles above zero.",
     }
 }
 
@@ -184,6 +182,10 @@ pub fn moved(line: &Line, house: &str) -> String {
         named(line, "The line"),
         line.amount
     )
+}
+
+pub fn missing_house() -> String {
+    "That house is not in the book any more.".to_owned()
 }
 
 pub fn missing_line() -> String {
@@ -232,18 +234,25 @@ pub fn date_problem(error: &TypedDateError) -> &'static str {
     match error {
         TypedDateError::NotADate => "Write the date like 12/20/2026.",
         TypedDateError::NoSuchDay => "That day is not on the calendar.",
-        TypedDateError::YearTooEarly => {
-            "That year is too early. Write it with four numbers, like 2026."
-        }
+        TypedDateError::YearTooEarly => "That year is too early. Check it, like 12/20/2026.",
     }
 }
 
-pub fn settings_problem(error: &SettingsError) -> &'static str {
-    match error {
-        SettingsError::Read { .. } | SettingsError::Parse { .. } => {
+pub fn worry(worry: &Worry) -> &'static str {
+    match worry {
+        Worry::Unflushed { .. } => {
+            "Your work was saved, but this computer could not make sure it will last. Check that its disk is working."
+        }
+        Worry::Backup(BackupError::RemoveOld { .. } | BackupError::ListFolder { .. }) => {
+            "Old spare copies of the book could not be cleared away. Your work is still saved."
+        }
+        Worry::Backup(_) => {
+            "Today's spare copy of the book could not be made. Your work is still saved."
+        }
+        Worry::Settings(SettingsError::Read { .. } | SettingsError::Parse { .. }) => {
             "The order of recent houses could not be read, so they are shown in the usual order. Your work is safe."
         }
-        SettingsError::Encode(_) | SettingsError::Write(_) => {
+        Worry::Settings(SettingsError::Encode(_) | SettingsError::Write(_)) => {
             "The order of recent houses could not be saved. Your work is still saved."
         }
     }
@@ -253,6 +262,9 @@ pub fn money_problem(error: &MoneyError) -> &'static str {
     match error {
         MoneyError::Empty => "Type how much it was.",
         MoneyError::NotAnAmount(_) => "Type the amount as a number, like 125.50.",
+        MoneyError::MisplacedComma(_) => {
+            "Check the comma. Type 1,250.00, or use a dot for cents, like 12.50."
+        }
         MoneyError::TooManyCentsDigits(_) => "Use at most two numbers after the dot.",
         MoneyError::OutOfRange => "That amount is too big.",
     }
@@ -260,12 +272,10 @@ pub fn money_problem(error: &MoneyError) -> &'static str {
 
 pub fn apply_problem(error: &ApplyError) -> String {
     match error {
-        ApplyError::Rejected(ActionError::NoSuchHouse(_)) => {
-            "That house is not in the book any more, so nothing was saved.".to_owned()
-        }
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
         ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
+        ApplyError::Rejected(ActionError::ZeroAmount) => ABOVE_ZERO.to_owned(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
             "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
@@ -273,11 +283,16 @@ pub fn apply_problem(error: &ApplyError) -> String {
     }
 }
 
+pub const ABOVE_ZERO: &str = "Type an amount above zero.";
+pub const NAME_THE_HOUSE: &str = "Give the house a name.";
+pub const NAME_THE_HEADING: &str = "Give the heading a name.";
+pub const NAME_THE_TAG: &str = "Give the tag a name.";
+
 fn check_problem(error: &CheckError) -> &'static str {
     match error {
-        CheckError::BlankHouseName(_) => "The house needs a name.",
-        CheckError::BlankHeadingName(_) => "The heading needs a name.",
-        CheckError::BlankTagName(_) => "The tag needs a name.",
+        CheckError::BlankHouseName(_) => NAME_THE_HOUSE,
+        CheckError::BlankHeadingName(_) => NAME_THE_HEADING,
+        CheckError::BlankTagName(_) => NAME_THE_TAG,
         CheckError::TagsShareName { .. } => "You already have a tag with that name.",
         CheckError::LineWithUnknownTag { .. } => {
             "One of the tags is not in the book any more, so nothing was saved."
@@ -302,6 +317,14 @@ pub fn open_problem(error: &OpenError) -> Trouble {
             words: "The book is already open in another window.",
             hint: "Close the other window, then press Try again.".to_owned(),
         },
+        OpenError::BadBook {
+            source: DecodeError::NewerVersion { .. },
+            ..
+        } => Trouble {
+            words: "This book was made by a newer Black Phoebe.",
+            hint: "Nothing was changed. Update Black Phoebe on this computer, then open it again."
+                .to_owned(),
+        },
         OpenError::BadBook { path, .. } => Trouble {
             words: "The book could not be read.",
             hint: format!(
@@ -309,13 +332,16 @@ pub fn open_problem(error: &OpenError) -> Trouble {
                 folder(path)
             ),
         },
-        OpenError::CreateDir { .. }
-        | OpenError::OpenLock { .. }
-        | OpenError::Lock { .. }
-        | OpenError::Read { .. } => Trouble {
-            words: "The book's folder could not be opened.",
+        OpenError::Read { .. } => Trouble {
+            words: "The book could not be opened.",
             hint: error.to_string(),
         },
+        OpenError::CreateDir { .. } | OpenError::OpenLock { .. } | OpenError::Lock { .. } => {
+            Trouble {
+                words: "The book's folder could not be opened.",
+                hint: error.to_string(),
+            }
+        }
     }
 }
 
@@ -335,48 +361,40 @@ pub fn agent_location_problem(error: &LocationError) -> Trouble {
     }
 }
 
-pub trait Numbered {
-    type Number: std::fmt::Display;
-    fn number(self) -> Self::Number;
+pub fn key(kind: &str, id: impl Into<u64>) -> String {
+    format!("{kind}/{}", id.into())
 }
 
-impl Numbered for HouseId {
-    type Number = u64;
-    fn number(self) -> u64 {
-        HouseId::number(self)
+pub fn colour(colour: Colour) -> &'static str {
+    match colour {
+        Colour::Red => "Red",
+        Colour::Orange => "Orange",
+        Colour::Yellow => "Yellow",
+        Colour::Green => "Green",
+        Colour::Teal => "Teal",
+        Colour::Blue => "Blue",
+        Colour::Purple => "Purple",
+        Colour::Pink => "Pink",
+        Colour::Brown => "Brown",
+        Colour::Grey => "Grey",
     }
 }
 
-impl Numbered for HeadingId {
-    type Number = u64;
-    fn number(self) -> u64 {
-        HeadingId::number(self)
+pub fn drawing(drawing: Drawing) -> &'static str {
+    match drawing {
+        Drawing::Keys => "Keys",
+        Drawing::Hammer => "Hammer",
+        Drawing::Bank => "Bank",
+        Drawing::Lumber => "Lumber",
+        Drawing::Handshake => "Handshake",
+        Drawing::Papers => "Papers",
+        Drawing::Coins => "Coins",
+        Drawing::Bulb => "Bulb",
     }
 }
 
-impl Numbered for TagId {
-    type Number = u64;
-    fn number(self) -> u64 {
-        TagId::number(self)
-    }
-}
-
-impl Numbered for LineId {
-    type Number = u64;
-    fn number(self) -> u64 {
-        LineId::number(self)
-    }
-}
-
-impl Numbered for usize {
-    type Number = usize;
-    fn number(self) -> usize {
-        self
-    }
-}
-
-pub fn key(kind: &str, item: impl Numbered) -> String {
-    format!("{kind}/{}", item.number())
+pub fn choice_key(kind: &str, name: &str) -> String {
+    format!("{kind}/{}", name.to_lowercase())
 }
 
 pub fn page_of(page: usize, pages: usize) -> String {

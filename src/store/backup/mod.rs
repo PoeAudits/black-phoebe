@@ -25,15 +25,23 @@ pub enum BackupError {
     ListFolder { path: PathBuf, source: io::Error },
     #[error("could not remove the old copy {path}: {source}")]
     RemoveOld { path: PathBuf, source: io::Error },
-    #[error("the copy {path} is named for a day that is not on the calendar: {source}")]
-    CopyDay { path: PathBuf, source: DateError },
 }
 
-pub fn today() -> Result<Date, BackupError> {
-    Date::today().map_err(BackupError::ClockDate)
+pub(super) fn keep_today(dir: &Path) -> Result<(), BackupError> {
+    keep(dir, Date::today().map_err(BackupError::ClockDate)?)
 }
 
-pub fn keep(dir: &Path, today: Date) -> Result<(), BackupError> {
+fn keep(dir: &Path, today: Date) -> Result<(), BackupError> {
+    copy_book(dir, today)?;
+    let all = copies(dir)?;
+    let extra = all.len().saturating_sub(KEEP);
+    for (_, path) in all.into_iter().take(extra) {
+        fs::remove_file(&path).map_err(|source| BackupError::RemoveOld { path, source })?;
+    }
+    Ok(())
+}
+
+fn copy_book(dir: &Path, today: Date) -> Result<(), BackupError> {
     let name = format!("{STEM}.{}.{EXTENSION}", String::from(today));
     if dir.join(&name).exists() {
         return Ok(());
@@ -49,22 +57,14 @@ pub fn keep(dir: &Path, today: Date) -> Result<(), BackupError> {
             });
         }
     }
-    replace(dir, &name, |temp| fs::copy(&original, temp).map(|_| ())).map_err(
-        |error| match error {
-            ReplaceError::Fill { path, source } => BackupError::Copy { path, source },
-            ReplaceError::Sync { path, source } => BackupError::SyncCopy { path, source },
-            ReplaceError::Rename { path, source } => BackupError::FinishCopy { path, source },
-        },
-    )?;
-    let all = copies(dir)?;
-    let extra = all.len().saturating_sub(KEEP);
-    for (_, path) in all.into_iter().take(extra) {
-        fs::remove_file(&path).map_err(|source| BackupError::RemoveOld { path, source })?;
-    }
-    Ok(())
+    replace(dir, &name, |temp| fs::copy(&original, temp).map(|_| ())).map_err(|error| match error {
+        ReplaceError::Fill { path, source } => BackupError::Copy { path, source },
+        ReplaceError::Sync { path, source } => BackupError::SyncCopy { path, source },
+        ReplaceError::Rename { path, source } => BackupError::FinishCopy { path, source },
+    })
 }
 
-pub fn copies(dir: &Path) -> Result<Vec<(Date, PathBuf)>, BackupError> {
+fn copies(dir: &Path) -> Result<Vec<(Date, PathBuf)>, BackupError> {
     let entries = fs::read_dir(dir).map_err(|source| BackupError::ListFolder {
         path: dir.to_owned(),
         source,
@@ -85,15 +85,8 @@ pub fn copies(dir: &Path) -> Result<Vec<(Date, PathBuf)>, BackupError> {
         else {
             continue;
         };
-        match Date::try_from(day.to_owned()) {
-            Ok(day) => found.push((day, entry.path())),
-            Err(DateError::NotIsoDate(_)) => {}
-            Err(source) => {
-                return Err(BackupError::CopyDay {
-                    path: entry.path(),
-                    source,
-                });
-            }
+        if let Ok(day) = Date::try_from(day.to_owned()) {
+            found.push((day, entry.path()));
         }
     }
     found.sort();

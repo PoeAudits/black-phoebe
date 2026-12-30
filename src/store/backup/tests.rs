@@ -116,13 +116,28 @@ fn a_book_that_cannot_be_copied_fails_with_a_named_error() {
 }
 
 #[test]
-fn a_copy_named_for_a_day_not_on_the_calendar_fails_with_a_named_error() {
+fn a_file_named_for_a_day_not_on_the_calendar_is_not_a_copy() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("ledger.2026-02-30.json"), "book").unwrap();
-    assert!(matches!(
-        copies(dir.path()),
-        Err(BackupError::CopyDay { .. })
-    ));
+    let odd = dir.path().join("ledger.2026-02-30.json");
+    fs::write(&odd, "keep me").unwrap();
+    for offset in 0..5 {
+        fs::write(dir.path().join(BOOK), "book").unwrap();
+        keep(dir.path(), day(offset)).unwrap();
+    }
+    assert_eq!(copies(dir.path()).unwrap().len(), 3);
+    assert_eq!(fs::read_to_string(odd).unwrap(), "keep me");
+}
+
+#[test]
+fn old_copies_are_removed_even_when_todays_copy_is_already_made() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(BOOK), "book").unwrap();
+    for offset in 0..3 {
+        keep(dir.path(), day(offset)).unwrap();
+    }
+    fs::write(dir.path().join("ledger.2025-12-01.json"), "old").unwrap();
+    keep(dir.path(), day(2)).unwrap();
+    assert_eq!(copies(dir.path()).unwrap().len(), 3);
 }
 
 #[test]

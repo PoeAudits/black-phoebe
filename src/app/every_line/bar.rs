@@ -1,16 +1,14 @@
-use std::collections::BTreeSet;
+use rune::{Align, El, Span, Tx, col, rich, row, text, text_input};
 
-use rune::{Align, El, Span, Tx, col, el, rich, row, text, text_input};
-
-use super::super::chips::{self, GAP, MORE, Open, button, chip, wrapped};
-use super::super::find::Hand;
-use super::super::parts::{self, SIDE};
+use super::super::chips::{self, GAP, MORE, Open, chip, wrapped};
+use super::super::find::{Found, Hand};
+use super::super::parts::{self, SIDE, sand_button};
 use super::super::state::State;
 use super::super::words;
 use super::{show_all, to_top};
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, HouseId, Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
-use crate::look::{self, CREAM, INK, INK_2, INK_3, PAPER, WHITE};
+use crate::ledger::{HouseId, Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
+use crate::look::{self, CREAM, INK, INK_2, INK_3, WHITE};
 
 const TALL: f32 = 56.0;
 const NO_TAGS: f32 = 118.0;
@@ -20,7 +18,7 @@ pub(super) fn view(
     ledger: &Ledger,
     house: HouseId,
     all: &Totals,
-    shown: &Totals,
+    found: &Found,
     room: f32,
 ) -> El {
     let find = &state.find;
@@ -54,7 +52,7 @@ pub(super) fn view(
                 .children((find.hand == Hand::Free).then(|| start(tags.is_empty(), house))),
         )
         .children(below)
-        .child(about(state, ledger, house, all, shown))
+        .child(about(state, ledger, all, found))
 }
 
 fn search(state: &State) -> El {
@@ -88,46 +86,25 @@ fn search(state: &State) -> El {
                 }),
         )
         .children((!edit.text.is_empty()).then(|| {
-            el().key("clear-words")
-                .label("Clear the search")
-                .focusable(true)
-                .size(40.0, 40.0)
-                .radius(20.0)
-                .center()
-                .hover_fill(INK.alpha(0.06))
-                .on_press_tx(|s: &mut State, tx: &mut Tx| {
-                    s.find.clear_words();
-                    to_top(tx);
-                })
-                .child(art::icon(Icon::Close, INK_2.color()).size(20.0, 20.0))
+            parts::close_button("clear-words", "Clear the search", INK_2, |s, tx| {
+                s.find.clear_words();
+                to_top(tx);
+            })
         }))
 }
 
 fn start(no_tags: bool, house: HouseId) -> El {
-    row()
-        .key("highlight")
-        .label("Highlight lines")
-        .focusable(true)
-        .h(TALL)
-        .px(22.0)
-        .gap(10.0)
-        .radius(TALL / 2.0)
-        .center_y()
-        .fill(PAPER.color())
-        .border(1.5, INK.alpha(0.3))
-        .hover_border(INK.color())
-        .press_scale(0.98)
-        .on_press(move |s: &mut State| match no_tags {
+    parts::outline_button(
+        "highlight",
+        "Highlight lines",
+        Some(Icon::Highlighter),
+        move |s: &mut State| match no_tags {
             true => s.start_tag_to_highlight(house),
             false => s.find.pick_up(),
-        })
-        .child(art::icon(Icon::Highlighter, INK.color()).size(24.0, 24.0))
-        .child(
-            text("Highlight lines")
-                .font(look::BUTTON)
-                .color(INK.color())
-                .max_lines(1),
-        )
+        },
+    )
+    .h(TALL)
+    .radius(TALL / 2.0)
 }
 
 fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
@@ -141,10 +118,10 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
     let more_or_fewer = match open {
         Open::Needed => None,
         Open::Asked | Open::Shut if fits == tags.len() => None,
-        Open::Asked => Some(button("find-fewer-tags", "Fewer", None, |s| {
+        Open::Asked => Some(sand_button("find-fewer-tags", "Fewer", None, |s| {
             s.find.every_tag = false;
         })),
-        Open::Shut => Some(button("find-more-tags", "More", None, |s| {
+        Open::Shut => Some(sand_button("find-more-tags", "More", None, |s| {
             s.find.every_tag = true;
         })),
     };
@@ -263,13 +240,13 @@ fn picking_up(tags: &[(TagId, &Tag)], house: HouseId) -> El {
                 s.find.highlight(id);
             })
         }))
-        .child(button(
+        .child(sand_button(
             "highlight-new-tag",
             "New tag",
             Some(Icon::Plus),
             move |s| s.start_tag_to_highlight(house),
         ))
-        .child(button("highlight-cancel", "Cancel", None, |s| {
+        .child(sand_button("highlight-cancel", "Cancel", None, |s| {
             s.find.put_down();
         }))
 }
@@ -325,7 +302,8 @@ fn highlighting(tag: &Tag) -> El {
         )
 }
 
-fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &Totals) -> El {
+fn about(state: &State, ledger: &Ledger, all: &Totals, found: &Found) -> El {
+    let shown = &found.totals;
     let find = &state.find;
     let narrows = find.narrows();
     let (label, detail) = match narrows {
@@ -337,14 +315,7 @@ fn about(state: &State, ledger: &Ledger, house: HouseId, all: &Totals, shown: &T
                 all.lines(),
                 &words::by_tags(ledger, &find.tagged),
                 &find.search.text,
-                find.kept().is_some_and(|kept| !kept.is_empty())
-                    && ledger
-                        .totals(&Filter {
-                            kept: BTreeSet::new(),
-                            ..find.filter(house)
-                        })
-                        .lines()
-                        < shown.lines(),
+                found.kept_others,
             ),
         ),
     };

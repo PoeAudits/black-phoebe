@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{Amount, HeadingId, Miles, Money};
+use super::{Amount, HeadingId, Line, Miles, Money, Split};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Subtotal {
@@ -15,7 +15,15 @@ pub struct Totals {
 }
 
 impl Totals {
-    pub(super) fn add(&mut self, heading: HeadingId, amount: Amount) {
+    pub fn of<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Totals {
+        let mut totals = Totals::default();
+        for line in lines {
+            totals.add(line.heading, line.amount);
+        }
+        totals
+    }
+
+    fn add(&mut self, heading: HeadingId, amount: Amount) {
         let slot = self.by_heading.entry(heading).or_default();
         slot.lines += 1;
         match amount {
@@ -30,6 +38,10 @@ impl Totals {
 
     pub fn basis(&self) -> Money {
         self.by_heading.values().map(|sub| sub.money).sum()
+    }
+
+    pub fn split(&self) -> Split {
+        Split::of(self.by_heading.values().map(|sub| sub.money))
     }
 
     pub fn miles(&self) -> Miles {

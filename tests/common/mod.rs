@@ -22,7 +22,6 @@ pub enum Pick<T> {
 #[derive(Debug, Clone)]
 pub enum Step {
     AddHouse(House),
-    Open(Pick<HouseId>),
     AddHeading(Heading),
     EditHeading(Pick<HeadingId>, Heading),
     AddTag(Tag),
@@ -52,7 +51,6 @@ impl Step {
         let lines = || line_ids(ledger);
         match self {
             Step::AddHouse(house) => Action::AddHouse(house.clone()),
-            Step::Open(house) => Action::OpenHouse(resolve(house, &houses())),
             Step::AddHeading(heading) => Action::AddHeading(heading.clone()),
             Step::EditHeading(id, heading) => {
                 Action::EditHeading(resolve(id, &headings()), heading.clone())
@@ -100,7 +98,6 @@ pub struct Search {
     untagged: bool,
     join: Join,
     tags: Vec<(Pick<TagId>, Wanted)>,
-    kept: Vec<Pick<LineId>>,
 }
 
 impl Search {
@@ -108,7 +105,6 @@ impl Search {
         let houses = ledger.houses().map(|(id, _)| id).collect::<Vec<_>>();
         let headings = ledger.headings().map(|(id, _)| id).collect::<Vec<_>>();
         let tags = ledger.tags().map(|(id, _)| id).collect::<Vec<_>>();
-        let lines = line_ids(ledger);
         Filter {
             house: self.house.as_ref().map(|pick| resolve(pick, &houses)),
             heading: self.heading.as_ref().map(|pick| resolve(pick, &headings)),
@@ -124,7 +120,6 @@ impl Search {
                         .collect(),
                 ),
             },
-            kept: self.kept.iter().map(|pick| resolve(pick, &lines)).collect(),
         }
     }
 }
@@ -158,10 +153,9 @@ pub fn search() -> impl Strategy<Value = Search> {
         any::<bool>(),
         select(vec![Join::Either, Join::Both]),
         vec((pick(), select(vec![Wanted::With, Wanted::Without])), 0..4),
-        vec(pick(), 0..3),
     )
         .prop_map(
-            |(house, heading, payee, words, untagged, join, tags, kept)| Search {
+            |(house, heading, payee, words, untagged, join, tags)| Search {
                 house,
                 heading,
                 payee,
@@ -169,7 +163,6 @@ pub fn search() -> impl Strategy<Value = Search> {
                 untagged,
                 join,
                 tags,
-                kept,
             },
         )
 }
@@ -192,7 +185,6 @@ fn resolve<T: Copy>(pick: &Pick<T>, existing: &[T]) -> T {
 pub fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         2 => house().prop_map(Step::AddHouse),
-        1 => pick().prop_map(Step::Open),
         2 => heading().prop_map(Step::AddHeading),
         1 => (pick(), heading()).prop_map(|(id, heading)| Step::EditHeading(id, heading)),
         2 => tag().prop_map(Step::AddTag),

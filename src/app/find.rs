@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rune::{Live, TextEdit};
 
-use crate::ledger::{Filter, HouseId, Join, LineId, TagId, Tagged, Wanted};
+use crate::ledger::{Filter, HouseId, Join, Ledger, Line, LineId, TagId, Tagged, Totals, Wanted};
 
 pub(super) struct Find {
     house: Option<HouseId>,
@@ -35,6 +35,12 @@ pub(super) enum Hand {
     Highlighting { tag: TagId, kept: BTreeSet<LineId> },
 }
 
+pub(super) struct Found<'a> {
+    pub(super) lines: Vec<(LineId, &'a Line)>,
+    pub(super) totals: Totals,
+    pub(super) kept_others: bool,
+}
+
 impl Find {
     pub(super) fn enter(&mut self, house: HouseId) {
         if self.house != Some(house) {
@@ -45,18 +51,35 @@ impl Find {
         }
     }
 
-    pub(super) fn filter(&self, house: HouseId) -> Filter {
-        Filter {
+    pub(super) fn found<'a>(&self, ledger: &'a Ledger, house: HouseId) -> Found<'a> {
+        let filter = Filter {
             words: self.search.text.clone(),
             tagged: self.tagged.clone(),
-            kept: self.kept().cloned().unwrap_or_default(),
             ..Filter::house(house)
+        };
+        let mut lines: Vec<(LineId, &Line)> = ledger.lines(&filter).collect();
+        let mut kept_others = false;
+        if let Hand::Highlighting { kept, .. } = &self.hand {
+            let still = lines.iter().filter(|(id, _)| kept.contains(id)).count();
+            kept_others = still < kept.len();
+            if kept_others {
+                let matching: BTreeSet<LineId> = lines.iter().map(|(id, _)| *id).collect();
+                lines = ledger
+                    .lines(&Filter::house(house))
+                    .filter(|(id, _)| matching.contains(id) || kept.contains(id))
+                    .collect();
+            }
+        }
+        Found {
+            totals: Totals::of(lines.iter().map(|(_, line)| *line)),
+            lines,
+            kept_others,
         }
     }
 
-    pub(super) fn kept(&self) -> Option<&BTreeSet<LineId>> {
-        match &self.hand {
-            Hand::Highlighting { kept, .. } => Some(kept),
+    pub(super) fn highlighter(&self) -> Option<TagId> {
+        match self.hand {
+            Hand::Highlighting { tag, .. } => Some(tag),
             Hand::Free | Hand::PickingUp => None,
         }
     }
@@ -74,7 +97,7 @@ impl Find {
 
     pub(super) fn clear(&mut self) {
         self.clear_words();
-        self.tagged = Tagged::Any;
+        self.show_tagged(Tagged::Any);
     }
 
     pub(super) fn clear_words(&mut self) {
@@ -90,26 +113,33 @@ impl Find {
         if tags.remove(&tag).is_none() {
             tags.insert(tag, Wanted::With);
         }
-        self.tagged = Tagged::chosen(join, tags);
+        self.show_tagged(Tagged::chosen(join, tags));
     }
 
     pub(super) fn press_untagged(&mut self) {
-        self.tagged = match self.tagged {
+        self.show_tagged(match self.tagged {
             Tagged::Untagged => Tagged::Any,
             Tagged::Any | Tagged::Chosen { .. } => Tagged::Untagged,
-        };
+        });
     }
 
     pub(super) fn want(&mut self, tag: TagId, wanted: Wanted) {
         if let Tagged::Chosen { tags, .. } = &mut self.tagged {
             tags.insert(tag, wanted);
         }
+        self.searched();
     }
 
     pub(super) fn join(&mut self, by: Join) {
         if let Tagged::Chosen { join, .. } = &mut self.tagged {
             *join = by;
         }
+        self.searched();
+    }
+
+    fn show_tagged(&mut self, tagged: Tagged) {
+        self.tagged = tagged;
+        self.searched();
     }
 
     pub(super) fn forget(&mut self, tag: TagId) {

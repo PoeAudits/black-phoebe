@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use rune::{El, col, el, row, text};
 
+use super::page::{HeadingForm, HeadingTarget};
 use super::parts;
-use super::state::{Ask, HeadingForm, State};
+use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
@@ -13,38 +14,26 @@ use crate::store::Store;
 const INSET: f32 = 36.0;
 const GAP: f32 = 30.0;
 
-pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingForm) -> El {
-    let draft = &state.heading;
-    let (back, title, save, nameless) = match form {
-        HeadingForm::Add { .. } => ("Back", "New heading", "Save heading", "New heading"),
-        HeadingForm::Edit { .. } => (
+pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
+    let draft = &form.draft;
+    let (back, title, save, nameless, shared) = match form.target {
+        HeadingTarget::New { .. } => ("Back", "New heading", "Save heading", "New heading", None),
+        HeadingTarget::Stored { id, house } => (
             "Back to the book",
             "Edit this heading",
             "Save changes",
             "No name",
+            shared_note(store, house, id),
         ),
     };
-    let (question, shared) = match form {
-        HeadingForm::Add { .. } => (None, None),
-        HeadingForm::Edit { heading, ask } => (
-            match ask {
-                Ask::Nothing | Ask::Delete => None,
-                Ask::Leave(exit) => Some(parts::leave_question("heading", exit)),
-            },
-            shared_note(store, house, heading),
-        ),
-    };
-    let header = parts::header(
-        parts::back("back", back, |s: &mut State| s.leave()),
-        text(title).font(look::HEADING).color(INK.color()),
-        el(),
-    );
+    let question = parts::asked(form.ask, "heading", None);
+    let header = parts::form_header(back, title, el());
     let tones = look::tones(draft.colour);
     let swatches = Colour::ALL.iter().map(|&colour| {
         let picked = colour == draft.colour;
         let shade = look::heading(colour);
-        el().key(format!("colour/{colour:?}").to_lowercase())
-            .label(format!("{colour:?}"))
+        el().key(words::choice_key("colour", words::colour(colour)))
+            .label(words::colour(colour))
             .checked(picked)
             .focusable(true)
             .size(66.0, 66.0)
@@ -58,7 +47,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                 },
             )
             .center()
-            .on_press(move |s: &mut State| s.heading.colour = colour)
+            .on_press(move |s: &mut State| s.edit_heading(|draft| draft.colour = colour))
             .child(
                 el().size(52.0, 52.0)
                     .radius(26.0)
@@ -71,32 +60,21 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
     });
     let tiles = Drawing::ALL.iter().map(|&drawing| {
         let picked = drawing == draft.drawing;
-        el().key(format!("drawing/{drawing:?}").to_lowercase())
-            .label(format!("{drawing:?}"))
+        parts::tile(el(), draft.colour, picked)
+            .key(words::choice_key("drawing", words::drawing(drawing)))
+            .label(words::drawing(drawing))
             .checked(picked)
             .focusable(true)
             .w_full()
             .h(112.0)
             .radius(22.0)
             .center()
-            .fill(if picked {
-                tones.full.tint(0.16).color()
-            } else {
-                PAPER.color()
-            })
-            .border(
-                if picked { 3.0 } else { 1.0 },
-                if picked {
-                    tones.full.color()
-                } else {
-                    look::line()
-                },
-            )
             .hover_border(tones.soft.color())
-            .on_press(move |s: &mut State| s.heading.drawing = drawing)
+            .on_press(move |s: &mut State| s.edit_heading(|draft| draft.drawing = drawing))
             .child(art::heading(drawing, draft.colour).size(76.0, 76.0))
     });
-    let blank = draft.name.text.trim().is_empty();
+    let named = draft.heading();
+    let unnamed = named.is_none();
     let sheet = parts::scrolling_sheet(
         720.0,
         GAP,
@@ -110,7 +88,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                     "heading-name",
                     &draft.name,
                     "Like Repairs, Materials or Taxes",
-                    |s: &mut State| &mut s.heading.name,
+                    State::heading_name,
                 ),
             ))
             .child(parts::labelled(
@@ -128,19 +106,15 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                     .children(tiles),
             )),
         col().px(INSET).pt(GAP).pb(INSET).child(parts::save_row(
-            row().grow(1.0).children(
-                (blank && draft.tried).then(|| parts::problem("Give the heading a name.")),
-            ),
-            parts::save_button("save-heading", save, !blank, |s: &mut State| {
+            row()
+                .grow(1.0)
+                .children((unnamed && form.tried).then(|| parts::problem(words::NAME_THE_HEADING))),
+            parts::save_button("save-heading", save, !unnamed, |s: &mut State| {
                 s.save_heading()
             }),
         )),
     );
-    let shown = if blank {
-        nameless.to_owned()
-    } else {
-        draft.name.text.trim().to_owned()
-    };
+    let shown = named.map_or_else(|| nameless.to_owned(), |heading| heading.name);
     let preview = col()
         .key("preview")
         .w(360.0)
@@ -150,29 +124,7 @@ pub(super) fn view(state: &State, store: &Store, house: HouseId, form: HeadingFo
                 .font(look::SMALL)
                 .color(INK_3.color()),
         )
-        .child(
-            col()
-                .w_full()
-                .h(220.0)
-                .radius(24.0)
-                .gap(12.0)
-                .center()
-                .fill(tones.full.tint(0.14).color())
-                .border(3.0, tones.full.color())
-                .child(
-                    el().size(100.0, 100.0)
-                        .radius(50.0)
-                        .fill(PAPER.color())
-                        .center()
-                        .child(art::heading(draft.drawing, draft.colour).size(72.0, 72.0)),
-                )
-                .child(
-                    text(shown)
-                        .font(look::style(24.0, 680.0))
-                        .color(if blank { INK_3.color() } else { INK.color() })
-                        .max_lines(1),
-                ),
-        )
+        .child(parts::heading_tile(shown, (draft.colour, draft.drawing), 100.0, true).h(220.0))
         .child(
             text("Its colour and drawing mark it everywhere in the book.")
                 .font(look::SMALL)

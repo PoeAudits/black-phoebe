@@ -9,7 +9,7 @@ pub struct Tag {
 }
 
 impl Tag {
-    pub(super) fn trimmed(self) -> Tag {
+    pub fn tidied(self) -> Tag {
         Tag {
             name: self.name.trim().to_owned(),
             ..self

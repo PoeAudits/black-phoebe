@@ -8,6 +8,8 @@ const VERSION: u64 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
+    #[error("the book file is not text: {0}")]
+    NotText(std::str::Utf8Error),
     #[error("the book file is not valid JSON: {0}")]
     NotJson(serde_json::Error),
     #[error("the file is not a Black Phoebe book")]
@@ -43,7 +45,8 @@ pub fn encode(ledger: &Ledger) -> Result<String, serde_json::Error> {
     Ok(text)
 }
 
-pub fn decode(text: &str) -> Result<Ledger, DecodeError> {
+pub fn decode(bytes: &[u8]) -> Result<Ledger, DecodeError> {
+    let text = std::str::from_utf8(bytes).map_err(DecodeError::NotText)?;
     let mut file: Value = serde_json::from_str(text).map_err(DecodeError::NotJson)?;
     if file.get("app").and_then(Value::as_str) != Some(APP) {
         return Err(DecodeError::NotABook);

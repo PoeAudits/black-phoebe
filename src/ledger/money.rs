@@ -20,6 +20,8 @@ pub enum MoneyError {
     Empty,
     #[error("\"{0}\" is not an amount of money")]
     NotAnAmount(String),
+    #[error("\"{0}\" has a comma that does not mark thousands")]
+    MisplacedComma(String),
     #[error("\"{0}\" has more than two digits of cents")]
     TooManyCentsDigits(String),
 }
@@ -47,14 +49,19 @@ impl Money {
             },
         };
         let rest = rest.trim_start();
-        let digits = rest.strip_prefix('$').unwrap_or(rest).replace(',', "");
-        let magnitude = decimal::parse(&digits, 2).map_err(|error| match error {
+        let digits = rest.strip_prefix('$').unwrap_or(rest);
+        let magnitude = decimal::parse(digits, 2).map_err(|error| match error {
             DecimalError::NotANumber => MoneyError::NotAnAmount(trimmed.to_owned()),
+            DecimalError::MisplacedComma => MoneyError::MisplacedComma(trimmed.to_owned()),
             DecimalError::TooManyPlaces => MoneyError::TooManyCentsDigits(trimmed.to_owned()),
             DecimalError::TooBig => MoneyError::OutOfRange,
         })?;
-        let magnitude = i64::try_from(magnitude).map_err(|_| MoneyError::OutOfRange)?;
-        Money::from_cents(if credit { -magnitude } else { magnitude })
+        let cents = i64::try_from(magnitude).map_err(|_| MoneyError::OutOfRange)?;
+        Money::from_cents(if credit { -cents } else { cents })
+    }
+
+    pub fn as_credit(self) -> Money {
+        Money(-self.0.abs())
     }
 
     pub fn cents(self) -> i64 {

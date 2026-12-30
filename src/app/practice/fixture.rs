@@ -14,7 +14,7 @@ use crate::store::{self, ApplyError, OpenError, Store};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-pub(super) struct Scratch(PathBuf);
+pub(in crate::app) struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -23,7 +23,7 @@ impl Drop for Scratch {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Fill {
+pub(in crate::app) enum Fill {
     Empty,
     Bare,
     Few,
@@ -65,7 +65,7 @@ const TAGS: [(&str, Colour); 8] = [
     ("Shared", Colour::Grey),
 ];
 
-pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
+pub(in crate::app) const LONG_NOTE: &str = "Picked up the second load of deck boards after the first \
     batch came warped from the yard, then waited almost an hour while they cut the posts to \
     length and found the right carriage bolts, washers and joist hangers for the back steps. \
     The clerk said the stain we wanted is on back order until next month, so I bought the \
@@ -74,7 +74,7 @@ pub(super) const LONG_NOTE: &str = "Picked up the second load of deck boards aft
     before closing time.";
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum FixtureError {
+pub(in crate::app) enum FixtureError {
     #[error("could not make a scratch folder {path}: {source}")]
     Folder { path: PathBuf, source: io::Error },
     #[error("could not clear the old scratch folder {path}: {source}")]
@@ -103,13 +103,13 @@ pub(super) enum FixtureError {
     TagNotAdded(&'static str),
 }
 
-pub(super) struct Made {
-    pub(super) store: Store,
-    pub(super) scratch: Scratch,
-    pub(super) house: Option<HouseId>,
+pub(in crate::app) struct Made {
+    pub(in crate::app) store: Store,
+    pub(in crate::app) scratch: Scratch,
+    pub(in crate::app) house: Option<HouseId>,
 }
 
-pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
+pub(in crate::app) fn make(fill: Fill) -> Result<Made, FixtureError> {
     let path = std::env::temp_dir().join(format!(
         "black-phoebe-fixture-{}-{}",
         std::process::id(),
@@ -148,7 +148,7 @@ pub(super) fn make(fill: Fill) -> Result<Made, FixtureError> {
     fs::write(&book, text).map_err(|source| FixtureError::Write { path: book, source })?;
     let mut store = Store::open(path)?;
     for &house in &opened {
-        store.apply(Action::OpenHouse(house))?;
+        store.open_house(house);
     }
     Ok(Made {
         store,

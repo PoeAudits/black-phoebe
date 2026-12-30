@@ -5,8 +5,8 @@ use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
-    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Paid,
-    Tag, TagId, TypedDateError, person,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Others,
+    Paid, Split, Tag, TagId, TypedDateError, person,
 };
 
 fn four_digit_year_date() -> impl Strategy<Value = Date> {
@@ -72,7 +72,10 @@ fn ids_count_up_and_show_their_number() {
     let Ok(Applied::LineAdded(line)) = added else {
         panic!("expected a new line, got {added:?}");
     };
-    assert_eq!((house.number(), heading.number(), line.number()), (1, 2, 3));
+    assert_eq!(
+        (house.into(), heading.into(), line.into()),
+        (1u64, 2u64, 3u64)
+    );
     assert_eq!(house.to_string(), "house 1");
     assert_eq!(heading.to_string(), "heading 2");
     assert_eq!(line.to_string(), "line 3");
@@ -87,13 +90,13 @@ fn bad_miles_say_why() {
     assert_eq!(Miles::parse("ten"), Err(MilesError::NotANumber));
     assert_eq!(Miles::parse("1.25"), Err(MilesError::TooManyTenths));
     assert_eq!(Miles::parse("429496729.6"), Err(MilesError::TooMany));
-    assert_eq!(Miles::parse("0.0"), Err(MilesError::Zero));
+    assert_eq!(Miles::parse("0.0"), Ok(Miles::from_tenths(0)));
 }
 
 #[test]
 fn an_applied_change_leaves_the_ledger_it_came_from() {
     let mut ledger = Ledger::default();
-    let house = add_house(&mut ledger, "15 Willow Lane");
+    add_house(&mut ledger, "15 Willow Lane");
     let before = ledger.clone();
     let Ok((next, Applied::HeadingAdded(heading))) =
         ledger.applied(Action::AddHeading(self::heading("Labor")))
@@ -105,10 +108,6 @@ fn an_applied_change_leaves_the_ledger_it_came_from() {
     assert_eq!(
         ledger.applied(Action::DeleteLine(super::LineId(9))),
         Err(ActionError::NoSuchLine(super::LineId(9)))
-    );
-    assert_eq!(
-        ledger.applied(Action::OpenHouse(house)),
-        Ok((before, Applied::HouseOpened(house)))
     );
 }
 
@@ -221,29 +220,6 @@ fn a_house_needs_a_name() {
         Err(ActionError::Breaks(CheckError::BlankHouseName(_)))
     ));
     assert_eq!(ledger, Ledger::default());
-}
-
-#[test]
-fn opening_a_house_changes_nothing_in_the_ledger() {
-    let mut ledger = Ledger::default();
-    let id = add_house(&mut ledger, "15 Willow Lane");
-    let before = ledger.clone();
-    assert_eq!(
-        ledger.apply(Action::OpenHouse(id)),
-        Ok(Applied::HouseOpened(id))
-    );
-    assert_eq!(ledger, before);
-}
-
-#[test]
-fn opening_a_missing_house_is_refused() {
-    let mut other = Ledger::default();
-    let stranger = add_house(&mut other, "stranger");
-    let mut ledger = Ledger::default();
-    assert_eq!(
-        ledger.apply(Action::OpenHouse(stranger)),
-        Err(ActionError::NoSuchHouse(stranger))
-    );
 }
 
 #[test]
@@ -512,11 +488,90 @@ fn money_reads_what_he_types() {
     assert_eq!(Money::parse("credit $25"), Ok(money(-2_500)));
     assert_eq!(Money::parse("-5"), Ok(money(-500)));
     assert_eq!(Money::parse("-$1,250.75"), Ok(money(-125_075)));
+    assert_eq!(Money::parse("1,234,567"), Ok(money(123_456_700)));
+}
+
+#[test]
+fn a_comma_is_read_only_where_it_marks_thousands() {
+    for typed in [
+        "12,50",
+        "1,25",
+        "1,2345",
+        "1234,567",
+        "1,,250",
+        ",250",
+        "1,250,",
+        "1.25,0",
+        "-12,50",
+        "credit $12,50",
+    ] {
+        assert_eq!(
+            Money::parse(typed),
+            Err(MoneyError::MisplacedComma(typed.to_owned())),
+            "{typed}"
+        );
+    }
+    assert_eq!(Miles::parse("1,250.5"), Ok(Miles::from_tenths(12_505)));
+    assert_eq!(Miles::parse("12,5"), Err(MilesError::MisplacedComma));
+    assert_eq!(Miles::parse("0,250"), Err(MilesError::MisplacedComma));
+    assert_eq!(
+        Money::parse("0,250"),
+        Err(MoneyError::MisplacedComma("0,250".to_owned()))
+    );
+}
+
+#[test]
+fn a_line_is_kept_without_the_spaces_around_its_words() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    let typed = Line {
+        note: " two  doors \n".to_owned(),
+        ..line(house, labor, Amount::Money(money(100)), "  Home  Depot ")
+    };
+    add_line(&mut ledger, typed.clone());
+    let (id, kept) = ledger.lines(&Filter::default()).next().unwrap();
+    assert_eq!(kept.payee, "Home  Depot");
+    assert_eq!(kept.note, "two  doors");
+    ledger.apply(Action::EditLine(id, typed)).unwrap();
+    assert_eq!(ledger.line(id).unwrap().payee, "Home  Depot");
+}
+
+#[test]
+fn shares_are_of_what_was_paid_and_credits_take_none() {
+    let split = Split::of([money(1_000), money(-500), money(3_000)]);
+    assert_eq!(split.whole(), money(4_000));
+    assert_eq!(split.share(money(1_000)).thousandths(), 250);
+    assert!(split.share(money(-500)).is_none());
+    assert!(Split::of([money(-5)]).share(money(-5)).is_none());
+}
+
+#[test]
+fn others_keep_what_was_paid_apart_from_what_came_back() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    for (payee, cents) in [("Ana", 100), ("Ben", -200), ("Ben", 50)] {
+        add_line(
+            &mut ledger,
+            line(house, labor, Amount::Money(money(cents)), payee),
+        );
+    }
+    assert_eq!(
+        Others::of(&ledger.paid(&Filter::house(house))),
+        Others {
+            people: 2,
+            lines: 3,
+            paid: money(100),
+            credit: money(-150),
+        }
+    );
 }
 
 #[test]
 fn money_names_each_way_it_cannot_read() {
     assert_eq!(Money::parse("  "), Err(MoneyError::Empty));
+    assert_eq!(Money::parse("0.00"), Ok(money(0)));
     assert_eq!(
         Money::parse("ten"),
         Err(MoneyError::NotAnAmount("ten".to_owned()))

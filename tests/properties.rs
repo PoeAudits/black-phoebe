@@ -1,5 +1,6 @@
 mod common;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use black_phoebe::format;
@@ -8,7 +9,7 @@ use black_phoebe::ledger::{
     House, Join, Ledger, Line, LineId, Miles, Money, Tag, TagId, Tagged, Wanted,
 };
 use black_phoebe::recent::Recent;
-use black_phoebe::store::Store;
+use black_phoebe::store::{ApplyError, Store};
 use common::{line_ids, play, search, step, steps, word};
 use proptest::arbitrary::any;
 use proptest::collection::vec;
@@ -71,12 +72,29 @@ proptest! {
                     prop_assert_eq!(ledger.check(), Ok(()));
                     let changed = before != ledger;
                     match applied {
-                        Applied::HouseOpened(_) => prop_assert!(!changed),
                         Applied::HeadingEdited(_) | Applied::TagEdited(_) | Applied::LineEdited(_) => {}
                         _ => prop_assert!(changed),
                     }
                 }
                 Err(_) => prop_assert_eq!(&ledger, &before),
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_worth_nothing_is_refused_and_changes_nothing(steps in steps(), miles in any::<bool>()) {
+        let ledger = play(&steps);
+        let nothing = match miles {
+            true => Amount::Miles(Miles::from_tenths(0)),
+            false => Amount::Money(Money::default()),
+        };
+        for (id, line) in ledger.lines(&Filter::default()) {
+            let line = Line { amount: nothing, ..line.clone() };
+            let added = Date::new(2026, 12, 20).unwrap();
+            for action in [Action::EditLine(id, line.clone()), Action::AddLine { line, added }] {
+                let mut next = ledger.clone();
+                prop_assert_eq!(next.apply(action), Err(ActionError::ZeroAmount));
+                prop_assert_eq!(&next, &ledger);
             }
         }
     }
@@ -93,7 +111,6 @@ proptest! {
                     prop_assert_eq!(stored.as_ref().map(|h| h.name.as_str()), Some(house.name.trim()));
                     prop_assert_eq!(stored.as_ref().map(|h| h.town.as_str()), Some(house.town.trim()));
                 }
-                (Action::OpenHouse(asked), Applied::HouseOpened(id)) => prop_assert_eq!(asked, id),
                 (Action::AddHeading(heading), Applied::HeadingAdded(id))
                 | (Action::EditHeading(_, heading), Applied::HeadingEdited(id)) => {
                     let stored = ledger.heading(id).cloned();
@@ -117,11 +134,11 @@ proptest! {
                     prop_assert_eq!(ledger.day(id), line.date.or(Some(added)));
                     let all = Filter::default();
                     let stored = ledger.lines(&all).find(|(found, _)| *found == id).map(|(_, l)| l.clone());
-                    prop_assert_eq!(stored, Some(line));
+                    prop_assert_eq!(stored, Some(line.tidied()));
                 }
                 (Action::EditLine(asked, line), Applied::LineEdited(id)) => {
                     prop_assert_eq!(asked, id);
-                    prop_assert_eq!(stored_line(&ledger, id), Some(line));
+                    prop_assert_eq!(stored_line(&ledger, id), Some(line.tidied()));
                 }
                 (Action::DeleteLine(asked), Applied::LineDeleted(id)) => {
                     prop_assert_eq!(asked, id);
@@ -186,7 +203,7 @@ proptest! {
             prop_assert_eq!(others(&ledger), others(&before));
             prop_assert_eq!(line_ids(&ledger).len(), line_ids(&before).len());
             for (other, was) in before.lines(&Filter::default()) {
-                let wanted = if other == id { line.clone() } else { was.clone() };
+                let wanted = if other == id { line.clone().tidied() } else { was.clone() };
                 prop_assert_eq!(stored_line(&ledger, other), Some(wanted));
             }
         }
@@ -339,7 +356,6 @@ proptest! {
         let ledger = play(&steps);
         let whole = Filter {
             tagged: Tagged::Any,
-            kept: BTreeSet::new(),
             ..search.filter(&ledger)
         };
         for (tag, _) in ledger.tags() {
@@ -439,16 +455,6 @@ proptest! {
     }
 
     #[test]
-    fn a_kept_line_shows_whatever_its_words_and_tags(steps in steps(), search in search()) {
-        let ledger = play(&steps);
-        let filter = search.filter(&ledger);
-        let strict = Filter { kept: BTreeSet::new(), ..filter.clone() };
-        let open = Filter { words: String::new(), tagged: Tagged::Any, ..strict.clone() };
-        let kept = &shown(&ledger, &open) & &filter.kept;
-        prop_assert_eq!(shown(&ledger, &filter), &shown(&ledger, &strict) | &kept);
-    }
-
-    #[test]
     fn a_heading_filter_shows_exactly_that_headings_lines(steps in steps()) {
         let ledger = play(&steps);
         let houses = ledger.houses().map(|(id, _)| Filter::house(id));
@@ -540,19 +546,21 @@ proptest! {
     }
 
     #[test]
-    fn the_last_house_added_or_opened_comes_first_and_every_house_shows_once(steps in steps()) {
-        let mut ledger = Ledger::default();
+    fn the_last_house_opened_comes_first_and_every_house_shows_once(
+        steps in steps(),
+        opened in vec(any::<usize>(), 1..12),
+    ) {
+        let ledger = play(&steps);
         let mut recent = Recent::default();
-        for step in &steps {
-            let Ok(applied) = ledger.apply(step.action(&ledger)) else { continue };
-            recent.note(applied);
+        let houses: Vec<_> = ledger.houses().map(|(id, _)| id).collect();
+        for pick in opened.iter().filter(|_| !houses.is_empty()) {
+            let id = houses[pick % houses.len()];
+            recent.opened(id);
             let listed: Vec<_> = recent.houses(&ledger).into_iter().map(|(id, _)| id).collect();
             let all: BTreeSet<_> = ledger.houses().map(|(id, _)| id).collect();
             prop_assert_eq!(listed.len(), all.len());
             prop_assert_eq!(listed.iter().copied().collect::<BTreeSet<_>>(), all);
-            if let Applied::HouseAdded(id) | Applied::HouseOpened(id) = applied {
-                prop_assert_eq!(listed.first(), Some(&id));
-            }
+            prop_assert_eq!(listed.first(), Some(&id));
         }
     }
 
@@ -560,7 +568,7 @@ proptest! {
     fn the_book_reads_back_as_it_was_written(steps in steps()) {
         let ledger = play(&steps);
         let text = format::encode(&ledger).map_err(|e| TestCaseError::fail(e.to_string()))?;
-        prop_assert_eq!(format::decode(&text).ok(), Some(ledger));
+        prop_assert_eq!(format::decode(text.as_bytes()).ok(), Some(ledger));
     }
 
     #[test]
@@ -576,31 +584,66 @@ proptest! {
         for line in file["ledger"]["lines"].as_object_mut().unwrap().values_mut() {
             line.as_object_mut().unwrap().remove("tags").unwrap();
         }
-        prop_assert_eq!(format::decode(&file.to_string()).ok(), Some(ledger));
+        prop_assert_eq!(format::decode(file.to_string().as_bytes()).ok(), Some(ledger));
     }
 }
 
 #[test]
 fn a_reopened_store_holds_every_change() {
     let few = Config {
-        cases: 3,
+        cases: 12,
         ..Config::default()
     };
-    let outcome = TestRunner::new(few).run(&vec(step(), 0..12), |steps| {
-        let dir = tempfile::tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let path = dir.path().join("book");
-        let ledger = {
-            let mut store =
-                Store::open(path.clone()).map_err(|e| TestCaseError::fail(e.to_string()))?;
-            for step in &steps {
-                store.apply(step.action(store.ledger())).ok();
+    let made = RefCell::new(BTreeSet::new());
+    let failed = |e: &dyn std::error::Error| TestCaseError::fail(e.to_string());
+    let outcome = TestRunner::new(few).run(&vec(step(), 30..50), |steps| {
+        let dir = tempfile::tempdir().map_err(|e| failed(&e))?;
+        let mut store = Store::open(dir.path().join("book")).map_err(|e| failed(&e))?;
+        let mut model = Ledger::default();
+        let start = [
+            Action::AddHouse(House {
+                name: "1 First".to_owned(),
+                town: String::new(),
+            }),
+            Action::AddHeading(Heading {
+                name: "Repairs".to_owned(),
+                colour: Colour::Blue,
+                drawing: Drawing::Keys,
+            }),
+        ];
+        for action in start {
+            prop_assert_eq!(store.apply(action.clone()).ok(), model.apply(action).ok());
+        }
+        for step in &steps {
+            let action = step.action(store.ledger());
+            match (store.apply(action.clone()), model.apply(action)) {
+                (Ok(saved), Ok(applied)) => {
+                    prop_assert_eq!(saved, applied);
+                    made.borrow_mut().insert(kind(&applied));
+                }
+                (Err(ApplyError::Rejected(refused)), Err(error)) => prop_assert_eq!(refused, error),
+                (saved, applied) => prop_assert!(false, "{saved:?} but {applied:?}"),
             }
-            store.ledger().clone()
-        };
-        let store = Store::open(path).map_err(|e| TestCaseError::fail(e.to_string()))?;
-        prop_assert_eq!(store.ledger(), &ledger);
-        prop_assert_eq!(ledger, play(&steps));
+        }
+        drop(store);
+        let store = Store::open(dir.path().join("book")).map_err(|e| failed(&e))?;
+        prop_assert_eq!(store.ledger(), &model);
         Ok(())
     });
     assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(made.borrow().len(), 9, "{made:?}");
+}
+
+fn kind(applied: &Applied) -> &'static str {
+    match applied {
+        Applied::HouseAdded(_) => "house added",
+        Applied::HeadingAdded(_) => "heading added",
+        Applied::HeadingEdited(_) => "heading edited",
+        Applied::TagAdded(_) => "tag added",
+        Applied::TagEdited(_) => "tag edited",
+        Applied::TagDeleted(_) => "tag deleted",
+        Applied::LineAdded(_) => "line added",
+        Applied::LineEdited(_) => "line edited",
+        Applied::LineDeleted(_) => "line deleted",
+    }
 }

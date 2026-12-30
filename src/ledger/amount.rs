@@ -15,6 +15,15 @@ pub enum Amount {
     Miles(Miles),
 }
 
+impl Amount {
+    pub fn is_zero(self) -> bool {
+        match self {
+            Amount::Money(money) => money == Money::default(),
+            Amount::Miles(miles) => miles == Miles::default(),
+        }
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -27,12 +36,12 @@ pub enum MilesError {
     Empty,
     #[error("the miles are not a number")]
     NotANumber,
+    #[error("the miles have a comma that does not mark thousands")]
+    MisplacedComma,
     #[error("the miles have more than one digit after the dot")]
     TooManyTenths,
     #[error("the miles are too many to keep")]
     TooMany,
-    #[error("the miles are zero")]
-    Zero,
 }
 
 impl Miles {
@@ -47,13 +56,13 @@ impl Miles {
         }
         let tenths = decimal::parse(text, 1).map_err(|error| match error {
             DecimalError::NotANumber => MilesError::NotANumber,
+            DecimalError::MisplacedComma => MilesError::MisplacedComma,
             DecimalError::TooManyPlaces => MilesError::TooManyTenths,
             DecimalError::TooBig => MilesError::TooMany,
         })?;
-        match u32::try_from(tenths).map_err(|_| MilesError::TooMany)? {
-            0 => Err(MilesError::Zero),
-            tenths => Ok(Miles(tenths)),
-        }
+        u32::try_from(tenths)
+            .map(Miles)
+            .map_err(|_| MilesError::TooMany)
     }
 
     pub fn tenths(self) -> u32 {
