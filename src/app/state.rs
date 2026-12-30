@@ -309,7 +309,10 @@ impl State {
     }
 
     pub(super) fn start_line(&mut self, house: HouseId, heading: Option<HeadingId>) {
-        let offered = heading.or_else(|| self.last_added.get(&house).copied());
+        let offered = heading.or_else(|| {
+            let last = self.last_added.get(&house).copied();
+            last.filter(|&last| self.has_lines(house, last))
+        });
         self.show_line(Form::new(LineDraft::new(house, offered), LineTarget::New));
     }
 

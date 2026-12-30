@@ -2689,6 +2689,19 @@ fn deleting_the_last_line_of_the_open_heading_opens_the_whole_house() {
 }
 
 #[test]
+fn a_heading_emptied_by_deleting_the_line_just_added_is_not_offered_again() {
+    let (mut rt, house, headings) = bare_book(&["Repairs"]);
+    add_money(&mut rt, house, headings[0], "Hilltop", 10_000);
+    let key = first_panel_line(&rt);
+    tap(&mut rt, &key);
+    tap(&mut rt, "delete-line");
+    tap(&mut rt, "delete-confirm");
+    rt.update(|s, _| s.start_line(house, None));
+    settle(&mut rt);
+    assert_eq!(line_form(&rt).draft.heading, None);
+}
+
+#[test]
 fn a_book_from_a_newer_app_says_to_update() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(
