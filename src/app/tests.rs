@@ -2,14 +2,16 @@ use std::collections::BTreeSet;
 
 use rune::{App, CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
-use super::draft::Draft;
+use super::add_heading::{HeadingDraft, HeadingTarget};
+use super::add_house::HouseDraft;
+use super::add_line::{LineDraft, LineForm, LineTarget};
+use super::form::{Ask, Draft, Form};
 use super::opening::{self, Opened};
-use super::page::{
-    Ask, Back, HeadingForm, HeadingTarget, LineForm, LineTarget, Page, TagForm, TagTarget,
-};
+use super::page::{Back, Page};
 use super::practice::fixture::{Fill, LONG_NOTE};
 use super::practice::{practice, scenes};
-use super::state::State;
+use super::state::{Message, State};
+use super::tags::{TagDraft, TagTarget};
 use super::{app, close_request, spec, words};
 use crate::ledger::{
     Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
@@ -131,14 +133,14 @@ fn line_form(rt: &Runtime<State>) -> &LineForm {
     }
 }
 
-fn heading_form(rt: &Runtime<State>) -> &HeadingForm {
+fn heading_form(rt: &Runtime<State>) -> &Form<HeadingDraft> {
     match &rt.state.page {
         Page::Heading(form) => form,
         _ => panic!("not on the heading form"),
     }
 }
 
-fn tag_form(rt: &Runtime<State>) -> &TagForm {
+fn tag_form(rt: &Runtime<State>) -> &Form<TagDraft> {
     match &rt.state.page {
         Page::Tag(form) => form,
         _ => panic!("not on the tag form"),
@@ -179,6 +181,10 @@ fn shown_text(rt: &Runtime<State>, key: &str) -> Option<String> {
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key))
         .and_then(|e| e.text.clone())
+}
+
+fn problem_shown(rt: &Runtime<State>) -> bool {
+    matches!(rt.state.message, Some(Message::Problem(_)))
 }
 
 #[test]
@@ -247,7 +253,7 @@ fn saving_without_a_heading_keeps_the_page_and_saves_nothing() {
     tap(&mut rt, "save");
 
     assert!(is_new_line(&rt));
-    assert!(line_form(&rt).tried);
+    assert!(line_form(&rt).problem().is_some());
     assert_eq!(lines(&rt).len(), before);
 }
 
@@ -812,7 +818,7 @@ fn the_move_line_script_moves_the_line_to_the_other_house() {
     assert_eq!(words::key("house", listed_house(&played.rt)), "house/1");
     assert!(!played.shows("line/3"));
     assert_eq!(
-        played.rt.state.done.as_deref(),
+        played.text("done-words").as_deref(),
         Some("Test Plumbing, $1,250.75, is now in 40 Second Avenue.")
     );
     let ledger = played.saved();
@@ -1142,7 +1148,10 @@ fn editing_a_heading_opens_the_form_with_its_name_colour_and_drawing() {
 fn a_blank_heading_name_is_refused_when_editing() {
     let (mut rt, _, _) = editing_materials();
     let (_, before) = heading_named(&rt, "Materials");
-    rt.update(|s, _| s.heading_name().replace_text("   "));
+    rt.update(|s, _| {
+        s.text(|draft: &mut HeadingDraft| &mut draft.name)
+            .replace_text("   ")
+    });
     tap(&mut rt, "save-heading");
     assert!(matches!(rt.state.page, Page::Heading(_)));
     assert!(shows_words(&rt, "Give the heading a name."));
@@ -1166,7 +1175,7 @@ fn leaving_a_changed_heading_asks_first_and_discarding_keeps_the_old_one() {
         assert!(rt.find("leave-question").is_some(), "{change}");
         tap(&mut rt, "leave-stay");
         assert!(rt.find("leave-question").is_none());
-        assert_ne!(heading_form(&rt).draft.heading().as_ref(), Some(&before));
+        assert_ne!(heading_form(&rt).draft.made().as_ref(), Ok(&before));
         tap(&mut rt, "back");
         tap(&mut rt, "leave-discard");
         assert_eq!(open_book(&rt), (house, Some(id)));
@@ -1249,7 +1258,7 @@ fn a_heading_that_cannot_be_saved_keeps_the_page_and_the_changes() {
     std::fs::remove_dir_all(played._folder.path()).unwrap();
     tap(&mut played.rt, "save-heading");
     assert!(matches!(played.rt.state.page, Page::Heading(_)));
-    assert!(played.rt.state.notice.is_some());
+    assert!(problem_shown(&played.rt));
     assert_eq!(heading_form(&played.rt).draft.name.text, "Plumbing");
     assert_eq!(heading_form(&played.rt).draft.colour, Colour::Teal);
     assert_eq!(heading_form(&played.rt).draft.drawing, Drawing::Bank);
@@ -1400,7 +1409,7 @@ fn leaving_a_changed_tag_asks_first_and_discarding_keeps_the_old_one() {
         tap(&mut rt, "back");
         assert!(rt.find("leave-question").is_some(), "{change}");
         tap(&mut rt, "leave-discard");
-        assert!(matches!(rt.state.page, Page::Tags(_)));
+        assert!(matches!(rt.state.page, Page::Tags));
         let id = tag_named(&rt, "Undecided");
         let store = rt.state.store().unwrap();
         assert_eq!(store.ledger().tag(id).unwrap().colour, Colour::Yellow);
@@ -1440,11 +1449,11 @@ fn deleting_a_tag_asks_with_its_count_and_takes_it_off_the_line_being_written() 
     tap(&mut rt, "delete-keep");
     assert!(matches!(
         tag_form(&rt).target,
-        TagTarget::Stored { id: opened, .. } if opened == id
+        TagTarget::Stored(opened) if opened == id
     ));
     tap(&mut rt, "delete-tag");
     tap(&mut rt, "delete-confirm");
-    assert!(matches!(rt.state.page, Page::Tags(_)));
+    assert!(matches!(rt.state.page, Page::Tags));
     assert_eq!(lines(&rt).len(), before);
     assert!(lines(&rt).iter().all(|l| !l.tags.contains(&id)));
     tap(&mut rt, "back");
@@ -1524,13 +1533,11 @@ fn every_move_to_another_page_leaves_the_messages_behind() {
     ];
     for (at, go) in moves.into_iter().enumerate() {
         let before = std::mem::discriminant(&rt.state.page);
-        rt.state.notice = Some("Not saved.".to_owned());
-        rt.state.done = Some("Deleted.".to_owned());
+        rt.state.message = Some(Message::Done("Deleted.".to_owned()));
         go(&mut rt.state);
         let after = std::mem::discriminant(&rt.state.page);
         assert_ne!(after, before, "move {at}");
-        assert_eq!(rt.state.notice, None, "move {at}");
-        assert_eq!(rt.state.done, None, "move {at}");
+        assert_eq!(rt.state.message, None, "move {at}");
     }
 }
 
@@ -1632,7 +1639,7 @@ fn a_note_of_several_lines_stays_inside_its_row_and_whole_in_the_form() {
     let (mut rt, id) = opened_line("Paint");
     let house = stored_line(&rt, id).house;
     rt.update(|s, _| {
-        s.edit_line(|line| {
+        s.edit(|line: &mut LineDraft| {
             line.note
                 .replace_text("First coat\nSecond coat\n\nThird coat")
         })
@@ -1676,13 +1683,13 @@ fn work_on_tags_that_cannot_be_saved_stays_on_the_page() {
     std::fs::remove_dir_all(played._folder.path()).unwrap();
     tap(&mut played.rt, "save-tag");
     assert!(matches!(played.rt.state.page, Page::Tag(_)));
-    assert!(played.rt.state.notice.is_some());
+    assert!(problem_shown(&played.rt));
     assert_eq!(tag_form(&played.rt).draft.name.text, "Undecided");
     let mut played = play_to("tag-line", "tagged");
     std::fs::remove_dir_all(played._folder.path()).unwrap();
     tap(&mut played.rt, "save");
     assert!(matches!(played.rt.state.page, Page::Line(_)));
-    assert!(played.rt.state.notice.is_some());
+    assert!(problem_shown(&played.rt));
     assert_eq!(line_form(&played.rt).draft.tags.len(), 1);
 }
 
@@ -1976,7 +1983,7 @@ fn a_mark_that_cannot_be_saved_is_noticed_and_not_shown() {
     std::fs::remove_dir_all(played._folder.path()).unwrap();
     for row in &rows {
         tap(&mut played.rt, row);
-        assert!(played.rt.state.notice.is_some());
+        assert!(problem_shown(&played.rt));
         assert!(lines(&played.rt).iter().all(|line| line.tags.is_empty()));
         let elements = played.rt.elements();
         let shown = elements.iter().find(|e| e.key.as_ref() == Some(row));
@@ -2027,7 +2034,7 @@ fn a_line_opened_from_a_filtered_list_goes_back_to_the_same_place() {
                 .unwrap();
             tap(rt, &words::key("house-pick", cedar));
             tap(rt, "save");
-            let done = rt.state.done.as_deref().unwrap();
+            let done = shown_text(rt, "done-words").unwrap();
             assert!(done.ends_with("is now in 203 Cedar Court."), "{done}");
         },
     ];
@@ -2234,7 +2241,7 @@ fn what_is_wrong_with_a_line_never_runs_under_the_save_button() {
         ),
     ] {
         let (mut rt, _) = opened_line("Paint");
-        rt.update(|s, _| s.edit_line(|line| line.date.replace_text("")));
+        rt.update(|s, _| s.edit(|line: &mut LineDraft| line.date.replace_text("")));
         type_into(&mut rt, key, typed);
         tap(&mut rt, "save");
         let [x, y, w, h] = worded(&rt, says);
@@ -2277,7 +2284,7 @@ fn a_new_line_starts_with_the_heading_of_the_last_line_added_to_that_house() {
     assert!(matches!(rt.state.page, Page::Book(_)));
     rt.update(|s, _| {
         s.start_house();
-        s.house_text(|draft| &mut draft.name)
+        s.text(|draft: &mut HouseDraft| &mut draft.name)
             .replace_text("8 Sample Lane");
         s.save_house();
     });
@@ -2426,7 +2433,7 @@ fn the_last_field_is_reached_above_save_with_every_tag_shown() {
     let [_, last, _, tall] = rect(&rt, "edit-tags");
     assert!(last >= y && last + tall <= y + h);
     tap(&mut rt, "edit-tags");
-    assert!(matches!(rt.state.page, Page::Tags(_)));
+    assert!(matches!(rt.state.page, Page::Tags));
 }
 
 #[test]
@@ -2463,7 +2470,7 @@ fn enter_leaves_a_focused_button_to_itself() {
 fn a_comma_where_a_dot_belongs_is_asked_about_and_not_saved() {
     let mut rt = adding_a_line();
     let before = lines(&rt);
-    rt.update(|s, _| s.edit_line(|line| line.amount.replace_text("12,50")));
+    rt.update(|s, _| s.edit(|line: &mut LineDraft| line.amount.replace_text("12,50")));
     tap(&mut rt, "save");
     worded(
         &rt,
@@ -2475,7 +2482,7 @@ fn a_comma_where_a_dot_belongs_is_asked_about_and_not_saved() {
 fn add_money(rt: &mut Runtime<State>, house: HouseId, heading: HeadingId, payee: &str, cents: i64) {
     rt.update(|s, _| {
         s.start_line(house, Some(heading));
-        s.edit_line(|line| {
+        s.edit(|line: &mut LineDraft| {
             let money = Money::from_cents(cents).unwrap();
             line.amount.replace_text(money.to_string());
             line.payee.replace_text(payee);
@@ -2495,7 +2502,8 @@ fn bare_book(headings: &[&str]) -> (Runtime<State>, HouseId, Vec<HeadingId>) {
             rt.update(|s, _| {
                 s.start_line(house, None);
                 s.start_heading();
-                s.heading_name().replace_text(*name);
+                s.text(|draft: &mut HeadingDraft| &mut draft.name)
+                    .replace_text(*name);
                 s.save_heading();
             });
             line_form(&rt).draft.heading.unwrap()
@@ -2540,7 +2548,8 @@ fn every_block_of_a_single_payee_fits_inside_its_strip() {
         rt.update(|s, _| {
             s.start_line(house, None);
             s.start_heading();
-            s.heading_name().replace_text("Repairs");
+            s.text(|draft: &mut HeadingDraft| &mut draft.name)
+                .replace_text("Repairs");
             s.save_heading();
         });
         let heading = line_form(&rt).draft.heading.unwrap();
@@ -2614,7 +2623,10 @@ fn work_typed_on_any_new_page_is_asked_about_before_it_is_dropped() {
             s.start_line(house, None);
             s.start_tag();
         }),
-        ("tag-name", |s, house| s.start_tag_to_highlight(house)),
+        ("tag-name", |s, house| {
+            s.show_lines(house);
+            s.start_tag();
+        }),
     ];
     for (field, start) in starts {
         let (mut rt, house) = runtime(Fill::Many);
@@ -2657,7 +2669,8 @@ fn dismissing_a_warning_about_the_spare_copy_makes_it_go_away() {
         assert!(rt.find("notice").is_none());
         rt.update(|s, _| {
             s.start_house();
-            s.house_text(|draft| &mut draft.name).replace_text(name);
+            s.text(|draft: &mut HouseDraft| &mut draft.name)
+                .replace_text(name);
             s.save_house();
         });
         settle(&mut rt);
@@ -2672,7 +2685,7 @@ fn dismissing_a_warning_about_the_spare_copy_makes_it_go_away() {
 fn choosing_expense_turns_a_typed_credit_into_an_expense() {
     for typed in ["-5", "Credit 5", "credit $5.00"] {
         let mut rt = adding_a_line();
-        rt.update(|s, _| s.edit_line(|line| line.amount.replace_text(typed)));
+        rt.update(|s, _| s.edit(|line: &mut LineDraft| line.amount.replace_text(typed)));
         settle(&mut rt);
         tap(&mut rt, "expense");
         let line = line_form(&rt).draft.value().amount().cloned();

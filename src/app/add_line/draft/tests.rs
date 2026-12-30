@@ -4,11 +4,12 @@ use proptest::collection::btree_set;
 use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
 use proptest::sample::select;
 
+use super::super::super::add_heading::HeadingDraft;
+use super::super::super::tags::TagDraft;
 use super::{
-    Amount, Colour, Draft, Drawing, Heading, HeadingDraft, HeadingId, House, HouseId, Kind, Line,
-    LineDraft, LineDraftError, Miles, Money, Tag, TagDraft, TagId,
+    Amount, Draft, HeadingId, HouseId, Kind, Line, LineDraft, LineDraftError, Miles, Money, TagId,
 };
-use crate::ledger::{Action, Applied, Ledger};
+use crate::ledger::{Action, Applied, Colour, Drawing, Heading, House, Ledger, Tag};
 
 fn house_and_heading() -> (HouseId, HeadingId) {
     let mut ledger = Ledger::default();
@@ -45,7 +46,7 @@ proptest! {
         colour in select(Colour::ALL.to_vec()),
     ) {
         let tag = Tag { name, colour };
-        prop_assert_eq!(TagDraft::from_tag(&tag).tag(), Some(tag));
+        prop_assert_eq!(TagDraft::from_tag(&tag).made(), Ok(tag));
     }
 
     #[test]
@@ -55,7 +56,7 @@ proptest! {
         drawing in select(Drawing::ALL.to_vec()),
     ) {
         let heading = Heading { name, colour, drawing };
-        prop_assert_eq!(HeadingDraft::from_heading(&heading).heading(), Some(heading));
+        prop_assert_eq!(HeadingDraft::from_heading(&heading).made(), Ok(heading));
     }
 
     #[test]
@@ -73,7 +74,7 @@ proptest! {
         draft.date.replace_text("12/20/2026");
         let credit = toggled || !mark.is_empty();
         let expected = if credit { -cents } else { cents };
-        let Ok(line) = draft.line() else {
+        let Ok(line) = draft.made() else {
             panic!("the draft did not make a line");
         };
         prop_assert_eq!(line.amount, Amount::Money(Money::from_cents(expected).unwrap()));
@@ -104,7 +105,7 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
     };
     let draft = LineDraft::from_line(&line);
     assert_eq!(draft.kind(), Kind::Miles);
-    assert_eq!(draft.line(), Ok(line));
+    assert_eq!(draft.made(), Ok(line));
 }
 
 #[test]
@@ -112,5 +113,5 @@ fn a_draft_without_a_heading_says_so() {
     let (house, _) = house_and_heading();
     let mut draft = LineDraft::new(house, None);
     draft.amount.replace_text("12.00");
-    assert_eq!(draft.line(), Err(LineDraftError::NoHeading));
+    assert_eq!(draft.made(), Err(LineDraftError::NoHeading));
 }

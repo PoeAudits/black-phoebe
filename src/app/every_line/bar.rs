@@ -7,24 +7,17 @@ use super::super::state::State;
 use super::super::words;
 use super::{show_all, to_top};
 use crate::art::{self, Icon};
-use crate::ledger::{HouseId, Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
+use crate::ledger::{Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, WHITE};
 
 const TALL: f32 = 56.0;
 const NO_TAGS: f32 = 118.0;
 
-pub(super) fn view(
-    state: &State,
-    ledger: &Ledger,
-    house: HouseId,
-    all: &Totals,
-    found: &Found,
-    room: f32,
-) -> El {
+pub(super) fn view(state: &State, ledger: &Ledger, all: &Totals, found: &Found, room: f32) -> El {
     let find = &state.find;
     let tags: Vec<(TagId, &Tag)> = ledger.tags().collect();
     let below = match &find.hand {
-        Hand::PickingUp => vec![picking_up(&tags, house)],
+        Hand::PickingUp => vec![picking_up(&tags)],
         Hand::Highlighting { tag, .. } if let Some(tag) = ledger.tag(*tag) => {
             vec![highlighting(tag)]
         }
@@ -49,7 +42,7 @@ pub(super) fn view(
                 .center_y()
                 .child(text("Every line").font(look::HEADING).color(INK.color()))
                 .child(search(state))
-                .children((find.hand == Hand::Free).then(|| start(tags.is_empty(), house))),
+                .children((find.hand == Hand::Free).then(|| start(tags.is_empty()))),
         )
         .children(below)
         .child(about(state, ledger, all, found))
@@ -93,13 +86,13 @@ fn search(state: &State) -> El {
         }))
 }
 
-fn start(no_tags: bool, house: HouseId) -> El {
+fn start(no_tags: bool) -> El {
     parts::outline_button(
         "highlight",
         "Highlight lines",
         Some(Icon::Highlighter),
         move |s: &mut State| match no_tags {
-            true => s.start_tag_to_highlight(house),
+            true => s.start_tag(),
             false => s.find.pick_up(),
         },
     )
@@ -226,7 +219,7 @@ fn switch<T: Copy + PartialEq + 'static>(
         }))
 }
 
-fn picking_up(tags: &[(TagId, &Tag)], house: HouseId) -> El {
+fn picking_up(tags: &[(TagId, &Tag)]) -> El {
     wrapped("pick-highlighter", "Highlight with which tag")
         .child(
             text("Highlight with")
@@ -244,7 +237,7 @@ fn picking_up(tags: &[(TagId, &Tag)], house: HouseId) -> El {
             "highlight-new-tag",
             "New tag",
             Some(Icon::Plus),
-            move |s| s.start_tag_to_highlight(house),
+            move |s| s.start_tag(),
         ))
         .child(sand_button("highlight-cancel", "Cancel", None, |s| {
             s.find.put_down();

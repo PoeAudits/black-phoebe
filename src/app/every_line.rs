@@ -47,7 +47,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &LinesPag
         state,
         header,
         col()
-            .child(bar::view(state, ledger, house, &all, &found, room))
+            .child(bar::view(state, ledger, &all, &found, room))
             .child(
                 col()
                     .key("every-line")

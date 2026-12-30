@@ -1,23 +1,120 @@
 use std::collections::BTreeSet;
 
-use rune::{El, col, el, row, text};
+use rune::{El, TextEdit, col, el, row, text};
 
-use super::page::{HeadingForm, HeadingTarget};
+use super::add_line::LineDraft;
+use super::form::{Draft, Form, focused, named};
+use super::page::Page;
 use super::parts;
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
+use crate::ledger::{Action, Applied, Colour, Drawing, Filter, Heading, HeadingId, HouseId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND};
 use crate::store::Store;
 
 const INSET: f32 = 36.0;
 const GAP: f32 = 30.0;
 
-pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeadingTarget {
+    New,
+    Stored { id: HeadingId, house: HouseId },
+}
+
+pub(super) struct HeadingDraft {
+    pub(super) name: TextEdit,
+    pub(super) colour: Colour,
+    pub(super) drawing: Drawing,
+}
+
+impl HeadingDraft {
+    pub(super) fn from_heading(heading: &Heading) -> HeadingDraft {
+        HeadingDraft {
+            name: TextEdit::new(heading.name.clone()),
+            colour: heading.colour,
+            drawing: heading.drawing,
+        }
+    }
+}
+
+impl Draft for HeadingDraft {
+    type Value = Heading;
+    type Made = Heading;
+    type Problem = &'static str;
+    type Target = HeadingTarget;
+
+    fn value(&self) -> Heading {
+        Heading {
+            name: self.name.text.clone(),
+            colour: self.colour,
+            drawing: self.drawing,
+        }
+        .tidied()
+    }
+
+    fn made(&self) -> Result<Heading, &'static str> {
+        named(
+            self.value(),
+            |heading| &heading.name,
+            words::NAME_THE_HEADING,
+        )
+    }
+
+    fn form(page: &mut Page) -> Option<&mut Form<HeadingDraft>> {
+        match page {
+            Page::Heading(form) => Some(form),
+            _ => None,
+        }
+    }
+}
+
+impl State {
+    pub(super) fn start_heading(&mut self) {
+        let Some(store) = self.store() else {
+            return;
+        };
+        let (colour, drawing) = store.ledger().unused_look();
+        let draft = HeadingDraft {
+            name: focused(),
+            colour,
+            drawing,
+        };
+        self.cover(Page::Heading(Form::new(draft, HeadingTarget::New)));
+    }
+
+    pub(super) fn start_heading_edit(&mut self, house: HouseId, id: HeadingId) {
+        let Some(heading) = self.store().and_then(|s| s.ledger().heading(id)) else {
+            self.refuse(words::missing_heading());
+            return;
+        };
+        let draft = HeadingDraft::from_heading(heading);
+        self.show_book(house, Some(id));
+        let target = HeadingTarget::Stored { id, house };
+        self.cover(Page::Heading(Form::new(draft, target)));
+    }
+
+    pub(super) fn save_heading(&mut self) {
+        let Some((heading, target)) = self.attempt::<HeadingDraft>() else {
+            return;
+        };
+        let Some(applied) = self.apply(match target {
+            HeadingTarget::New => Action::AddHeading(heading),
+            HeadingTarget::Stored { id, .. } => Action::EditHeading(id, heading),
+        }) else {
+            return;
+        };
+        self.close_page();
+        if let Applied::HeadingAdded(id) = applied {
+            self.edit(|line: &mut LineDraft| line.heading = Some(id));
+        }
+    }
+}
+
+pub(super) fn view(state: &State, store: &Store, form: &Form<HeadingDraft>) -> El {
     let draft = &form.draft;
     let (back, title, save, nameless, shared) = match form.target {
-        HeadingTarget::New { .. } => ("Back", "New heading", "Save heading", "New heading", None),
+        HeadingTarget::New => ("Back", "New heading", "Save heading", "New heading", None),
         HeadingTarget::Stored { id, house } => (
             "Back to the book",
             "Edit this heading",
@@ -47,7 +144,7 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
                 },
             )
             .center()
-            .on_press(move |s: &mut State| s.edit_heading(|draft| draft.colour = colour))
+            .on_press(move |s: &mut State| s.edit(|draft: &mut HeadingDraft| draft.colour = colour))
             .child(
                 el().size(52.0, 52.0)
                     .radius(26.0)
@@ -70,11 +167,11 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
             .radius(22.0)
             .center()
             .hover_border(tones.soft.color())
-            .on_press(move |s: &mut State| s.edit_heading(|draft| draft.drawing = drawing))
+            .on_press(move |s: &mut State| {
+                s.edit(|draft: &mut HeadingDraft| draft.drawing = drawing)
+            })
             .child(art::heading(drawing, draft.colour).size(76.0, 76.0))
     });
-    let named = draft.heading();
-    let unnamed = named.is_none();
     let sheet = parts::scrolling_sheet(
         720.0,
         GAP,
@@ -88,7 +185,7 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
                     "heading-name",
                     &draft.name,
                     "Like Repairs, Materials or Taxes",
-                    State::heading_name,
+                    |draft: &mut HeadingDraft| &mut draft.name,
                 ),
             ))
             .child(parts::labelled(
@@ -105,16 +202,14 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
                     .gaps(12.0, 12.0)
                     .children(tiles),
             )),
-        col().px(INSET).pt(GAP).pb(INSET).child(parts::save_row(
-            row()
-                .grow(1.0)
-                .children((unnamed && form.tried).then(|| parts::problem(words::NAME_THE_HEADING))),
-            parts::save_button("save-heading", save, !unnamed, |s: &mut State| {
-                s.save_heading()
-            }),
+        col().px(INSET).pt(GAP).pb(INSET).child(parts::name_footer(
+            form,
+            "save-heading",
+            save,
+            State::save_heading,
         )),
     );
-    let shown = named.map_or_else(|| nameless.to_owned(), |heading| heading.name);
+    let shown = (draft.made()).map_or_else(|_| nameless.to_owned(), |heading| heading.name);
     let preview = col()
         .key("preview")
         .w(360.0)

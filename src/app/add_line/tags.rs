@@ -1,11 +1,10 @@
 use rune::{El, el, row, text};
 
 use super::super::chips::{self, GAP, MORE, Open, chip, wrapped};
-use super::super::draft::LineDraft;
 use super::super::parts::{self, sand_button};
 use super::super::state::State;
 use super::super::words;
-use super::{INSET, WIDTH};
+use super::{INSET, LineDraft, WIDTH};
 use crate::art::Icon;
 use crate::ledger::{Tag, TagId, Wanted};
 use crate::look::{self, INK_3};
@@ -49,7 +48,7 @@ pub(super) fn row_of(store: &Store, draft: &LineDraft) -> El {
             }),
         ],
         Open::Shut => vec![sand_button("more-tags", "More", None, |s| {
-            s.edit_line(|line| line.every_tag = true);
+            s.edit(|line: &mut LineDraft| line.every_tag = true);
         })],
     };
     wrapped("tags", "Tags")
@@ -60,7 +59,7 @@ pub(super) fn row_of(store: &Store, draft: &LineDraft) -> El {
                 words::key("tag", id),
                 tag,
                 chosen.contains(&id).then_some(Wanted::With),
-                move |s, _| s.edit_line(|line| line.toggle_tag(id)),
+                move |s, _| s.edit(|line: &mut LineDraft| line.toggle_tag(id)),
             )
         }))
         .children(rest)

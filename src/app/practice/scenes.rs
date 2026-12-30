@@ -1,9 +1,12 @@
 use std::path::PathBuf;
 
-use super::super::draft::Kind;
+use super::super::add_heading::HeadingDraft;
+use super::super::add_house::HouseDraft;
+use super::super::add_line::{Kind, LineDraft};
 use super::super::opening::Opened;
 use super::super::page::{Back, Page, Payees};
 use super::super::state::State;
+use super::super::tags::TagDraft;
 use super::super::{Scene, words};
 use super::fixture::{self, Fill};
 use super::practice;
@@ -27,9 +30,9 @@ pub(in crate::app) const ALL: &[Scene] = &[
     ("add-house-filled", |s| {
         load(s, Fill::Few);
         s.start_house();
-        s.house_text(|draft| &mut draft.name)
+        s.text(|draft: &mut HouseDraft| &mut draft.name)
             .replace_text("88 Juniper Way");
-        s.house_text(|draft| &mut draft.town)
+        s.text(|draft: &mut HouseDraft| &mut draft.town)
             .replace_text("Brookfield");
     }),
     ("book-empty", |s| {
@@ -170,19 +173,19 @@ pub(in crate::app) const ALL: &[Scene] = &[
     ("edit-leave", |s| {
         load(s, Fill::Many);
         edit(s, |line| line.note == "Paint");
-        s.edit_line(|line| line.amount.replace_text("329.99"));
+        s.edit(|line: &mut LineDraft| line.amount.replace_text("329.99"));
         s.leave();
     }),
     ("edit-close", |s| {
         load(s, Fill::Many);
         edit(s, |line| line.note == "Paint");
-        s.edit_line(|line| line.amount.replace_text("329.99"));
+        s.edit(|line: &mut LineDraft| line.amount.replace_text("329.99"));
         s.ask_before_closing();
     }),
     ("add-leave", |s| {
         let house = load(s, Fill::Many);
         add(s, house);
-        s.edit_line(|line| line.amount.replace_text("48.20"));
+        s.edit(|line: &mut LineDraft| line.amount.replace_text("48.20"));
         s.leave();
     }),
     ("book-deleted", |s| {
@@ -211,19 +214,19 @@ pub(in crate::app) const ALL: &[Scene] = &[
         let house = load(s, Fill::Many);
         add(s, house);
         fill_line(s);
-        s.edit_line(|line| line.choose(Kind::Credit));
-        s.edit_line(|line| line.note.replace_text("Returned two doors"));
+        s.edit(|line: &mut LineDraft| line.choose(Kind::Credit));
+        s.edit(|line: &mut LineDraft| line.note.replace_text("Returned two doors"));
     }),
     ("add-long-note", |s| {
         let house = load(s, Fill::Few);
         add(s, house);
         fill_line(s);
-        s.edit_line(|line| line.note.replace_text(fixture::LONG_NOTE));
+        s.edit(|line: &mut LineDraft| line.note.replace_text(fixture::LONG_NOTE));
     }),
     ("add-problem", |s| {
         let house = load(s, Fill::Few);
         add(s, house);
-        s.edit_line(|line| line.amount.replace_text("12.345"));
+        s.edit(|line: &mut LineDraft| line.amount.replace_text("12.345"));
         s.save_line();
     }),
     ("heading-empty", |s| {
@@ -236,18 +239,21 @@ pub(in crate::app) const ALL: &[Scene] = &[
         if let Some(house) = load(s, Fill::Many) {
             s.start_line(house, None);
             s.start_heading();
-            s.heading_name().replace_text("Insurance");
+            s.text(|draft: &mut HeadingDraft| &mut draft.name)
+                .replace_text("Insurance");
         }
     }),
     ("heading-edit", |s| edit_heading(s, "Materials")),
     ("heading-edit-blank", |s| {
         edit_heading(s, "Materials");
-        s.heading_name().replace_text("");
+        s.text(|draft: &mut HeadingDraft| &mut draft.name)
+            .replace_text("");
         s.save_heading();
     }),
     ("heading-edit-leave", |s| {
         edit_heading(s, "Materials");
-        s.heading_name().replace_text("Supplies");
+        s.text(|draft: &mut HeadingDraft| &mut draft.name)
+            .replace_text("Supplies");
         s.leave();
     }),
     ("tags-none", |s| {
@@ -270,7 +276,7 @@ pub(in crate::app) const ALL: &[Scene] = &[
         let house = load(s, Fill::Tagged);
         add(s, house);
         fill_line(s);
-        s.edit_line(|line| line.every_tag = true);
+        s.edit(|line: &mut LineDraft| line.every_tag = true);
     }),
     ("tags-edit-line", |s| {
         load(s, Fill::Tagged);
@@ -294,7 +300,8 @@ pub(in crate::app) const ALL: &[Scene] = &[
     }),
     ("tag-same-name", |s| {
         edit_tag(s, "Tools");
-        s.tag_name().replace_text("undecided");
+        s.text(|draft: &mut TagDraft| &mut draft.name)
+            .replace_text("undecided");
         s.save_tag();
     }),
     ("tag-delete", |s| {
@@ -307,7 +314,8 @@ pub(in crate::app) const ALL: &[Scene] = &[
     }),
     ("tag-leave", |s| {
         edit_tag(s, "Undecided");
-        s.tag_name().replace_text("Not sure");
+        s.text(|draft: &mut TagDraft| &mut draft.name)
+            .replace_text("Not sure");
         s.leave();
     }),
     ("tagged-book", |s| {
@@ -431,14 +439,14 @@ fn edit(state: &mut State, wanted: fn(&Line) -> bool) {
         find_line(state, wanted).and_then(|id| Some((id, state.store()?.ledger().line(id)?.house)));
     if let Some((id, house)) = found {
         state.start_edit(id, Back::Book { house, open: None });
-        state.edit_line(|line| line.amount.focused = false);
+        state.edit(|line: &mut LineDraft| line.amount.focused = false);
     }
 }
 
 fn add(state: &mut State, house: Option<HouseId>) {
     if let Some(house) = house {
         state.start_line(house, None);
-        state.edit_line(|line| line.amount.focused = false);
+        state.edit(|line: &mut LineDraft| line.amount.focused = false);
     }
 }
 
@@ -453,7 +461,9 @@ fn edit_heading(state: &mut State, name: &str) {
 
 fn make_tag(state: &mut State, name: &str) {
     state.start_tag();
-    state.tag_name().replace_text(name);
+    state
+        .text(|draft: &mut TagDraft| &mut draft.name)
+        .replace_text(name);
     state.save_tag();
 }
 
@@ -474,9 +484,9 @@ fn heading_named(state: &State, name: &str) -> Option<HeadingId> {
 }
 
 fn fill_line(state: &mut State) {
-    state.edit_line(|line| line.amount.replace_text("1,284.50"));
-    state.edit_line(|line| line.payee.replace_text("Hilltop"));
-    state.edit_line(|line| line.date.replace_text("5/12/2026"));
+    state.edit(|line: &mut LineDraft| line.amount.replace_text("1,284.50"));
+    state.edit(|line: &mut LineDraft| line.payee.replace_text("Hilltop"));
+    state.edit(|line: &mut LineDraft| line.date.replace_text("5/12/2026"));
     let materials = heading_named(state, "Materials");
-    state.edit_line(|line| line.heading = materials);
+    state.edit(|line: &mut LineDraft| line.heading = materials);
 }
