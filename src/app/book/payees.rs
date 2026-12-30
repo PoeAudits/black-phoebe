@@ -29,15 +29,14 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
     let title = text(open.map_or("The whole house", |part| &part.heading.name))
         .key("payees-title")
         .font(look::NAME)
-        .color(INK.color())
-        .max_lines(1);
+        .color(INK.color());
     let title = match open {
         None => title,
         Some(part) => row()
             .gap(12.0)
             .center_y()
             .child(parts::colour_mark(part.heading.colour))
-            .child(title),
+            .child(title.max_lines(1)),
     };
     let button = many.then(|| match all {
         true => switch("payees-back", "Back to the chart", Payees::Chart),

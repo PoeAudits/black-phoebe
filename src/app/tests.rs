@@ -2740,3 +2740,25 @@ fn the_payees_title_and_count_never_overlap() {
         }
     }
 }
+
+#[test]
+fn the_whole_house_title_is_never_cut_short() {
+    const WHOLE: f32 = 199.0;
+    for scene in ["book-many", "book-many-all"] {
+        for size in [(1180.0, 760.0), (1240.0, 800.0), (1440.0, 900.0)] {
+            let shown = rect(&scene_at(scene, size), "payees-title")[2];
+            assert!(shown >= WHOLE, "{scene} at {size:?} has {shown}");
+        }
+    }
+}
+
+#[test]
+fn the_open_heading_keeps_room_for_its_name_beside_a_long_total() {
+    for size in [(1180.0, 760.0), (1240.0, 800.0), (1440.0, 900.0)] {
+        let rt = scene_at("book-credits-materials", size);
+        let [x, y, w, h] = rect(&rt, "panel-title");
+        assert!(w >= 110.0, "{size:?} leaves {w}");
+        let [tx, ty, _, _] = rect(&rt, "panel-total");
+        assert!(x + w <= tx || y + h <= ty, "{size:?}");
+    }
+}

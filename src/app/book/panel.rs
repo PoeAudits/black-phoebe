@@ -10,6 +10,7 @@ use crate::ledger::{Filter, HouseId, Line, LineId};
 use crate::look::{self, INK, INK_2, INK_3, OUTLINE, PAPER, SAND};
 use crate::store::Store;
 
+const TITLE: f32 = 110.0;
 const FEWEST: usize = 3;
 const STRIDE: f32 = entry::PANEL_ROW + 1.0;
 const FOOTER: f32 = 56.0;
@@ -150,7 +151,8 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
     };
     let head = row()
         .w_full()
-        .gap(12.0)
+        .flex_wrap()
+        .gaps(0.0, 12.0)
         .center_y()
         .child(
             text(title)
@@ -158,7 +160,7 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
                 .font(look::PANEL)
                 .color(INK.color())
                 .grow(1.0)
-                .min_w(0.0)
+                .min_w(TITLE)
                 .truncate(),
         )
         .children(total.map(|total| {
