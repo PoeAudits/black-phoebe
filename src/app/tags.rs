@@ -1,6 +1,6 @@
 use rune::{El, col, el, row, text};
 
-use super::page::{Ask, TagForm, TagTarget};
+use super::page::{TagForm, TagTarget};
 use super::parts;
 use super::state::State;
 use super::words;
@@ -69,14 +69,12 @@ pub(super) fn form(state: &State, store: &Store, form: &TagForm) -> El {
             )
         }
     };
-    let question = match (form.ask, stored) {
-        (Ask::Leave(exit), _) => Some(parts::leave_question("tag", exit)),
-        (Ask::Delete, Some(tag)) => Some(parts::delete_question(
-            words::delete_tag_question(&tag.name, lines),
-            |s, _| s.delete_tag(),
-        )),
-        (Ask::Delete, None) | (Ask::Nothing, _) => None,
-    };
+    let sure = stored.map(|tag| {
+        parts::delete_question(words::delete_tag_question(&tag.name, lines), |s, _| {
+            s.delete_tag()
+        })
+    });
+    let question = parts::asked(form.ask, "tag", sure);
     let draft = &form.draft;
     let named = draft.tag();
     let unnamed = named.is_none();

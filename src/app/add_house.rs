@@ -1,22 +1,19 @@
 use rune::{El, col, el, row, text};
 
-use super::page::{Ask, HouseForm};
+use super::page::HouseForm;
 use super::parts;
 use super::state::State;
 use super::words;
 use crate::art::{self, Frame};
-use crate::ledger::blank;
 use crate::look::{self, INK, INK_3, PAPER};
 use crate::store::Store;
 
 pub(super) fn view(state: &State, store: &Store, form: &HouseForm) -> El {
     let draft = &form.draft;
     let header = parts::form_header("All houses", "Add a house", el());
-    let question = match form.ask {
-        Ask::Nothing | Ask::Delete => None,
-        Ask::Leave(exit) => Some(parts::leave_question("house", exit)),
-    };
-    let unnamed = blank(&draft.name.text);
+    let question = parts::asked(form.ask, "house", None);
+    let named = draft.house();
+    let unnamed = named.is_none();
     let sheet = parts::sheet(620.0)
         .child(parts::labelled(
             parts::label("Name"),
@@ -68,14 +65,10 @@ pub(super) fn view(state: &State, store: &Store, form: &HouseForm) -> El {
                 .pb(28.0)
                 .gap(4.0)
                 .child(
-                    text(if unnamed {
-                        "Your next house".to_owned()
-                    } else {
-                        draft.name.text.trim().to_owned()
-                    })
-                    .font(look::NAME)
-                    .color(if unnamed { INK_3.color() } else { INK.color() })
-                    .max_lines(1),
+                    text(named.map_or_else(|| "Your next house".to_owned(), |house| house.name))
+                        .font(look::NAME)
+                        .color(if unnamed { INK_3.color() } else { INK.color() })
+                        .max_lines(1),
                 )
                 .child(
                     text(draft.town.text.trim().to_owned())

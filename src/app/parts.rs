@@ -1,6 +1,6 @@
 use rune::{Align, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
-use super::page::Exit;
+use super::page::{Ask, Exit};
 use super::state::State;
 use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
@@ -451,7 +451,15 @@ pub(super) fn answer(key: &str, words: &str, fill: Srgb, go: fn(&mut State, &mut
         .child(text(words).font(look::BUTTON).color(ink.color()))
 }
 
-pub(super) fn leave_question(changed: &str, exit: Exit) -> El {
+pub(super) fn asked(ask: Ask, changed: &str, delete: Option<El>) -> Option<El> {
+    match ask {
+        Ask::Nothing => None,
+        Ask::Delete => delete,
+        Ask::Leave(exit) => Some(leave_question(changed, exit)),
+    }
+}
+
+fn leave_question(changed: &str, exit: Exit) -> El {
     question(
         "leave-question",
         format!("You changed this {changed}. Leave without saving the changes?"),

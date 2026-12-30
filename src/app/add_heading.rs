@@ -2,12 +2,12 @@ use std::collections::BTreeSet;
 
 use rune::{El, col, el, row, text};
 
-use super::page::{Ask, HeadingForm, HeadingTarget};
+use super::page::{HeadingForm, HeadingTarget};
 use super::parts;
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId, blank};
+use crate::ledger::{Colour, Drawing, Filter, HeadingId, HouseId};
 use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND};
 use crate::store::Store;
 
@@ -26,10 +26,7 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
             shared_note(store, house, id),
         ),
     };
-    let question = match form.ask {
-        Ask::Nothing | Ask::Delete => None,
-        Ask::Leave(exit) => Some(parts::leave_question("heading", exit)),
-    };
+    let question = parts::asked(form.ask, "heading", None);
     let header = parts::form_header(back, title, el());
     let tones = look::tones(draft.colour);
     let swatches = Colour::ALL.iter().map(|&colour| {
@@ -76,7 +73,8 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
             .on_press(move |s: &mut State| s.edit_heading(|draft| draft.drawing = drawing))
             .child(art::heading(drawing, draft.colour).size(76.0, 76.0))
     });
-    let unnamed = blank(&draft.name.text);
+    let named = draft.heading();
+    let unnamed = named.is_none();
     let sheet = parts::scrolling_sheet(
         720.0,
         GAP,
@@ -116,11 +114,7 @@ pub(super) fn view(state: &State, store: &Store, form: &HeadingForm) -> El {
             }),
         )),
     );
-    let shown = if unnamed {
-        nameless.to_owned()
-    } else {
-        draft.name.text.trim().to_owned()
-    };
+    let shown = named.map_or_else(|| nameless.to_owned(), |heading| heading.name);
     let preview = col()
         .key("preview")
         .w(360.0)

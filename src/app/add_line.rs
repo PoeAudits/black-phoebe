@@ -1,7 +1,7 @@
 use rune::{Align, El, ScrollSpec, col, el, row, text, text_input};
 
 use super::draft::{Kind, LineDraft};
-use super::page::{Ask, Back, LineForm, LineTarget};
+use super::page::{Back, LineForm, LineTarget};
 use super::parts;
 use super::state::State;
 use super::words;
@@ -56,14 +56,9 @@ pub(super) fn view(state: &State, store: &Store, form: &LineForm) -> El {
             parts::delete_button("delete-line", "Delete this line")
         }),
     );
-    let question = match (form.ask, stored) {
-        (Ask::Leave(exit), _) => Some(parts::leave_question("line", exit)),
-        (Ask::Delete, Some(line)) => Some(parts::delete_question(
-            words::delete_question(line),
-            |s, _| s.delete_line(),
-        )),
-        (Ask::Delete, None) | (Ask::Nothing, _) => None,
-    };
+    let sure = stored
+        .map(|line| parts::delete_question(words::delete_question(line), |s, _| s.delete_line()));
+    let question = parts::asked(form.ask, "line", sure);
     let right = col()
         .key("headings")
         .grow(1.0)
