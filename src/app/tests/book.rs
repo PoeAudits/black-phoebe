@@ -10,7 +10,7 @@ fn panel_rows(rt: &Runtime<State>) -> usize {
 }
 
 #[test]
-fn only_a_line_without_a_date_is_labelled_added() {
+fn a_line_shows_its_date_and_nothing_in_its_place_when_it_has_none() {
     for (name, area) in [("book-few", "lines"), ("lines-few", "every-line")] {
         let rt = scene(name);
         let store = rt.state.store().unwrap();
@@ -32,13 +32,12 @@ fn only_a_line_without_a_date_is_labelled_added() {
                 .filter(|e| e.path.starts_with(&inside))
                 .filter_map(|e| e.text.as_deref())
                 .collect();
-            let day = store.ledger().day(id).unwrap().to_string();
-            assert!(shown.contains(&day.as_str()), "{name}: {shown:?}");
-            assert_eq!(
-                shown.contains(&"Added"),
-                line.date.is_none(),
-                "{name}: {shown:?}"
-            );
+            assert!(!shown.contains(&"Added"), "{name}: {shown:?}");
+            let dates: Vec<&&str> = (shown.iter())
+                .filter(|said| Date::parse(said).is_ok_and(|date| date.is_some()))
+                .collect();
+            let date = line.date.map(|date| date.to_string());
+            assert_eq!(dates, date.iter().collect::<Vec<_>>(), "{name}: {shown:?}");
             match line.date {
                 Some(_) => dated += 1,
                 None => undated += 1,

@@ -2,8 +2,8 @@ use std::path::Path;
 
 use crate::format::DecodeError;
 use crate::ledger::{
-    ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Miles, MilesError, Money,
-    MoneyError, Share, Tagged, TypedDateError, Wanted,
+    ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Mileage, Miles, MilesError,
+    Money, MoneyError, Share, Subtotal, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, BackupError, OpenError, SettingsError, Worry};
@@ -50,10 +50,31 @@ pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
 }
 
-pub fn with_miles(said: String, miles: Miles) -> String {
-    match miles.tenths() {
-        0 => said,
-        _ => format!("{said} · {miles} kept apart"),
+pub fn with_mileage(said: String, mileage: Mileage) -> String {
+    match mileage.is_none() {
+        true => said,
+        false => format!("{said} · {mileage} of mileage kept apart"),
+    }
+}
+
+pub fn about(said: String, sub: Subtotal) -> String {
+    match sub.is_all_mileage() {
+        true => format!("{said} · kept apart from Total Basis"),
+        false => with_mileage(said, sub.mileage),
+    }
+}
+
+pub fn sum(sub: Subtotal) -> String {
+    match sub.is_all_mileage() {
+        true => sub.mileage.to_string(),
+        false => sub.money.to_string(),
+    }
+}
+
+pub fn whole_sum(sub: Subtotal) -> String {
+    match sub.is_all_mileage() {
+        true => sub.mileage.shown(whole),
+        false => whole(sub.money),
     }
 }
 
@@ -200,6 +221,29 @@ pub fn missing_tag() -> String {
     "That tag is not in the book any more, so nothing was changed.".to_owned()
 }
 
+pub fn missing_payee() -> String {
+    "No line has that name any more, so nothing was changed.".to_owned()
+}
+
+pub fn renaming(count: usize, houses: usize) -> String {
+    format!(
+        "This changes {} in {}.",
+        lines(count),
+        self::count(houses, "house", "houses")
+    )
+}
+
+pub fn joining(name: &str, count: usize) -> String {
+    format!(
+        "{name} is already in the book, on {}. The two become one name.",
+        lines(count)
+    )
+}
+
+pub fn renamed(from: &str, to: &str, count: usize) -> String {
+    format!("{from} is now {to}, on {}.", lines(count))
+}
+
 pub fn delete_tag_question(name: &str, tagged: usize) -> String {
     match tagged {
         0 => format!("Delete the tag {name}? No line has it."),
@@ -275,6 +319,8 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
         ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
+        ApplyError::Rejected(ActionError::NoSuchPayee(_)) => missing_payee(),
+        ApplyError::Rejected(ActionError::BlankPayee) => NAME_THE_PAYEE.to_owned(),
         ApplyError::Rejected(ActionError::ZeroAmount) => ABOVE_ZERO.to_owned(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
@@ -286,6 +332,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
 pub const ABOVE_ZERO: &str = "Type an amount above zero.";
 pub const NAME_THE_HOUSE: &str = "Give the house a name.";
 pub const NAME_THE_HEADING: &str = "Give the heading a name.";
+pub const NAME_THE_PAYEE: &str = "Type a name.";
 pub const NAME_THE_TAG: &str = "Give the tag a name.";
 
 fn check_problem(error: &CheckError) -> &'static str {
@@ -390,6 +437,7 @@ pub fn drawing(drawing: Drawing) -> &'static str {
         Drawing::Papers => "Papers",
         Drawing::Coins => "Coins",
         Drawing::Bulb => "Bulb",
+        Drawing::Car => "Car",
     }
 }
 

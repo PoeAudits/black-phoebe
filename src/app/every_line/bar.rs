@@ -1,6 +1,6 @@
 use rune::{Align, El, Span, Tx, col, rich, row, text, text_input};
 
-use super::super::chips::{self, GAP, MORE, Open, chip, wrapped};
+use super::super::chips::{self, chip, wrapped};
 use super::super::find::{Found, Hand};
 use super::super::parts::{self, SIDE, sand_button};
 use super::super::state::State;
@@ -11,9 +11,8 @@ use crate::ledger::{Join, Ledger, Tag, TagId, Tagged, Totals, Wanted};
 use crate::look::{self, CREAM, INK, INK_2, INK_3, WHITE};
 
 const TALL: f32 = 56.0;
-const NO_TAGS: f32 = 118.0;
 
-pub(super) fn view(state: &State, ledger: &Ledger, all: &Totals, found: &Found, room: f32) -> El {
+pub(super) fn view(state: &State, ledger: &Ledger, all: &Totals, found: &Found) -> El {
     let find = &state.find;
     let tags: Vec<(TagId, &Tag)> = ledger.tags().collect();
     let below = match &find.hand {
@@ -22,7 +21,7 @@ pub(super) fn view(state: &State, ledger: &Ledger, all: &Totals, found: &Found, 
             vec![highlighting(tag)]
         }
         Hand::Free | Hand::Highlighting { .. } if tags.is_empty() => Vec::new(),
-        Hand::Free | Hand::Highlighting { .. } => [Some(tag_row(state, &tags, room))]
+        Hand::Free | Hand::Highlighting { .. } => [Some(tag_row(state, &tags))]
             .into_iter()
             .chain([choices(state, ledger)])
             .flatten()
@@ -100,26 +99,11 @@ fn start(no_tags: bool) -> El {
     .radius(TALL / 2.0)
 }
 
-fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
+fn tag_row(state: &State, tags: &[(TagId, &Tag)]) -> El {
     let find = &state.find;
     let chosen = |id: TagId| find.chosen().and_then(|(_, tags)| tags.get(&id).copied());
-    let fits = match chips::fitting(tags, NO_TAGS, room) {
-        all if all == tags.len() => all,
-        _ => chips::fitting(tags, NO_TAGS + GAP + MORE, room),
-    };
-    let (shown, open) = chips::opened(tags, fits, find.every_tag, |id| chosen(id).is_some());
-    let more_or_fewer = match open {
-        Open::Needed => None,
-        Open::Asked | Open::Shut if fits == tags.len() => None,
-        Open::Asked => Some(sand_button("find-fewer-tags", "Fewer", None, |s| {
-            s.find.every_tag = false;
-        })),
-        Open::Shut => Some(sand_button("find-more-tags", "More", None, |s| {
-            s.find.every_tag = true;
-        })),
-    };
     wrapped("find-tags", "Show lines by tag")
-        .children(shown.iter().map(|(id, tag)| {
+        .children(tags.iter().map(|(id, tag)| {
             let id = *id;
             chip(words::key("find-tag", id), tag, chosen(id), move |s, tx| {
                 s.find.press_tag(id);
@@ -130,7 +114,6 @@ fn tag_row(state: &State, tags: &[(TagId, &Tag)], room: f32) -> El {
             s.find.press_untagged();
             to_top(tx);
         }))
-        .children(more_or_fewer)
 }
 
 fn choices(state: &State, ledger: &Ledger) -> Option<El> {
@@ -312,7 +295,15 @@ fn about(state: &State, ledger: &Ledger, all: &Totals, found: &Found) -> El {
             ),
         ),
     };
-    let total = format!("{label}{}", shown.basis());
+    let sub = shown.whole();
+    let total = match narrows {
+        true => format!("{label}{}", words::sum(sub)),
+        false => format!("{label}{}", sub.money),
+    };
+    let detail = match narrows {
+        true => words::about(detail, sub),
+        false => words::with_mileage(detail, sub.mileage),
+    };
     let end = total.len();
     row()
         .w_full()
@@ -335,7 +326,7 @@ fn about(state: &State, ledger: &Ledger, all: &Totals, found: &Found) -> El {
                     .max_lines(1),
                 )
                 .child(
-                    text(words::with_miles(detail, shown.miles()))
+                    text(detail)
                         .key("shown-lines")
                         .font(look::SMALL)
                         .color(INK_2.color())

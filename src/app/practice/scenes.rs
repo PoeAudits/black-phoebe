@@ -272,12 +272,6 @@ pub(in crate::app) const ALL: &[Scene] = &[
         add(s, house);
         fill_line(s);
     }),
-    ("tags-open", |s| {
-        let house = load(s, Fill::Tagged);
-        add(s, house);
-        fill_line(s);
-        s.edit(|line: &mut LineDraft| line.every_tag = true);
-    }),
     ("tags-edit-line", |s| {
         load(s, Fill::Tagged);
         edit(s, |line| line.note == "Shingles");

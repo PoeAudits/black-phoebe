@@ -322,9 +322,10 @@ fn a_credit_subtracts_and_miles_never_count_in_the_basis() {
     assert_eq!(totals.heading(labor).money, money(2_000_000));
     assert_eq!(totals.heading(materials).money, money(7_450));
     assert_eq!(totals.heading(trips).money, Money::default());
-    assert_eq!(totals.heading(trips).miles, Miles::from_tenths(165));
+    assert_eq!(totals.heading(trips).mileage.miles, Miles::from_tenths(165));
     assert_eq!(totals.basis(), money(2_007_450));
-    assert_eq!(totals.miles().to_string(), "16.5 mi");
+    assert_eq!(totals.mileage().to_string(), "16.5 mi");
+    assert_eq!(totals.mileage().lines, 2);
 }
 
 #[test]
@@ -707,7 +708,7 @@ proptest! {
             .lines(&filter)
             .filter_map(|(_, l)| match l.amount {
                 Amount::Money(m) => Some((l.heading, person(&l.payee), m)),
-                Amount::Miles(_) => None,
+                Amount::Mileage(_) | Amount::Miles(_) => None,
             })
             .collect();
         prop_assert_eq!(paid.iter().map(Paid::net).sum::<Money>(), ledger.totals(&filter).basis());
@@ -907,7 +908,7 @@ fn a_search_finds_a_line_by_anything_it_shows() {
     assert_eq!(found("credit"), ["Marco"]);
     assert_eq!(found("credit $84.12"), ["Marco"]);
     assert_eq!(found("18.4 mi"), ["Dana"]);
-    assert_eq!(found("3/9/2026"), ["Marco", "Dana"]);
+    assert_eq!(found("3/9/2026"), Vec::<String>::new());
     assert_eq!(found("labor"), ["Marco", "Dana"]);
     assert_eq!(found("hilltop marco"), Vec::<String>::new());
 }

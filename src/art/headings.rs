@@ -35,6 +35,7 @@ pub fn draw(drawing: Drawing, colour: Colour) -> Shape {
         Drawing::Bulb => bulb(&mut pen, &p),
         Drawing::Handshake => handshake(&mut pen, &p),
         Drawing::Coins => coins(&mut pen, &p),
+        Drawing::Car => car(&mut pen, &p),
     }
     pen.finish().view_box(64.0, 64.0)
 }
@@ -135,4 +136,24 @@ fn coins(pen: &mut Pen, p: &Palette) {
     }
     pen.circle([45.0, 22.0], 11.0, p.deep);
     pen.stroke("M45 16 V28 M41 22 H49", 2.8, p.wall);
+}
+
+fn car(pen: &mut Pen, p: &Palette) {
+    pen.rect([4.0, 50.0, 56.0, 4.0], 2.0, p.door.alpha(0.25));
+    pen.fill(
+        "M14 30 L20 17 Q21.5 14 25 14 H39 Q42.5 14 44 17 L50 30 Z",
+        p.deep,
+    );
+    pen.fill(
+        "M19.5 29 L24 19 H30.5 V29 Z M33.5 29 V19 H40 L44.5 29 Z",
+        p.window,
+    );
+    pen.rect([7.0, 28.0, 50.0, 17.0], 6.0, p.roof);
+    pen.rect([7.0, 38.0, 50.0, 3.0], 0.0, p.deep);
+    pen.circle([12.5, 34.0], 2.6, p.wall);
+    pen.circle([51.5, 34.0], 2.6, p.wall);
+    for x in [18.0, 46.0] {
+        pen.circle([x, 45.0], 7.0, p.door);
+        pen.circle([x, 45.0], 2.8, p.trim);
+    }
 }

@@ -11,9 +11,9 @@ use black_phoebe::store::{
     ApplyError, BackupError, OpenError, SaveError, SettingsError, Store, Worry,
 };
 
-const VERSION_2_BOOK: &str = r#"{
+const VERSION_3_BOOK: &str = r#"{
   "app": "black-phoebe",
-  "version": 2,
+  "version": 3,
   "ledger": {
     "next_id": 8,
     "headings": {
@@ -121,7 +121,7 @@ fn a_new_book_starts_empty_and_writes_no_book_file() {
 }
 
 #[test]
-fn every_change_is_written_in_the_version_2_form() {
+fn every_change_is_written_in_the_version_3_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
     let labor = add_heading(&mut store, "Labor", Colour::Red, Drawing::Hammer);
@@ -174,7 +174,7 @@ fn every_change_is_written_in_the_version_2_form() {
     }
     assert_eq!(
         fs::read_to_string(book_file(dir.path())).unwrap(),
-        VERSION_2_BOOK
+        VERSION_3_BOOK
     );
     assert!(!dir.path().join("ledger.json.tmp").exists());
 }
@@ -182,7 +182,8 @@ fn every_change_is_written_in_the_version_2_form() {
 #[test]
 fn a_version_2_book_loads_with_its_totals() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(book_file(dir.path()), VERSION_2_BOOK).unwrap();
+    let written = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 2");
+    fs::write(book_file(dir.path()), written).unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     let houses = store.houses_by_recency();
     assert_eq!(houses.len(), 1);
@@ -190,7 +191,7 @@ fn a_version_2_book_loads_with_its_totals() {
     assert_eq!(house.name, "15 Willow Lane");
     let totals = store.ledger().totals(&Filter::house(id));
     assert_eq!(totals.basis().to_string(), "$19,974.50");
-    assert_eq!(totals.miles().to_string(), "12.5 mi");
+    assert_eq!(totals.mileage().to_string(), "12.5 mi");
     let (materials, _) = store
         .ledger()
         .headings()
@@ -297,15 +298,15 @@ fn a_second_copy_cannot_open_the_book_until_the_first_closes() {
 
 #[test]
 fn a_book_from_a_newer_app_is_refused_and_left_alone() {
-    let newer = VERSION_2_BOOK.replace("\"version\": 2", "\"version\": 3");
+    let newer = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 4");
     let dir = tempfile::tempdir().unwrap();
     fs::write(book_file(dir.path()), &newer).unwrap();
     assert!(matches!(
         Store::open(dir.path().to_owned()),
         Err(OpenError::BadBook {
             source: DecodeError::NewerVersion {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             },
             ..
         })

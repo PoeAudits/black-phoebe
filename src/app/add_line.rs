@@ -1,7 +1,7 @@
-use rune::{Align, El, ScrollSpec, col, el, row, text, text_input};
+use rune::{Align, El, ScrollSpec, Tx, col, el, row, text, text_input};
 
 use super::page::Back;
-use super::parts;
+use super::parts::{self, Face};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
@@ -13,13 +13,13 @@ mod draft;
 mod steps;
 mod tags;
 
-pub(super) use draft::{Kind, LineDraft, LineForm, LineTarget};
+pub(super) use draft::{Kind, LineDraft, LineForm, LineTarget, Unit};
 
 const SUGGESTIONS: usize = 6;
 const WIDTH: f32 = 620.0;
 const INSET: f32 = 32.0;
 const EDGE: f32 = 24.0;
-const CARD: f32 = 176.0;
+const CARD: f32 = 92.0;
 
 pub(super) fn view(state: &State, store: &Store, form: &LineForm) -> El {
     let house = form.draft.house;
@@ -76,6 +76,7 @@ pub(super) fn view(state: &State, store: &Store, form: &LineForm) -> El {
                 .pb(parts::BOTTOM)
                 .gap(28.0)
                 .children(stored.map(|_| house_picker(store, house)))
+                .child(tags::view(store, &form.draft))
                 .child(picker(store, form)),
         );
     parts::frame(
@@ -148,7 +149,11 @@ fn house_picker(store: &Store, chosen: HouseId) -> El {
 
 fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
     let draft = &form.draft;
-    let miles = draft.kind() == Kind::Miles;
+    let unit = match draft.kind() {
+        Kind::Mileage(unit) => Some(unit),
+        Kind::Expense | Kind::Credit => None,
+    };
+    let miles = unit == Some(Unit::Miles);
     let amount = col()
         .gap(10.0)
         .child(parts::label("Amount"))
@@ -189,9 +194,9 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                             false
                         }),
                 )
-                .children(miles.then(|| text("miles").font(look::HEADING).color(INK_3.color()))),
+                .children(unit.map(unit_choice)),
         )
-        .children((!miles).then(|| kind_choice(draft.kind())));
+        .child(kind_choice(draft.kind()));
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
@@ -206,6 +211,12 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
             .on_submit(|s: &mut State, _| s.save_line()),
         ))
         .children(chips(store, &draft.payee.text));
+    let if_known = match form.target {
+        LineTarget::Stored { id, .. } if draft.date.text.trim().is_empty() => (store.ledger())
+            .day_added(id)
+            .map_or_else(String::new, |day| format!("not known, added {day}")),
+        LineTarget::New | LineTarget::Stored { .. } => "if known".to_owned(),
+    };
     let date = col()
         .grow(1.0)
         .min_w(0.0)
@@ -217,7 +228,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(parts::label("Date"))
-                .child(text("if known").font(look::SMALL).color(INK_3.color()))
+                .child(text(if_known).font(look::SMALL).color(INK_3.color()))
                 .child(el().grow(1.0))
                 .children(state.today().map(|today| {
                     let chosen = Date::parse(&draft.date.text) == Ok(Some(today));
@@ -298,7 +309,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
             .child(
                 text(match draft.kind() {
                     Kind::Credit => "Takes off",
-                    Kind::Expense | Kind::Miles => "Adds to",
+                    Kind::Expense | Kind::Mileage(_) => "Adds to",
                 })
                 .key("status-verb")
                 .font(look::BODY)
@@ -326,8 +337,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
             .gap(EDGE)
             .child(amount)
             .child(payee)
-            .child(when_and_why)
-            .child(tags::row_of(store, &form.draft)),
+            .child(when_and_why),
         col()
             .px(INSET)
             .pb(INSET)
@@ -354,27 +364,75 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
 }
 
 fn kind_choice(kind: Kind) -> El {
-    let credit = kind == Kind::Credit;
+    let mileage = matches!(kind, Kind::Mileage(_));
     row()
         .key("kind")
         .role("radiogroup")
-        .label("Expense or credit")
+        .label("Expense, credit or mileage")
         .self_start()
         .padding(5.0)
         .gap(4.0)
         .radius(32.0)
         .fill(SAND.color())
         .border(1.5, INK.alpha(0.1))
-        .child(kind_option("expense", "Expense", !credit, Kind::Expense))
+        .child(kind_option(
+            "expense",
+            "Expense",
+            kind == Kind::Expense,
+            |s| s.edit(|line: &mut LineDraft| line.choose(Kind::Expense)),
+        ))
         .child(kind_option(
             "credit",
             "Credit / refund",
-            credit,
-            Kind::Credit,
+            kind == Kind::Credit,
+            |s| s.edit(|line: &mut LineDraft| line.choose(Kind::Credit)),
         ))
+        .child(kind_option("mileage", "Mileage", mileage, |s| {
+            s.choose_mileage();
+        }))
 }
 
-fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
+fn unit_choice(unit: Unit) -> El {
+    row()
+        .key("unit")
+        .role("radiogroup")
+        .label("Dollars or miles")
+        .padding(4.0)
+        .radius(26.0)
+        .fill(SAND.color())
+        .border(1.5, INK.alpha(0.1))
+        .children(
+            [
+                ("dollars", "Dollars", Unit::Dollars),
+                ("miles", "Miles", Unit::Miles),
+            ]
+            .map(|(key, words, side)| {
+                let chosen = side == unit;
+                let (fill, ink) = match chosen {
+                    true => (INK.color(), CREAM.color()),
+                    false => (INK.alpha(0.0), INK_2.color()),
+                };
+                row()
+                    .key(key)
+                    .role("radio")
+                    .label(words)
+                    .checked(chosen)
+                    .focusable(true)
+                    .h(44.0)
+                    .px(18.0)
+                    .radius(22.0)
+                    .center()
+                    .fill(fill)
+                    .press_scale(0.97)
+                    .on_press(move |s: &mut State| {
+                        s.edit(|line: &mut LineDraft| line.choose(Kind::Mileage(side)));
+                    })
+                    .child(text(words).font(look::BUTTON).color(ink))
+            }),
+        )
+}
+
+fn kind_option(key: &str, words: &str, chosen: bool, choose: fn(&mut State)) -> El {
     let (fill, ink) = match chosen {
         true => (INK.color(), CREAM.color()),
         false => (INK.alpha(0.0), INK_2.color()),
@@ -386,9 +444,9 @@ fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
         .checked(chosen)
         .focusable(true)
         .h(56.0)
-        .pl(16.0)
-        .pr(26.0)
-        .gap(10.0)
+        .pl(12.0)
+        .pr(18.0)
+        .gap(8.0)
         .radius(28.0)
         .center_y()
         .fill(fill)
@@ -397,13 +455,18 @@ fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
             false => WHITE.alpha(0.7),
         })
         .press_scale(0.97)
-        .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.choose(kind)))
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            choose(s);
+            if s.amount_is_empty() {
+                tx.focus("amount", true);
+            }
+        })
         .child(
-            el().size(30.0, 30.0)
-                .radius(15.0)
+            el().size(26.0, 26.0)
+                .radius(13.0)
                 .border(2.0, ink)
                 .center()
-                .children(chosen.then(|| art::icon(Icon::Check, ink).size(18.0, 18.0))),
+                .children(chosen.then(|| art::icon(Icon::Check, ink).size(16.0, 16.0))),
         )
         .child(text(words).font(look::BUTTON).color(ink))
 }
@@ -462,40 +525,59 @@ fn picker(store: &Store, form: &LineForm) -> El {
     let cards = ledger.headings().map(|(id, heading)| {
         let tones = look::tones(heading.colour);
         let picked = form.draft.heading == Some(id);
-        let so_far = totals.heading(id).money;
-        parts::heading_tile(
-            heading.name.clone(),
-            (heading.colour, heading.drawing),
-            80.0,
-            picked,
-        )
-        .key(words::key("pick", id))
-        .label(heading.name.clone())
-        .checked(picked)
-        .focusable(true)
-        .h(CARD)
-        .hover_border(tones.soft.color())
-        .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.heading = Some(id)))
-        .child(
-            text(format!("{} so far", words::whole(so_far)))
-                .font(look::SMALL)
-                .color(INK_3.color()),
-        )
-        .children(picked.then(|| {
-            parts::icon_disc(Icon::Check, 34.0, tones.full, tones.on_full).absolute(14.0, 14.0)
-        }))
+        let so_far = words::whole_sum(totals.heading(id));
+        parts::tile(row(), heading.colour, picked)
+            .w_full()
+            .radius(20.0)
+            .px(16.0)
+            .gap(14.0)
+            .center_y()
+            .key(words::key("pick", id))
+            .label(heading.name.clone())
+            .checked(picked)
+            .focusable(true)
+            .h(CARD)
+            .hover_border(tones.soft.color())
+            .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.heading = Some(id)))
+            .child(parts::disc(
+                (heading.colour, heading.drawing),
+                56.0,
+                if picked { Face::Paper } else { Face::Tint },
+            ))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(
+                        text(heading.name.clone())
+                            .key("name")
+                            .font(look::STRONG)
+                            .color(INK.color())
+                            .wrap()
+                            .max_lines(2),
+                    )
+                    .child(
+                        text(format!("{so_far} so far"))
+                            .font(look::SMALL)
+                            .color(INK_3.color())
+                            .max_lines(1),
+                    ),
+            )
+            .children(
+                picked.then(|| parts::icon_disc(Icon::Check, 30.0, tones.full, tones.on_full)),
+            )
     });
     col().grow(1.0).min_w(0.0).gap(14.0).child(title).child(
         el().w_full()
             .equal_columns(2)
-            .gaps(16.0, 16.0)
+            .gaps(12.0, 12.0)
             .children(cards)
             .child(new_heading("New heading")),
     )
 }
 
 fn new_heading(label: &str) -> El {
-    parts::add_card("new-heading", label, |s: &mut State| s.start_heading())
+    parts::add_row("new-heading", label, |s: &mut State| s.start_heading())
         .h(CARD)
-        .radius(24.0)
+        .radius(20.0)
 }

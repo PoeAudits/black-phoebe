@@ -36,6 +36,7 @@ pub enum Step {
         Line,
     ),
     DeleteLine(Pick<LineId>),
+    RenamePayee(String, String),
 }
 
 impl Step {
@@ -77,6 +78,10 @@ impl Step {
                 },
             ),
             Step::DeleteLine(id) => Action::DeleteLine(resolve(id, &lines())),
+            Step::RenamePayee(from, to) => Action::RenamePayee {
+                from: from.clone(),
+                to: to.clone(),
+            },
         }
     }
 }
@@ -193,6 +198,7 @@ pub fn step() -> impl Strategy<Value = Step> {
         6 => (pick(), pick(), vec(pick(), 0..4), line(), date()).prop_map(|(house, heading, tags, line, added)| Step::AddLine(house, heading, tags, line, added)),
         2 => (pick(), pick(), pick(), vec(pick(), 0..4), line()).prop_map(|(id, house, heading, tags, line)| Step::EditLine(id, house, heading, tags, line)),
         1 => pick().prop_map(Step::DeleteLine),
+        2 => (payee(), payee()).prop_map(|(from, to)| Step::RenamePayee(from, to)),
     ]
 }
 
@@ -272,7 +278,8 @@ fn amount() -> impl Strategy<Value = Amount> {
     ]
     .prop_filter_map("an amount in range", |cents| Money::from_cents(cents).ok());
     prop_oneof![
-        4 => money.prop_map(Amount::Money),
+        4 => money.clone().prop_map(Amount::Money),
+        1 => money.prop_map(Amount::Mileage),
         1 => any::<u32>().prop_map(|tenths| Amount::Miles(Miles::from_tenths(tenths))),
     ]
 }

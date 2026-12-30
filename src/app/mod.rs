@@ -13,6 +13,7 @@ mod houses;
 mod opening;
 mod page;
 mod parts;
+mod payee;
 #[cfg(any(test, debug_assertions))]
 mod practice;
 mod state;
@@ -55,6 +56,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Lines(page) => every_line::view(state, cx, store, page),
         Page::Line(form) => add_line::view(state, store, form),
         Page::Heading(form) => add_heading::view(state, store, form),
+        Page::Payee(form) => payee::view(state, store, form),
         Page::Tags => tags::list(state, store),
         Page::Tag(form) => tags::form(state, store, form),
     }

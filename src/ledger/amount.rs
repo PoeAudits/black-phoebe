@@ -11,14 +11,17 @@ use super::decimal::{self, DecimalError};
 pub enum Amount {
     #[serde(rename = "cents")]
     Money(Money),
+    #[serde(rename = "mileage_cents")]
+    Mileage(Money),
     #[serde(rename = "tenth_miles")]
     Miles(Miles),
 }
 
 impl Amount {
-    pub fn is_zero(self) -> bool {
+    pub fn is_nothing(self) -> bool {
         match self {
             Amount::Money(money) => money == Money::default(),
+            Amount::Mileage(money) => !money.is_expense(),
             Amount::Miles(miles) => miles == Miles::default(),
         }
     }
@@ -93,7 +96,7 @@ impl fmt::Display for Miles {
 impl fmt::Display for Amount {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Amount::Money(money) => money.fmt(f),
+            Amount::Money(money) | Amount::Mileage(money) => money.fmt(f),
             Amount::Miles(miles) => miles.fmt(f),
         }
     }

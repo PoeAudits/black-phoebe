@@ -22,6 +22,12 @@ pub(in crate::app) enum LineTarget {
 pub(in crate::app) enum Kind {
     Expense,
     Credit,
+    Mileage(Unit),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum Unit {
+    Dollars,
     Miles,
 }
 
@@ -42,7 +48,6 @@ pub(in crate::app) struct LineDraft {
     pub(in crate::app) note: TextEdit,
     pub(in crate::app) heading: Option<HeadingId>,
     pub(in crate::app) tags: BTreeSet<TagId>,
-    pub(in crate::app) every_tag: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +75,12 @@ pub(in crate::app) enum LineDraftError {
     NoHeading,
 }
 
-#[cfg(test)]
 impl LineValue {
+    pub(super) fn heading(&self) -> Option<HeadingId> {
+        self.heading
+    }
+
+    #[cfg(test)]
     pub(in crate::app) fn amount(&self) -> Option<&Amount> {
         self.amount.as_ref().ok()
     }
@@ -89,7 +98,6 @@ impl LineDraft {
             note: TextEdit::default(),
             heading,
             tags: BTreeSet::new(),
-            every_tag: false,
         }
     }
 
@@ -97,7 +105,8 @@ impl LineDraft {
         let (kind, amount) = match line.amount {
             Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
             Amount::Money(money) => (Kind::Expense, words::typed_money(money)),
-            Amount::Miles(miles) => (Kind::Miles, words::typed_miles(miles)),
+            Amount::Mileage(money) => (Kind::Mileage(Unit::Dollars), words::typed_money(money)),
+            Amount::Miles(miles) => (Kind::Mileage(Unit::Miles), words::typed_miles(miles)),
         };
         LineDraft {
             amount: TextEdit::new(amount),
@@ -177,7 +186,10 @@ impl LineDraft {
     fn amount(&self) -> Result<Amount, LineDraftError> {
         let text = &self.amount.text;
         let amount = match self.kind() {
-            Kind::Miles => Miles::parse(text)
+            Kind::Mileage(Unit::Dollars) => Money::parse(text)
+                .map(Amount::Mileage)
+                .map_err(LineDraftError::Amount),
+            Kind::Mileage(Unit::Miles) => Miles::parse(text)
                 .map(Amount::Miles)
                 .map_err(LineDraftError::Miles),
             Kind::Expense => Money::parse(text)
@@ -187,7 +199,7 @@ impl LineDraft {
                 .map(|money| Amount::Money(money.as_credit()))
                 .map_err(LineDraftError::Amount),
         }?;
-        match amount.is_zero() {
+        match amount.is_nothing() {
             true => Err(LineDraftError::ZeroAmount),
             false => Ok(amount),
         }

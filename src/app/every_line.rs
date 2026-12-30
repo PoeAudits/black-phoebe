@@ -46,43 +46,41 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &LinesPag
     parts::frame(
         state,
         header,
-        col()
-            .child(bar::view(state, ledger, &all, &found, room))
-            .child(
-                col()
-                    .key("every-line")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .scroll(ScrollSpec::default())
-                    .scroll_anchor()
-                    .on_scroll_offset({
-                        let scrolled = state.find.scrolled();
-                        move |at| {
-                            scrolled.set(at.offset[1]);
-                        }
-                    })
-                    .on_mount(settle)
-                    .child(
-                        col()
-                            .key("rows")
-                            .w_full()
-                            .px(SIDE)
-                            .pb(26.0)
-                            .children(ledger.headings().filter_map(|(id, heading)| {
-                                Some(section(
-                                    state,
-                                    page.reveal,
-                                    ledger,
-                                    (id, heading),
-                                    shown.heading(id),
-                                    under.get(&id)?,
-                                    room,
-                                ))
-                            }))
-                            .children((shown.lines() == 0).then(nothing)),
-                    ),
-            ),
+        col().child(bar::view(state, ledger, &all, &found)).child(
+            col()
+                .key("every-line")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_anchor()
+                .on_scroll_offset({
+                    let scrolled = state.find.scrolled();
+                    move |at| {
+                        scrolled.set(at.offset[1]);
+                    }
+                })
+                .on_mount(settle)
+                .child(
+                    col()
+                        .key("rows")
+                        .w_full()
+                        .px(SIDE)
+                        .pb(26.0)
+                        .children(ledger.headings().filter_map(|(id, heading)| {
+                            Some(section(
+                                state,
+                                page.reveal,
+                                ledger,
+                                (id, heading),
+                                shown.heading(id),
+                                under.get(&id)?,
+                                room,
+                            ))
+                        }))
+                        .children((shown.lines() == 0).then(nothing)),
+                ),
+        ),
     )
 }
 
@@ -155,7 +153,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(words::with_miles(words::lines(sub.lines), sub.miles))
+                    text(words::about(words::lines(sub.lines), sub))
                         .key("count")
                         .font(look::SMALL)
                         .color(ink)
@@ -163,7 +161,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                 ),
         )
         .child(
-            text(sub.money.to_string())
+            text(words::sum(sub))
                 .key("total")
                 .font(look::NAME)
                 .color(ink)

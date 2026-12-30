@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::ledger::{CheckError, Ledger};
 
 const APP: &str = "black-phoebe";
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {

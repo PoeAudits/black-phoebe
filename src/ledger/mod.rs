@@ -8,6 +8,7 @@ mod decimal;
 mod filter;
 mod heading;
 mod ids;
+mod mileage;
 mod money;
 mod paid;
 mod split;
@@ -19,6 +20,7 @@ pub use date::{Date, DateError, TypedDateError};
 pub use filter::{Filter, Join, Tagged, Wanted};
 pub use heading::{Colour, Drawing, Heading};
 pub use ids::{HeadingId, HouseId, LineId, TagId};
+pub use mileage::Mileage;
 pub use money::{Money, MoneyError};
 pub use paid::{Paid, Recipients, Rest, person};
 pub use split::{Share, Split};
@@ -94,6 +96,7 @@ pub enum Action {
     AddLine { line: Line, added: Date },
     EditLine(LineId, Line),
     DeleteLine(LineId),
+    RenamePayee { from: String, to: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +110,7 @@ pub enum Applied {
     LineAdded(LineId),
     LineEdited(LineId),
     LineDeleted(LineId),
+    PayeeRenamed { lines: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -117,6 +121,10 @@ pub enum ActionError {
     NoSuchTag(TagId),
     #[error("{0} is not in the book")]
     NoSuchLine(LineId),
+    #[error("no line in the book names {0}")]
+    NoSuchPayee(String),
+    #[error("a payee needs a name")]
+    BlankPayee,
     #[error("a line needs an amount that is not zero")]
     ZeroAmount,
     #[error(transparent)]
@@ -269,6 +277,10 @@ impl Ledger {
         self.lines.get(&id).map(Kept::day)
     }
 
+    pub fn day_added(&self, id: LineId) -> Option<Date> {
+        self.lines.get(&id).map(|kept| kept.added)
+    }
+
     pub fn lines<'a>(
         &'a self,
         filter: &Filter,
@@ -309,7 +321,8 @@ impl Ledger {
             return true;
         }
         let line = &kept.line;
-        let (amount, day) = (line.amount.to_string(), kept.day().to_string());
+        let amount = line.amount.to_string();
+        let day = line.date.map(|date| date.to_string()).unwrap_or_default();
         let ungrouped = amount.replace(',', "");
         let said = [&line.payee, &line.note, &amount, &ungrouped, &day]
             .into_iter()
@@ -342,6 +355,12 @@ impl Ledger {
             .collect()
     }
 
+    pub fn last_mileage(&self) -> Option<&Line> {
+        (self.lines.values().rev())
+            .map(|kept| &kept.line)
+            .find(|line| !Mileage::of(line.amount).is_none())
+    }
+
     pub fn paid(&self, filter: &Filter) -> Vec<Paid> {
         paid::by_person(self.entered(filter).map(|(_, kept)| &kept.line))
     }
@@ -354,7 +373,7 @@ impl Ledger {
         self.lines(filter)
             .filter_map(|(_, line)| match line.amount {
                 Amount::Money(money) if money.is_expense() => Some((money, line)),
-                Amount::Money(_) | Amount::Miles(_) => None,
+                Amount::Money(_) | Amount::Mileage(_) | Amount::Miles(_) => None,
             })
             .collect()
     }
@@ -411,6 +430,23 @@ impl Ledger {
                 self.lines.remove(&id).ok_or(ActionError::NoSuchLine(id))?;
                 Ok(Applied::LineDeleted(id))
             }
+            Action::RenamePayee { from, to } => {
+                let (who, to) = (person(&from), to.trim());
+                if who.is_empty() || blank(to) {
+                    return Err(ActionError::BlankPayee);
+                }
+                let mut lines = 0;
+                for kept in self.lines.values_mut() {
+                    if person(&kept.line.payee) == who {
+                        kept.line.payee = to.to_owned();
+                        lines += 1;
+                    }
+                }
+                match lines {
+                    0 => Err(ActionError::NoSuchPayee(from)),
+                    lines => Ok(Applied::PayeeRenamed { lines }),
+                }
+            }
         }
     }
 
@@ -434,7 +470,7 @@ impl Default for Ledger {
 
 impl Line {
     fn worth_keeping(self) -> Result<Line, ActionError> {
-        match self.amount.is_zero() {
+        match self.amount.is_nothing() {
             true => Err(ActionError::ZeroAmount),
             false => Ok(self.tidied()),
         }

@@ -5,6 +5,7 @@ use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
 
 use super::{
     Amount, Draft, HeadingId, HouseId, Kind, Line, LineDraft, LineDraftError, Miles, Money, TagId,
+    Unit,
 };
 use crate::ledger::{Action, Applied, Colour, Drawing, Heading, House, Ledger, Tag};
 
@@ -82,7 +83,7 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
         tags: BTreeSet::from([tag_id()]),
     };
     let draft = LineDraft::from_line(&line);
-    assert_eq!(draft.kind(), Kind::Miles);
+    assert_eq!(draft.kind(), Kind::Mileage(Unit::Miles));
     assert_eq!(draft.made(), Ok(line));
 }
 

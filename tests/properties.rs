@@ -45,6 +45,7 @@ fn sums(ledger: &Ledger, filter: &Filter) -> (i64, u64) {
         .lines(filter)
         .fold((0, 0), |(cents, tenths), (_, line)| match line.amount {
             Amount::Money(money) => (cents + money.cents(), tenths),
+            Amount::Mileage(_) => (cents, tenths),
             Amount::Miles(miles) => (cents, tenths + u64::from(miles.tenths())),
         })
 }
@@ -72,7 +73,7 @@ proptest! {
                     prop_assert_eq!(ledger.check(), Ok(()));
                     let changed = before != ledger;
                     match applied {
-                        Applied::HeadingEdited(_) | Applied::TagEdited(_) | Applied::LineEdited(_) => {}
+                        Applied::HeadingEdited(_) | Applied::TagEdited(_) | Applied::LineEdited(_) | Applied::PayeeRenamed { .. } => {}
                         _ => prop_assert!(changed),
                     }
                 }
@@ -104,6 +105,7 @@ proptest! {
         let mut ledger = Ledger::default();
         for step in &steps {
             let action = step.action(&ledger);
+            let before = ledger.clone();
             let Ok(applied) = ledger.apply(action.clone()) else { continue };
             match (action, applied) {
                 (Action::AddHouse(house), Applied::HouseAdded(id)) => {
@@ -143,6 +145,19 @@ proptest! {
                 (Action::DeleteLine(asked), Applied::LineDeleted(id)) => {
                     prop_assert_eq!(asked, id);
                     prop_assert_eq!(stored_line(&ledger, id), None);
+                }
+                (Action::RenamePayee { from, to }, Applied::PayeeRenamed { lines }) => {
+                    let (from, to) = (Filter::payee(&from), to.trim());
+                    let was = before.lines(&from).count();
+                    prop_assert!(lines > 0);
+                    prop_assert_eq!(lines, was);
+                    for (id, line) in before.lines(&Filter::default()) {
+                        let payee = match before.lines(&from).any(|(renamed, _)| renamed == id) {
+                            true => to.to_owned(),
+                            false => line.payee.clone(),
+                        };
+                        prop_assert_eq!(stored_line(&ledger, id), Some(Line { payee, ..line.clone() }));
+                    }
                 }
                 (action, applied) => prop_assert!(false, "{action:?} gave {applied:?}"),
             }
@@ -229,7 +244,7 @@ proptest! {
             prop_assert_eq!(line_ids(&ledger), left);
             let cents = match gone.amount {
                 Amount::Money(money) => money.cents(),
-                Amount::Miles(_) => 0,
+                Amount::Mileage(_) | Amount::Miles(_) => 0,
             };
             for filter in [Filter::default(), Filter::house(gone.house)] {
                 let (was, now) = (before.totals(&filter), ledger.totals(&filter));
@@ -267,7 +282,7 @@ proptest! {
             for filter in houses.chain([everything]) {
                 let (now, was) = (ledger.totals(&filter), before.totals(&filter));
                 prop_assert_eq!(now.basis(), was.basis());
-                prop_assert_eq!(now.miles(), was.miles());
+                prop_assert_eq!(now.mileage(), was.mileage());
                 prop_assert_eq!(now.lines(), was.lines());
                 for (heading, _) in before.headings() {
                     prop_assert_eq!(now.heading(heading).money, was.heading(heading).money);
@@ -332,20 +347,25 @@ proptest! {
             let totals = ledger.totals(&filter);
             let (cents, tenths) = sums(&ledger, &filter);
             prop_assert_eq!(totals.basis().cents(), cents);
-            prop_assert_eq!(u64::from(totals.miles().tenths()), tenths.min(u64::from(u32::MAX)));
+            prop_assert_eq!(u64::from(totals.mileage().miles.tenths()), tenths.min(u64::from(u32::MAX)));
             prop_assert_eq!(totals.lines(), ledger.lines(&filter).count());
             for (heading, _) in ledger.headings() {
                 let lines: Vec<_> = ledger.lines(&filter).filter(|(_, line)| line.heading == heading).collect();
                 let money = lines.iter().filter_map(|(_, l)| match l.amount {
                     Amount::Money(money) => Some(money.cents()),
-                    Amount::Miles(_) => None,
+                    Amount::Mileage(_) | Amount::Miles(_) => None,
+                }).sum::<i64>();
+                let mileage = lines.iter().filter_map(|(_, l)| match l.amount {
+                    Amount::Mileage(money) => Some(money.cents()),
+                    Amount::Money(_) | Amount::Miles(_) => None,
                 }).sum::<i64>();
                 let miles = lines.iter().filter_map(|(_, l)| match l.amount {
                     Amount::Miles(miles) => Some(miles),
-                    Amount::Money(_) => None,
+                    Amount::Money(_) | Amount::Mileage(_) => None,
                 }).sum::<Miles>();
                 prop_assert_eq!(totals.heading(heading).money.cents(), money);
-                prop_assert_eq!(totals.heading(heading).miles, miles);
+                prop_assert_eq!(totals.heading(heading).mileage.money.cents(), mileage);
+                prop_assert_eq!(totals.heading(heading).mileage.miles, miles);
                 prop_assert_eq!(totals.heading(heading).lines, lines.len());
             }
         }
@@ -431,7 +451,7 @@ proptest! {
                 amount.replace([',', '$'], ""),
                 amount,
             ];
-            let day = ledger.day(id).map(|day| day.to_string());
+            let day = line.date.map(|day| day.to_string());
             for words in forms.into_iter().chain(heading).chain(tags).chain(day) {
                 let found = shown(&ledger, &Filter { words: words.clone(), ..Filter::default() });
                 prop_assert!(found.contains(&id), "{words:?} does not find {line:?}");
@@ -631,7 +651,7 @@ fn a_reopened_store_holds_every_change() {
         Ok(())
     });
     assert!(outcome.is_ok(), "{outcome:?}");
-    assert_eq!(made.borrow().len(), 9, "{made:?}");
+    assert_eq!(made.borrow().len(), 10, "{made:?}");
 }
 
 fn kind(applied: &Applied) -> &'static str {
@@ -645,5 +665,6 @@ fn kind(applied: &Applied) -> &'static str {
         Applied::LineAdded(_) => "line added",
         Applied::LineEdited(_) => "line edited",
         Applied::LineDeleted(_) => "line deleted",
+        Applied::PayeeRenamed { .. } => "payee renamed",
     }
 }

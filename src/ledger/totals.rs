@@ -1,12 +1,18 @@
 use std::collections::BTreeMap;
 
-use super::{Amount, HeadingId, Line, Miles, Money, Split};
+use super::{Amount, HeadingId, Line, Mileage, Money, Split};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Subtotal {
     pub money: Money,
-    pub miles: Miles,
+    pub mileage: Mileage,
     pub lines: usize,
+}
+
+impl Subtotal {
+    pub fn is_all_mileage(self) -> bool {
+        self.lines > 0 && self.mileage.lines == self.lines
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,9 +32,9 @@ impl Totals {
     fn add(&mut self, heading: HeadingId, amount: Amount) {
         let slot = self.by_heading.entry(heading).or_default();
         slot.lines += 1;
-        match amount {
-            Amount::Money(money) => slot.money = slot.money + money,
-            Amount::Miles(miles) => slot.miles = slot.miles + miles,
+        slot.mileage = slot.mileage + Mileage::of(amount);
+        if let Amount::Money(money) = amount {
+            slot.money = slot.money + money;
         }
     }
 
@@ -44,8 +50,16 @@ impl Totals {
         Split::of(self.by_heading.values().map(|sub| sub.money))
     }
 
-    pub fn miles(&self) -> Miles {
-        self.by_heading.values().map(|sub| sub.miles).sum()
+    pub fn mileage(&self) -> Mileage {
+        self.by_heading.values().map(|sub| sub.mileage).sum()
+    }
+
+    pub fn whole(&self) -> Subtotal {
+        Subtotal {
+            money: self.basis(),
+            mileage: self.mileage(),
+            lines: self.lines(),
+        }
     }
 
     pub fn lines(&self) -> usize {

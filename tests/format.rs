@@ -1,7 +1,7 @@
 use black_phoebe::format::{self, DecodeError};
 use black_phoebe::ledger::{CheckError, Filter};
 
-const BOOK: &str = r#"{"app": "black-phoebe", "version": 2,"ledger": {
+const BOOK: &str = r#"{"app": "black-phoebe", "version": 3,"ledger": {
     "next_id": 6,
     "headings": {"1": {"name": "Labor", "colour": "red", "drawing": "hammer"}},
     "tags": {"4": {"name": "Undecided", "colour": "yellow"}, "5": {"name": "Shared", "colour": "pink"}},
@@ -47,14 +47,14 @@ fn each_kind_of_bad_file_has_its_own_error() {
         Some(DecodeError::NoVersion)
     ));
     assert!(matches!(
-        decode(&BOOK.replace("\"version\": 2", "\"version\": 0")),
+        decode(&BOOK.replace("\"version\": 3", "\"version\": 0")),
         Some(DecodeError::UnknownVersion(0))
     ));
     assert!(matches!(
-        decode(&BOOK.replace("\"version\": 2", "\"version\": 3")),
+        decode(&BOOK.replace("\"version\": 3", "\"version\": 4")),
         Some(DecodeError::NewerVersion {
-            found: 3,
-            supported: 2
+            found: 4,
+            supported: 3
         })
     ));
     assert!(matches!(

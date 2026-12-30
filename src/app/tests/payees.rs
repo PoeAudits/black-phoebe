@@ -172,3 +172,63 @@ fn the_whole_house_title_is_never_cut_short() {
         }
     }
 }
+
+fn payee_form(rt: &Runtime<State>) -> &Form<PayeeDraft> {
+    match &rt.state.page {
+        Page::Payee(form) => form,
+        _ => panic!("not on the name form"),
+    }
+}
+
+fn with_marco_twice() -> (Runtime<State>, HouseId) {
+    let (mut rt, house, made) = bare_book(&["Repairs"]);
+    add_money(&mut rt, house, made[0], "Marco Bell", 5_000);
+    add_money(&mut rt, house, made[0], "Hilltop", 10_000);
+    add_money(&mut rt, house, made[0], "marco", 20_000);
+    add_money(&mut rt, house, made[0], "Marco", 30_000);
+    (rt, house)
+}
+
+fn names(rt: &Runtime<State>) -> Vec<String> {
+    lines(rt).into_iter().map(|line| line.payee).collect()
+}
+
+#[test]
+fn pressing_a_payee_joins_it_with_a_name_already_in_the_book() {
+    let (mut rt, house) = with_marco_twice();
+    tap(&mut rt, "payee/1");
+    assert_eq!(payee_form(&rt).draft.name.text, "Marco");
+    worded(&rt, "This changes 2 lines in 1 house.");
+    assert!(rt.find("joining").is_none());
+    tap(&mut rt, "alike/0");
+    assert_eq!(payee_form(&rt).draft.name.text, "Marco Bell");
+    assert!(rt.find("joining").is_some());
+    tap(&mut rt, "save-payee");
+    assert_eq!(open_book(&rt), (house, None));
+    assert!(shows_words(&rt, "Marco is now Marco Bell, on 2 lines."));
+    assert_eq!(
+        names(&rt),
+        ["Marco Bell", "Hilltop", "Marco Bell", "Marco Bell"]
+    );
+}
+
+#[test]
+fn a_blank_name_is_not_saved_and_a_changed_one_is_asked_about() {
+    let (mut rt, _) = with_marco_twice();
+    let before = names(&rt);
+    tap(&mut rt, "payee/1");
+    rt.update(|s, _| s.edit(|draft: &mut PayeeDraft| draft.name.replace_text(" ")));
+    tap(&mut rt, "save-payee");
+    worded(&rt, words::NAME_THE_PAYEE);
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "leave-discard");
+    assert_eq!(names(&rt), before);
+}
+
+#[test]
+fn a_payee_is_edited_from_the_full_list_too() {
+    let mut rt = scene("book-many-all");
+    tap(&mut rt, "all-payee/2");
+    payee_form(&rt);
+}

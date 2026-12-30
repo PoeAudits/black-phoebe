@@ -32,14 +32,13 @@ impl Width {
         match self {
             Width::Panel { .. } => Look {
                 side: 14.0,
-                payee_w: 128.0,
+                payee_w: 160.0,
                 date_w: 80.0,
                 amount_w: 96.0,
                 gap: 12.0,
                 payee: look::SMALL_STRONG,
                 note: look::SMALL_NOTE,
                 date: look::DETAIL,
-                added: look::TINY,
                 amount: look::ROW,
                 tag: 13.0,
                 widest_tag: 150.0,
@@ -56,7 +55,6 @@ impl Width {
                 payee: look::STRONG,
                 note: look::NOTE,
                 date: look::SMALL,
-                added: look::TINY,
                 amount: look::LINE_AMOUNT,
                 tag: 15.0,
                 widest_tag: 200.0,
@@ -77,7 +75,6 @@ struct Look {
     payee: TextStyle,
     note: TextStyle,
     date: TextStyle,
-    added: TextStyle,
     amount: TextStyle,
     tag: f32,
     widest_tag: f32,
@@ -126,8 +123,15 @@ pub(super) fn view(entry: Entry) -> El {
             true => INK_3.color(),
             false => INK.color(),
         })
-        .w(look.payee_w)
         .truncate();
+    let who = match width {
+        Width::Panel { .. } if line.note.is_empty() => who.grow(1.0).min_w(0.0),
+        Width::Panel { .. } | Width::Page => who.w(look.payee_w),
+    };
+    let day = match (line.date, width) {
+        (None, Width::Panel { .. }) => None,
+        (date, _) => Some(date),
+    };
     let note = (!line.note.is_empty()).then(|| {
         text(line.note.split_whitespace().collect::<Vec<_>>().join(" "))
             .key("note")
@@ -153,7 +157,11 @@ pub(super) fn view(entry: Entry) -> El {
         marks(
             &tags,
             &look,
-            room - 2.0 * (look.side + look.gap) - before - look.date_w - amount_width(line, &look),
+            room - 2.0 * look.side
+                - look.gap
+                - day.map_or(0.0, |_| look.date_w + look.gap)
+                - before
+                - amount_width(line, &look),
         )
     });
     let about = match width {
@@ -168,7 +176,7 @@ pub(super) fn view(entry: Entry) -> El {
                         .gap(look.gap)
                         .center_y()
                         .child(who)
-                        .child(row().grow(1.0).min_w(0.0).children(note)),
+                        .children(note.map(|note| row().grow(1.0).min_w(0.0).child(note))),
                 )
                 .children(marks),
         ],
@@ -224,23 +232,14 @@ pub(super) fn view(entry: Entry) -> El {
         .radius(12.0)
         .children(disc)
         .children(about)
-        .child(
-            col()
-                .w(look.date_w)
-                .items_end()
-                .children(line.date.is_none().then(|| {
-                    text("Added")
-                        .key("added")
-                        .font(look.added)
-                        .color(INK_3.color())
-                }))
-                .children(ledger.day(id).map(|d| {
-                    text(d.to_string())
-                        .key("date")
-                        .font(look.date)
-                        .color(INK_3.color())
-                })),
-        )
+        .children(day.map(|date| {
+            col().w(look.date_w).items_end().children(date.map(|date| {
+                text(date.to_string())
+                    .key("date")
+                    .font(look.date)
+                    .color(INK_3.color())
+            }))
+        }))
         .child(
             row()
                 .min_w(look.amount_w)
@@ -288,7 +287,7 @@ fn marks(tags: &[&Tag], look: &Look, room: f32) -> El {
 fn amount_width(line: &Line, look: &Look) -> f32 {
     let (figure, _) = rune::text::measure(&line.amount.to_string(), &[], look.amount, None);
     let car = match line.amount {
-        Amount::Miles(_) => CAR + CAR_GAP,
+        Amount::Mileage(_) | Amount::Miles(_) => CAR + CAR_GAP,
         Amount::Money(_) => 0.0,
     };
     (figure.ceil() + car).max(look.amount_w)
@@ -300,12 +299,16 @@ pub(super) fn rule() -> El {
 
 fn amount(line: &Line, heading: Option<&Heading>, font: TextStyle) -> El {
     match line.amount {
-        Amount::Miles(miles) => row()
+        Amount::Mileage(_) | Amount::Miles(_) => row()
             .key("amount")
             .gap(CAR_GAP)
             .center_y()
             .child(art::icon(Icon::Car, INK_3.color()).size(CAR, CAR))
-            .child(text(miles.to_string()).font(font).color(INK_3.color())),
+            .child(
+                text(line.amount.to_string())
+                    .font(font)
+                    .color(INK_3.color()),
+            ),
         Amount::Money(money) if money.is_credit() => text(money.to_string())
             .key("amount")
             .font(font)

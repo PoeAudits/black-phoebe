@@ -551,13 +551,14 @@ fn save_is_in_reach_on_every_line_form_in_the_smallest_window() {
 }
 
 #[test]
-fn the_last_field_is_reached_above_save_with_every_tag_shown() {
-    let mut rt = scene_at("tags-open", (1180.0, 760.0));
-    let [x, y, w, h] = rect(&rt, "fields");
-    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
-    settle(&mut rt);
-    let [_, last, _, tall] = rect(&rt, "edit-tags");
-    assert!(last >= y && last + tall <= y + h);
+fn every_tag_shows_without_scrolling_in_the_smallest_window() {
+    let mut rt = scene_at("tags-few", (1180.0, 760.0));
+    for id in every_tag(&rt) {
+        let [_, y, _, h] = rect(&rt, &words::key("tag", id));
+        assert!(y + h <= 760.0, "{id} ends at {}", y + h);
+    }
+    let [_, y, _, h] = rect(&rt, "new-tag");
+    assert!(y + h <= 760.0);
     tap(&mut rt, "edit-tags");
     assert!(matches!(rt.state.page, Page::Tags));
 }

@@ -42,38 +42,17 @@ fn a_changed_tag_is_an_unsaved_change_to_the_line() {
 }
 
 #[test]
-fn every_tag_shows_at_once_when_the_line_has_one_that_would_be_hidden() {
-    let rt = adding_a_line();
-    assert!(rt.find("more-tags").is_some());
-    let last = tag_named(&rt, "Shared");
-    assert!(rt.find(&words::key("tag", last)).is_none());
-    let (rt, _) = opened_line("Half year");
-    assert!(rt.find("more-tags").is_none());
-    assert!(rt.find(&words::key("tag", last)).is_some());
-}
-
-#[test]
-fn the_opened_tag_row_closes_again_unless_that_would_hide_a_chosen_tag() {
-    let mut rt = scene_at("find-untouched", (1180.0, 760.0));
-    let first = words::key("find-tag", tag_named(&rt, "Undecided"));
-    let last = words::key("find-tag", tag_named(&rt, "Shared"));
-    let closed = rect(&rt, "find-tags")[3];
-    assert!(rt.find("find-fewer-tags").is_none());
-    tap(&mut rt, "find-more-tags");
-    settle(&mut rt);
-    assert!(rt.find("find-more-tags").is_none());
-    assert!(rect(&rt, "find-tags")[3] > closed);
-    tap(&mut rt, &last);
-    assert!(rt.find("find-fewer-tags").is_none());
-    assert!(rt.find("find-more-tags").is_none());
-    tap(&mut rt, &last);
-    tap(&mut rt, &first);
-    tap(&mut rt, "find-fewer-tags");
-    settle(&mut rt);
-    assert!(rt.find("find-more-tags").is_some());
-    assert!(rt.find(&last).is_none());
-    assert!(rt.find(&first).is_some());
-    assert_eq!(rect(&rt, "find-tags")[3], closed);
+fn every_tag_can_be_pressed_when_adding_a_line_and_when_finding_lines() {
+    let mut rt = adding_a_line();
+    for id in every_tag(&rt) {
+        tap(&mut rt, &words::key("tag", id));
+    }
+    let all = every_tag(&rt).into_iter().collect();
+    assert_eq!(line_form(&rt).draft.tags, all);
+    let rt = scene_at("find-untouched", (1180.0, 760.0));
+    for id in every_tag(&rt) {
+        assert!(rt.find(&words::key("find-tag", id)).is_some(), "{id}");
+    }
 }
 
 #[test]
@@ -81,7 +60,6 @@ fn a_new_tag_goes_on_the_line_and_keeps_everything_typed() {
     let mut rt = adding_a_line();
     type_into(&mut rt, "payee", "Hilltop");
     type_into(&mut rt, "note", "Nails");
-    tap(&mut rt, "more-tags");
     tap(&mut rt, "new-tag");
     type_into(&mut rt, "tag-name", " Garage ");
     tap(&mut rt, "save-tag");
@@ -96,7 +74,6 @@ fn a_new_tag_goes_on_the_line_and_keeps_everything_typed() {
 #[test]
 fn a_blank_or_repeated_tag_name_keeps_the_page_and_says_why() {
     let mut rt = adding_a_line();
-    tap(&mut rt, "more-tags");
     tap(&mut rt, "new-tag");
     tap(&mut rt, "save-tag");
     assert!(shows_words(&rt, "Give the tag a name."));
@@ -127,7 +104,6 @@ fn deleting_a_tag_asks_with_its_count_and_takes_it_off_the_line_being_written() 
     let mut rt = adding_a_line();
     let id = tag_named(&rt, "Undecided");
     tap(&mut rt, &words::key("tag", id));
-    tap(&mut rt, "more-tags");
     tap(&mut rt, "edit-tags");
     tap(&mut rt, &words::key("edit-tag", id));
     let tagged = lines(&rt).iter().filter(|l| l.tags.contains(&id)).count();
