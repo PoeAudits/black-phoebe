@@ -14,8 +14,7 @@ const LIP: f32 = 10.0;
 const NUMBERED: f32 = 30.0;
 const SHARED: f32 = 120.0;
 
-pub(super) fn view(cx: &Cx<State>, groups: &[Group], open: Option<&Part>) -> El {
-    let many = groups.len() > SHOWN + 1;
+pub(super) fn view(cx: &Cx<State>, groups: &[Group], many: bool, open: Option<&Part>) -> El {
     let (top, rest) = groups.split_at(if many { SHOWN } else { groups.len() });
     let others = Others::of(rest.iter().map(|group| &group.paid));
     let split = Split::of(groups.iter().map(|group| group.paid.money()));

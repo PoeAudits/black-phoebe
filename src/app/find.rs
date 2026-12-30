@@ -60,9 +60,10 @@ impl Find {
         let mut lines: Vec<(LineId, &Line)> = ledger.lines(&filter).collect();
         let mut kept_others = false;
         if let Hand::Highlighting { kept, .. } = &self.hand {
-            let matching: BTreeSet<LineId> = lines.iter().map(|(id, _)| *id).collect();
-            kept_others = !kept.is_subset(&matching);
+            let still = lines.iter().filter(|(id, _)| kept.contains(id)).count();
+            kept_others = still < kept.len();
             if kept_others {
+                let matching: BTreeSet<LineId> = lines.iter().map(|(id, _)| *id).collect();
                 lines = ledger
                     .lines(&Filter::house(house))
                     .filter(|(id, _)| matching.contains(id) || kept.contains(id))
@@ -123,17 +124,17 @@ impl Find {
     }
 
     pub(super) fn want(&mut self, tag: TagId, wanted: Wanted) {
-        if let Some((join, tags)) = self.chosen() {
-            let mut tags = tags.clone();
+        if let Tagged::Chosen { tags, .. } = &mut self.tagged {
             tags.insert(tag, wanted);
-            self.show_tagged(Tagged::chosen(join, tags));
         }
+        self.searched();
     }
 
     pub(super) fn join(&mut self, by: Join) {
-        if let Some((_, tags)) = self.chosen() {
-            self.show_tagged(Tagged::chosen(by, tags.clone()));
+        if let Tagged::Chosen { join, .. } = &mut self.tagged {
+            *join = by;
         }
+        self.searched();
     }
 
     fn show_tagged(&mut self, tagged: Tagged) {

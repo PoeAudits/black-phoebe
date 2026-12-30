@@ -77,7 +77,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
             .color(INK_2.color()),
         [only] => single::view(cx, &ledger.payments(&filter), open, only),
         _ if all => every::view(&groups),
-        _ => chart::view(cx, &groups, open),
+        _ => chart::view(cx, &groups, many, open),
     };
     col()
         .key("who-got-paid")
