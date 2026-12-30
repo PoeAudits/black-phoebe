@@ -157,7 +157,11 @@ impl Page {
                 } => Ok(line),
                 form => Err(Page::Tag(Box::new(form))),
             },
-            page => Err(page),
+            page @ (Page::Houses
+            | Page::AddHouse(_)
+            | Page::Book(_)
+            | Page::Lines(_)
+            | Page::Line(_)) => Err(page),
         }
     }
 }
