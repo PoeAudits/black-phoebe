@@ -40,7 +40,9 @@ fn grouped_by_thousands(whole: &str) -> bool {
     match whole.split_once(',') {
         None => true,
         Some((first, rest)) => {
-            (1..=3).contains(&first.len()) && rest.split(',').all(|group| group.len() == 3)
+            (1..=3).contains(&first.len())
+                && !first.starts_with('0')
+                && rest.split(',').all(|group| group.len() == 3)
         }
     }
 }

@@ -513,6 +513,11 @@ fn a_comma_is_read_only_where_it_marks_thousands() {
     }
     assert_eq!(Miles::parse("1,250.5"), Ok(Miles::from_tenths(12_505)));
     assert_eq!(Miles::parse("12,5"), Err(MilesError::MisplacedComma));
+    assert_eq!(Miles::parse("0,250"), Err(MilesError::MisplacedComma));
+    assert_eq!(
+        Money::parse("0,250"),
+        Err(MoneyError::MisplacedComma("0,250".to_owned()))
+    );
 }
 
 #[test]
