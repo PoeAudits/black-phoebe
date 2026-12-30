@@ -29,7 +29,19 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
     let lines: usize = groups.iter().map(|group| group.paid.lines).sum();
     let many = groups.len() > SHOWN + 1;
     let all = many && page.payees == Payees::All;
-    let title = open.map_or("The whole house", |part| &part.heading.name);
+    let title = text(open.map_or("The whole house", |part| &part.heading.name))
+        .key("payees-title")
+        .font(look::NAME)
+        .color(INK.color())
+        .max_lines(1);
+    let title = match open {
+        None => title,
+        Some(part) => row()
+            .gap(12.0)
+            .center_y()
+            .child(parts::colour_mark(part.heading.colour))
+            .child(title),
+    };
     let button = many.then(|| match all {
         true => switch("payees-back", "Back to the chart", Payees::Chart),
         false => switch(
@@ -48,19 +60,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
                 .grow(1.0)
                 .gap(6.0)
                 .child(parts::eyebrow("Who got paid"))
-                .child(
-                    row()
-                        .gap(12.0)
-                        .center_y()
-                        .children(open.map(|part| parts::colour_mark(part.heading.colour)))
-                        .child(
-                            text(title)
-                                .key("payees-title")
-                                .font(look::NAME)
-                                .color(INK.color())
-                                .max_lines(1),
-                        ),
-                ),
+                .child(title),
         )
         .child(
             row()

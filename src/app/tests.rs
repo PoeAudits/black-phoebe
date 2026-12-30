@@ -2718,3 +2718,15 @@ fn a_book_from_a_newer_app_says_to_update() {
     assert!(said.contains("newer Black Phoebe"), "{said}");
     assert!(said.contains("Update Black Phoebe"), "{said}");
 }
+
+#[test]
+fn the_payees_title_and_count_never_overlap() {
+    for scene in ["book-many", "book-many-all", "book-many-materials"] {
+        for size in [(1180.0, 760.0), (1240.0, 800.0), (1440.0, 900.0)] {
+            let rt = scene_at(scene, size);
+            let [x, y, w, h] = rect(&rt, "payees-title");
+            let [cx, cy, _, _] = rect(&rt, "payees-count");
+            assert!(x + w <= cx || y + h <= cy, "{scene} at {size:?}");
+        }
+    }
+}
