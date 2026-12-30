@@ -20,7 +20,7 @@ pub use filter::{Filter, Join, Tagged, Wanted};
 pub use heading::{Colour, Drawing, Heading};
 pub use ids::{HeadingId, HouseId, LineId, TagId};
 pub use money::{Money, MoneyError};
-pub use paid::{Others, Paid, person};
+pub use paid::{Paid, Recipients, Rest, person};
 pub use split::{Share, Split};
 pub use tag::Tag;
 pub use totals::{Subtotal, Totals};
@@ -346,10 +346,14 @@ impl Ledger {
         paid::by_person(self.entered(filter).map(|(_, kept)| &kept.line))
     }
 
+    pub fn recipients(&self, filter: &Filter, room: usize) -> Recipients {
+        Recipients::of(self.paid(filter), room)
+    }
+
     pub fn payments(&self, filter: &Filter) -> Vec<(Money, &Line)> {
         self.lines(filter)
             .filter_map(|(_, line)| match line.amount {
-                Amount::Money(money) if money.cents() > 0 => Some((money, line)),
+                Amount::Money(money) if money.is_expense() => Some((money, line)),
                 Amount::Money(_) | Amount::Miles(_) => None,
             })
             .collect()

@@ -2,17 +2,15 @@ use rune::{El, ScrollSpec, col, el, row, text};
 
 use super::super::super::words::{self, shown_name};
 use super::{Group, amount, detail, swatch};
-use crate::ledger::Split;
 use crate::look::{self, INK};
 
 const TALLEST: f32 = 288.0;
 
 pub(super) fn view(groups: &[Group]) -> El {
-    let split = Split::of(groups.iter().map(|group| group.paid.money()));
     let rows = groups.iter().enumerate().map(|(at, group)| {
         let name = shown_name(&group.paid.name);
-        let money = group.paid.money();
-        let share = split.share(money);
+        let money = group.paid.net();
+        let share = group.share;
         row()
             .key(format!("all-payee/{}", at + 1))
             .label(format!("{name}, {money}"))

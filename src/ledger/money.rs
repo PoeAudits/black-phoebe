@@ -72,6 +72,10 @@ impl Money {
         self.0 < 0
     }
 
+    pub fn is_expense(self) -> bool {
+        self.0 > 0
+    }
+
     pub fn dollars(self) -> u64 {
         self.0.unsigned_abs() / 100
     }

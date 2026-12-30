@@ -5,8 +5,8 @@ use proptest::{prop_assert, prop_assert_eq, proptest};
 
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
-    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Others,
-    Paid, Split, Tag, TagId, TypedDateError, person,
+    Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Paid,
+    Rest, Split, Tag, TagId, TypedDateError, person,
 };
 
 fn four_digit_year_date() -> impl Strategy<Value = Date> {
@@ -547,25 +547,45 @@ fn shares_are_of_what_was_paid_and_credits_take_none() {
 }
 
 #[test]
-fn others_keep_what_was_paid_apart_from_what_came_back() {
+fn the_rest_keep_what_was_paid_apart_from_what_came_back() {
     let mut ledger = Ledger::default();
     let house = add_house(&mut ledger, "15 Willow Lane");
     let labor = add_heading(&mut ledger, "Labor");
-    for (payee, cents) in [("Ana", 100), ("Ben", -200), ("Ben", 50)] {
+    for (payee, cents) in [("Top", 900), ("Ana", 100), ("Ben", -200), ("Ben", 50)] {
         add_line(
             &mut ledger,
             line(house, labor, Amount::Money(money(cents)), payee),
         );
     }
     assert_eq!(
-        Others::of(&ledger.paid(&Filter::house(house))),
-        Others {
+        ledger.recipients(&Filter::house(house), 1).rest,
+        Some(Rest {
             people: 2,
             lines: 3,
-            paid: money(100),
-            credit: money(-150),
-        }
+            net_paid: money(100),
+            net_credit: money(-150),
+        })
     );
+}
+
+#[test]
+fn one_recipient_too_many_is_shown_and_two_become_the_rest() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    let filter = Filter::house(house);
+    let mut found = Vec::new();
+    for (payee, cents) in [("Ana", 400), ("Ben", 300), ("Cy", 200), ("Di", 100)] {
+        add_line(
+            &mut ledger,
+            line(house, labor, Amount::Money(money(cents)), payee),
+        );
+        let who = ledger.recipients(&filter, 2);
+        assert_eq!(who.lines, who.people.len());
+        assert_eq!(who.split.whole(), ledger.totals(&filter).basis());
+        found.push((who.shown, who.rest.map(|rest| rest.people)));
+    }
+    assert_eq!(found, [(1, None), (2, None), (3, None), (2, Some(2))]);
 }
 
 #[test]
@@ -669,10 +689,10 @@ proptest! {
                 Amount::Miles(_) => None,
             })
             .collect();
-        prop_assert_eq!(paid.iter().map(Paid::money).sum::<Money>(), ledger.totals(&filter).basis());
+        prop_assert_eq!(paid.iter().map(Paid::net).sum::<Money>(), ledger.totals(&filter).basis());
         prop_assert_eq!(paid.iter().map(|p| p.lines).sum::<usize>(), money_lines.len());
         for pair in paid.windows(2) {
-            prop_assert!(pair[0].money().cents() >= pair[1].money().cents());
+            prop_assert!(pair[0].net().cents() >= pair[1].net().cents());
             prop_assert!(pair[0].person != pair[1].person);
         }
         for a in &paid {

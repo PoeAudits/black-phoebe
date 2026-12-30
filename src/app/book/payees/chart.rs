@@ -4,8 +4,8 @@ use super::super::super::page::Payees;
 use super::super::super::state::State;
 use super::super::super::words::{self, shown_name};
 use super::super::{Part, widths};
-use super::{Group, SHOWN, amount, counted, detail, hatch, room, strip, swatch};
-use crate::ledger::{Money, Others, Split};
+use super::{Group, amount, counted, detail, hatch, room, strip, swatch};
+use crate::ledger::{Money, Recipients, Rest};
 use crate::look::{self, INK, INK_3, OUTLINE, PAPER, SAND, Srgb};
 
 const ROW: f32 = 48.0;
@@ -14,20 +14,18 @@ const LIP: f32 = 10.0;
 const NUMBERED: f32 = 30.0;
 const SHARED: f32 = 120.0;
 
-pub(super) fn view(cx: &Cx<State>, groups: &[Group], many: bool, open: Option<&Part>) -> El {
-    let (top, rest) = groups.split_at(if many { SHOWN } else { groups.len() });
-    let others = Others::of(rest.iter().map(|group| &group.paid));
-    let split = Split::of(groups.iter().map(|group| group.paid.money()));
+pub(super) fn view(cx: &Cx<State>, who: &Recipients, groups: &[Group], open: Option<&Part>) -> El {
+    let top = &groups[..who.shown];
     let base = open.map_or(INK_3, |part| look::heading(part.heading.colour));
     let paying = &top[..top
         .iter()
-        .take_while(|group| group.paid.money().cents() > 0)
+        .take_while(|group| !group.share.is_none())
         .count()];
-    let with_others = others.paid.cents() > 0;
+    let rest_paid = (who.rest.map(|rest| rest.net_paid)).filter(|paid| paid.is_expense());
     let drawn: Vec<Money> = paying
         .iter()
-        .map(|group| group.paid.money())
-        .chain(with_others.then_some(others.paid))
+        .map(|group| group.paid.net())
+        .chain(rest_paid)
         .collect();
     let sizes = widths(&drawn, room(cx, "payee-strip"), 10.0);
     let mut blocks: Vec<El> = paying
@@ -42,7 +40,7 @@ pub(super) fn view(cx: &Cx<State>, groups: &[Group], many: bool, open: Option<&P
                     .color(ink)
             });
             let share = (width >= SHARED).then(|| {
-                text(words::percent(split.share(group.paid.money())))
+                text(words::percent(group.share))
                     .font(look::DETAIL_STRONG)
                     .color(ink)
             });
@@ -56,7 +54,7 @@ pub(super) fn view(cx: &Cx<State>, groups: &[Group], many: bool, open: Option<&P
             block(format!("payee-block/{}", at + 1), at == 0, face, lip).w(width)
         })
         .collect();
-    if with_others {
+    if rest_paid.is_some() {
         let lip = el().fill(INK.alpha(0.22));
         let face = hatch(base, open.is_some());
         blocks.push(block("payee-block/rest".to_owned(), blocks.is_empty(), face, lip).grow(1.0));
@@ -71,14 +69,14 @@ pub(super) fn view(cx: &Cx<State>, groups: &[Group], many: bool, open: Option<&P
                     .w_full()
                     .justify_between()
                     .child(detail("$0"))
-                    .child(detail(words::short(split.whole()))),
+                    .child(detail(words::short(who.split.whole()))),
             )
     });
     let legend = top
         .iter()
         .enumerate()
         .map(|(at, group)| legend_row(at + 1, at < paying.len(), group))
-        .chain(many.then(|| everyone_else(hatch(base, open.is_some()), others)));
+        .chain((who.rest).map(|rest| everyone_else(hatch(base, open.is_some()), rest)));
     col().w_full().gap(12.0).children(bar).child(
         el().key("payee-legend")
             .w_full()
@@ -123,7 +121,7 @@ fn legend_line(key: String, swatch: El, name: El, about: String, amounts: El) ->
 
 fn legend_row(at: usize, drawn: bool, group: &Group) -> El {
     let name = shown_name(&group.paid.name);
-    let money = group.paid.money();
+    let money = group.paid.net();
     let (number, fill, ink): (_, Srgb, _) = match drawn {
         true => (Some(at), group.fill, look::on(group.fill, group.ink)),
         false => (None, PAPER, INK),
@@ -138,15 +136,15 @@ fn legend_row(at: usize, drawn: bool, group: &Group) -> El {
     .label(format!("{name}, {money}"))
 }
 
-fn everyone_else(fill: El, others: Others) -> El {
-    let amounts = match (others.paid.cents() > 0, others.credit.is_credit()) {
-        (true, true) => col().items_end().child(amount(others.paid)).child(
-            detail(others.credit.to_string())
+fn everyone_else(fill: El, rest: Rest) -> El {
+    let amounts = match (rest.net_paid.is_expense(), rest.net_credit.is_credit()) {
+        (true, true) => col().items_end().child(amount(rest.net_paid)).child(
+            detail(rest.net_credit.to_string())
                 .key("rest-credit")
                 .color(look::CREDIT.color()),
         ),
-        (false, true) => amount(others.credit),
-        (_, false) => amount(others.paid),
+        (false, true) => amount(rest.net_credit),
+        (_, false) => amount(rest.net_paid),
     };
     legend_line(
         "payee/rest".to_owned(),
@@ -159,7 +157,7 @@ fn everyone_else(fill: El, others: Others) -> El {
             .border_sides([0.0, 0.0, 2.0, 0.0], OUTLINE.color())
             .hover_fill(SAND.color())
             .on_press(|s: &mut State| s.turn_book(|page| page.payees = Payees::All)),
-        counted(others.people, others.lines),
+        counted(rest.people, rest.lines),
         amounts,
     )
 }
