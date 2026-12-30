@@ -1,7 +1,8 @@
 use rune::{Color, El, TextStyle, col, el, row, text};
 
+use super::page::Back;
 use super::parts;
-use super::state::{Back, State};
+use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{Amount, Heading, Ledger, Line, LineId, Tag, TagId};
@@ -11,34 +12,35 @@ const DOT: f32 = 12.0;
 const TAGGED: f32 = 58.0;
 const CAR: f32 = 20.0;
 const CAR_GAP: f32 = 8.0;
+pub(super) const PANEL_ROW: f32 = 41.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Width {
-    Panel,
+    Panel { with_disc: bool },
     Page,
 }
 
 impl Width {
-    pub(super) const fn height(self) -> f32 {
+    const fn height(self) -> f32 {
         match self {
-            Width::Panel => 41.0,
+            Width::Panel { .. } => PANEL_ROW,
             Width::Page => 50.0,
         }
     }
 
     fn look(self) -> Look {
         match self {
-            Width::Panel => Look {
+            Width::Panel { .. } => Look {
                 side: 14.0,
                 payee_w: 128.0,
                 date_w: 80.0,
                 amount_w: 96.0,
                 gap: 12.0,
-                payee: look::style(17.0, 600.0),
-                note: look::style(16.0, 450.0),
-                date: look::style(15.0, 450.0),
-                added: look::style(12.0, 600.0),
-                amount: look::style(18.0, 650.0),
+                payee: look::SMALL_STRONG,
+                note: look::SMALL_NOTE,
+                date: look::DETAIL,
+                added: look::TINY,
+                amount: look::ROW,
                 tag: 13.0,
                 widest_tag: 150.0,
                 rest: INK.alpha(0.0),
@@ -54,7 +56,7 @@ impl Width {
                 payee: look::STRONG,
                 note: look::NOTE,
                 date: look::SMALL,
-                added: look::style(13.0, 600.0),
+                added: look::TINY,
                 amount: look::LINE_AMOUNT,
                 tag: 15.0,
                 widest_tag: 200.0,
@@ -88,7 +90,6 @@ pub(super) struct Entry<'a> {
     pub(super) ledger: &'a Ledger,
     pub(super) id: LineId,
     pub(super) line: &'a Line,
-    pub(super) with_disc: bool,
     pub(super) marked: bool,
     pub(super) press: Press,
     pub(super) width: Width,
@@ -101,12 +102,15 @@ pub(super) enum Press {
     Highlight(TagId),
 }
 
+pub(super) fn key(id: LineId) -> String {
+    words::key("line", id)
+}
+
 pub(super) fn view(entry: Entry) -> El {
     let Entry {
         ledger,
         id,
         line,
-        with_disc,
         marked,
         press,
         width,
@@ -131,17 +135,19 @@ pub(super) fn view(entry: Entry) -> El {
             .color(INK_2.color())
             .truncate()
     });
-    let disc = heading.filter(|_| with_disc).map(|h| {
-        el().key("dot")
-            .size(DOT, DOT)
-            .radius(3.0)
-            .fill(look::heading(h.colour).color())
-    });
+    let disc = heading
+        .filter(|_| matches!(width, Width::Panel { with_disc: true }))
+        .map(|h| {
+            el().key("dot")
+                .size(DOT, DOT)
+                .radius(3.0)
+                .fill(look::heading(h.colour).color())
+        });
     let tagged = !tags.is_empty();
     let marks = tagged.then(|| {
         let before = match width {
-            Width::Panel if disc.is_some() => DOT + look.gap,
-            Width::Panel => 0.0,
+            Width::Panel { with_disc: true } => DOT + look.gap,
+            Width::Panel { with_disc: false } => 0.0,
             Width::Page => look.payee_w + look.gap,
         };
         marks(
@@ -151,7 +157,7 @@ pub(super) fn view(entry: Entry) -> El {
         )
     });
     let about = match width {
-        Width::Panel => vec![
+        Width::Panel { .. } => vec![
             col()
                 .grow(1.0)
                 .min_w(0.0)
@@ -176,12 +182,12 @@ pub(super) fn view(entry: Entry) -> El {
                 .children(marks),
         ],
     };
-    let shown = row().key(words::key("line", id));
+    let shown = row().key(key(id));
     let shown = match press {
         Press::Open(from) => shown
             .h(match (width, tagged) {
                 (Width::Page, true) => TAGGED,
-                (Width::Page, false) | (Width::Panel, _) => width.height(),
+                (Width::Page, false) | (Width::Panel { .. }, _) => width.height(),
             })
             .fill(if marked { look.mark } else { look.rest })
             .hover_fill(look.hover)
@@ -249,7 +255,7 @@ fn marks(tags: &[&Tag], look: &Look, room: f32) -> El {
         .iter()
         .map(|tag| parts::tag_mark_width(tag, look.tag).min(look.widest_tag))
         .collect();
-    let font = look::style(look.tag, 600.0);
+    let font = look::tag_text(look.tag);
     let fits = (1..=tags.len())
         .rev()
         .find(|&count| {

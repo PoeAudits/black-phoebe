@@ -21,8 +21,7 @@ pub struct Store {
     dir: PathBuf,
     ledger: Ledger,
     recent: Recent,
-    backup: Option<BackupError>,
-    settings: Option<Box<SettingsError>>,
+    worries: Vec<Worry>,
     _lock: File,
 }
 
@@ -52,8 +51,16 @@ pub enum SaveError {
     SyncTemp { path: PathBuf, source: io::Error },
     #[error("could not replace {path}: {source}")]
     Replace { path: PathBuf, source: io::Error },
-    #[error("could not flush the folder {path} to disk: {source}")]
-    SyncDir { path: PathBuf, source: io::Error },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Worry {
+    #[error("the book was saved, but the folder {path} could not be flushed to disk: {source}")]
+    Unflushed { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Backup(BackupError),
+    #[error(transparent)]
+    Settings(SettingsError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -111,24 +118,23 @@ impl Store {
             }
         }
         let path = dir.join(BOOK);
-        let ledger = match fs::read_to_string(&path) {
-            Ok(text) => format::decode(&text).map_err(|source| OpenError::BadBook {
+        let ledger = match fs::read(&path) {
+            Ok(bytes) => format::decode(&bytes).map_err(|source| OpenError::BadBook {
                 path: path.clone(),
                 source,
             })?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ledger::default(),
             Err(source) => return Err(OpenError::Read { path, source }),
         };
-        let (recent, settings) = match read_settings(&dir) {
-            Ok(settings) => (settings.recent, None),
-            Err(problem) => (Recent::default(), Some(Box::new(problem))),
+        let (recent, worries) = match read_settings(&dir) {
+            Ok(settings) => (settings.recent, Vec::new()),
+            Err(problem) => (Recent::default(), vec![Worry::Settings(problem)]),
         };
         Ok(Store {
             dir,
             ledger,
             recent,
-            backup: None,
-            settings,
+            worries,
             _lock: lock,
         })
     }
@@ -137,12 +143,14 @@ impl Store {
         &self.ledger
     }
 
-    pub fn backup_problem(&self) -> Option<&BackupError> {
-        self.backup.as_ref()
+    pub fn worry(&self) -> Option<&Worry> {
+        self.worries.first()
     }
 
-    pub fn settings_problem(&self) -> Option<&SettingsError> {
-        self.settings.as_deref()
+    pub fn dismiss_worry(&mut self) {
+        if !self.worries.is_empty() {
+            self.worries.remove(0);
+        }
     }
 
     pub fn houses_by_recency(&self) -> Vec<(HouseId, &House)> {
@@ -152,17 +160,48 @@ impl Store {
     pub fn apply(&mut self, action: Action) -> Result<Applied, ApplyError> {
         let (next, applied) = self.ledger.applied(action)?;
         if next != self.ledger {
-            let text = format::encode(&next).map_err(SaveError::Encode)?;
-            self.backup = backup::today()
-                .and_then(|today| backup::keep(&self.dir, today))
-                .err();
-            write(&self.dir, BOOK, &text)?;
-            self.ledger = next;
+            self.save(next)?;
         }
-        if self.recent.note(applied) {
-            self.settings = save_settings(&self.dir, &self.recent).err().map(Box::new);
+        if let Applied::HouseAdded(id) = applied {
+            self.note_opened(id);
         }
         Ok(applied)
+    }
+
+    pub fn open_house(&mut self, id: HouseId) -> bool {
+        let known = self.ledger.house(id).is_some();
+        if known {
+            self.note_opened(id);
+        }
+        known
+    }
+
+    fn save(&mut self, next: Ledger) -> Result<(), SaveError> {
+        let text = format::encode(&next).map_err(SaveError::Encode)?;
+        let backup = backup::keep_today(&self.dir);
+        write(&self.dir, BOOK, &text)?;
+        self.ledger = next;
+        self.worries
+            .retain(|worry| !matches!(worry, Worry::Backup(_) | Worry::Unflushed { .. }));
+        self.worries.extend(backup.err().map(Worry::Backup));
+        self.worries
+            .extend(sync_dir(&self.dir).err().map(|source| Worry::Unflushed {
+                path: self.dir.clone(),
+                source,
+            }));
+        Ok(())
+    }
+
+    fn note_opened(&mut self, id: HouseId) {
+        if self.recent.opened(id) {
+            self.worries
+                .retain(|worry| !matches!(worry, Worry::Settings(_)));
+            self.worries.extend(
+                save_settings(&self.dir, &self.recent)
+                    .err()
+                    .map(Worry::Settings),
+            );
+        }
     }
 }
 
@@ -189,8 +228,7 @@ fn write(dir: &Path, name: &str, text: &str) -> Result<(), SaveError> {
         ReplaceError::Fill { path, source } => SaveError::WriteTemp { path, source },
         ReplaceError::Sync { path, source } => SaveError::SyncTemp { path, source },
         ReplaceError::Rename { path, source } => SaveError::Replace { path, source },
-    })?;
-    sync_dir(dir)
+    })
 }
 
 enum ReplaceError {
@@ -222,16 +260,11 @@ fn replace(
 }
 
 #[cfg(unix)]
-fn sync_dir(dir: &Path) -> Result<(), SaveError> {
-    File::open(dir)
-        .and_then(|folder| folder.sync_all())
-        .map_err(|source| SaveError::SyncDir {
-            path: dir.to_owned(),
-            source,
-        })
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
 #[cfg(not(unix))]
-fn sync_dir(_: &Path) -> Result<(), SaveError> {
+fn sync_dir(_: &Path) -> io::Result<()> {
     Ok(())
 }

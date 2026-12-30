@@ -62,3 +62,12 @@ impl Drawing {
         Drawing::Bulb,
     ];
 }
+
+impl Heading {
+    pub fn tidied(self) -> Heading {
+        Heading {
+            name: self.name.trim().to_owned(),
+            ..self
+        }
+    }
+}

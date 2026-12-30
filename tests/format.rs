@@ -1,5 +1,5 @@
 use black_phoebe::format::{self, DecodeError};
-use black_phoebe::ledger::CheckError;
+use black_phoebe::ledger::{CheckError, Filter};
 
 const BOOK: &str = r#"{"app": "black-phoebe", "version": 2,"ledger": {
     "next_id": 6,
@@ -10,13 +10,30 @@ const BOOK: &str = r#"{"app": "black-phoebe", "version": 2,"ledger": {
 }}"#;
 
 #[test]
-fn a_good_book_decodes() {
-    assert!(format::decode(BOOK).is_ok());
+fn a_good_book_decodes_with_everything_in_it() {
+    let ledger = format::decode(BOOK.as_bytes()).unwrap();
+    let (house, _) = ledger.houses().next().unwrap();
+    assert_eq!(ledger.house(house).unwrap().name, "15 Willow Lane");
+    assert_eq!(ledger.house(house).unwrap().town, "Springfield");
+    let tags: Vec<_> = ledger.tags().map(|(_, tag)| tag.name.as_str()).collect();
+    assert_eq!(tags, ["Undecided", "Shared"]);
+    let lines: Vec<_> = ledger.lines(&Filter::house(house)).collect();
+    let [(id, line)] = lines[..] else {
+        panic!("the book has one line, not {lines:?}");
+    };
+    assert_eq!(line.amount.to_string(), "$1.00");
+    assert_eq!(ledger.heading(line.heading).unwrap().name, "Labor");
+    assert_eq!(ledger.day(id).unwrap().to_string(), "3/9/2026");
+    assert_eq!(line.tags.len(), 1);
 }
 
 #[test]
 fn each_kind_of_bad_file_has_its_own_error() {
-    let decode = |text: &str| format::decode(text).err();
+    let decode = |text: &str| format::decode(text.as_bytes()).err();
+    assert!(matches!(
+        format::decode(&[0xff, 0xfe, 0x00]).err(),
+        Some(DecodeError::NotText(_))
+    ));
     assert!(matches!(
         decode("{ not json"),
         Some(DecodeError::NotJson(_))
@@ -68,7 +85,7 @@ fn each_kind_of_bad_file_has_its_own_error() {
 
 #[test]
 fn a_book_that_breaks_a_rule_names_the_rule() {
-    let broken = |from: &str, to: &str| match format::decode(&BOOK.replace(from, to)) {
+    let broken = |from: &str, to: &str| match format::decode(BOOK.replace(from, to).as_bytes()) {
         Err(DecodeError::BreaksRule(rule)) => Some(rule),
         _ => None,
     };

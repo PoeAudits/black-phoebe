@@ -1,19 +1,27 @@
 pub(super) enum DecimalError {
     NotANumber,
+    MisplacedComma,
     TooManyPlaces,
     TooBig,
 }
 
 pub(super) fn parse(text: &str, places: usize) -> Result<u64, DecimalError> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let digits = whole.replace(',', "");
+    if (digits.is_empty() && fraction.is_empty()) || !all_digits(&digits) {
+        return Err(DecimalError::NotANumber);
+    }
+    if !all_digits(&fraction.replace(',', "")) {
+        return Err(DecimalError::NotANumber);
+    }
+    if fraction.contains(',') || !grouped_by_thousands(whole) {
+        return Err(DecimalError::MisplacedComma);
+    }
     if fraction.len() > places {
         return Err(DecimalError::TooManyPlaces);
     }
-    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if (whole.is_empty() && fraction.is_empty()) || !all_digits(whole) || !all_digits(fraction) {
-        return Err(DecimalError::NotANumber);
-    }
-    let mut value = match whole {
+    let mut value = match digits.as_str() {
         "" => 0,
         digits => digits.parse::<u64>().map_err(|_| DecimalError::TooBig)?,
     };
@@ -26,4 +34,13 @@ pub(super) fn parse(text: &str, places: usize) -> Result<u64, DecimalError> {
             .ok_or(DecimalError::TooBig)?;
     }
     Ok(value)
+}
+
+fn grouped_by_thousands(whole: &str) -> bool {
+    match whole.split_once(',') {
+        None => true,
+        Some((first, rest)) => {
+            (1..=3).contains(&first.len()) && rest.split(',').all(|group| group.len() == 3)
+        }
+    }
 }

@@ -1,35 +1,30 @@
 use rune::{El, col, el, row, text};
 
+use super::page::{Ask, HouseForm};
 use super::parts;
 use super::state::State;
-use crate::art::{self, Frame, HouseLook};
+use super::words;
+use crate::art::{self, Frame};
+use crate::ledger::blank;
 use crate::look::{self, INK, INK_3, PAPER};
 use crate::store::Store;
 
-pub(super) fn view(state: &State, store: &Store) -> El {
-    let draft = &state.house;
-    let header = parts::header(
-        parts::back("back", "All houses", |s: &mut State| s.show_houses()),
-        text("Add a house").font(look::HEADING).color(INK.color()),
-        el(),
-    );
-    let blank = draft.name.text.trim().is_empty();
-    let look = HouseLook::nth(store.ledger().houses().count());
-    let sheet = col()
-        .key("sheet")
-        .w(620.0)
-        .padding(36.0)
-        .gap(30.0)
-        .radius(28.0)
-        .fill(PAPER.color())
-        .border(1.0, look::line())
+pub(super) fn view(state: &State, store: &Store, form: &HouseForm) -> El {
+    let draft = &form.draft;
+    let header = parts::form_header("All houses", "Add a house", el());
+    let question = match form.ask {
+        Ask::Nothing | Ask::Delete => None,
+        Ask::Leave(exit) => Some(parts::leave_question("house", exit)),
+    };
+    let unnamed = blank(&draft.name.text);
+    let sheet = parts::sheet(620.0)
         .child(parts::labelled(
             parts::label("Name"),
             parts::field(
                 "house-name",
                 &draft.name,
                 "The street address works well",
-                |s: &mut State| &mut s.house.name,
+                |s: &mut State| s.house_text(|draft| &mut draft.name),
             ),
         ))
         .child(parts::labelled(
@@ -42,14 +37,14 @@ pub(super) fn view(state: &State, store: &Store) -> El {
                 "house-town",
                 &draft.town,
                 "Town or city",
-                |s: &mut State| &mut s.house.town,
+                |s: &mut State| s.house_text(|draft| &mut draft.town),
             ),
         ))
         .child(parts::save_row(
             row()
                 .grow(1.0)
-                .children((blank && draft.tried).then(|| parts::problem("Give the house a name."))),
-            parts::save_button("save-house", "Save house", !blank, |s: &mut State| {
+                .children((unnamed && form.tried).then(|| parts::problem(words::NAME_THE_HOUSE))),
+            parts::save_button("save-house", "Save house", !unnamed, |s: &mut State| {
                 s.save_house()
             }),
         ));
@@ -60,7 +55,11 @@ pub(super) fn view(state: &State, store: &Store) -> El {
         .clip_rounded(28.0)
         .fill(PAPER.color())
         .border(1.0, look::line())
-        .child(art::house(look, Frame::Wide).w_full().h(220.0))
+        .child(
+            art::house(parts::next_house_look(store), Frame::Wide)
+                .w_full()
+                .h(220.0),
+        )
         .child(
             col()
                 .w_full()
@@ -69,13 +68,13 @@ pub(super) fn view(state: &State, store: &Store) -> El {
                 .pb(28.0)
                 .gap(4.0)
                 .child(
-                    text(if blank {
+                    text(if unnamed {
                         "Your next house".to_owned()
                     } else {
                         draft.name.text.trim().to_owned()
                     })
                     .font(look::NAME)
-                    .color(if blank { INK_3.color() } else { INK.color() })
+                    .color(if unnamed { INK_3.color() } else { INK.color() })
                     .max_lines(1),
                 )
                 .child(
@@ -92,5 +91,9 @@ pub(super) fn view(state: &State, store: &Store) -> El {
         .justify_center()
         .child(sheet)
         .child(preview);
-    parts::screen(state, header, body)
+    parts::screen(
+        state,
+        header,
+        col().w_full().gap(20.0).children(question).child(body),
+    )
 }

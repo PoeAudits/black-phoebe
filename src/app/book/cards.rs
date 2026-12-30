@@ -1,9 +1,10 @@
 use rune::{El, ScrollSpec, col, el, row, text};
 
+use super::super::parts::{self, Face};
 use super::super::words;
-use super::{INK_LINE, Share, disc, heading_button, wash};
+use super::{Part, heading_button, wash};
 use crate::ledger::{HeadingId, HouseId};
-use crate::look::{self, INK, INK_2, PAPER};
+use crate::look::{self, INK, INK_2, OUTLINE, PAPER};
 
 const CARD: f32 = 82.0;
 const COLUMN: f32 = 170.0;
@@ -49,20 +50,19 @@ fn span(count: usize, size: f32, gap: f32) -> f32 {
 
 pub(super) fn view(
     house: HouseId,
-    shares: &[Share],
-    basis: i64,
+    headings: &[Part],
     open: Option<HeadingId>,
     room: Option<Room>,
 ) -> El {
-    let cards = shares.iter().map(|share| {
-        let full = look::heading(share.heading.colour);
-        let chosen = Some(share.id) == open;
+    let cards = headings.iter().map(|part| {
+        let full = look::heading(part.heading.colour);
+        let chosen = Some(part.id) == open;
         let card = heading_button(
             row(),
             "heading-card",
             house,
-            share.id,
-            share.heading.name.clone(),
+            part.id,
+            part.heading.name.clone(),
         )
         .w_full()
         .h(CARD)
@@ -71,18 +71,22 @@ pub(super) fn view(
         .gap(10.0)
         .center_y()
         .radius(18.0)
-        .border(2.0, INK_LINE.color())
+        .border(2.0, OUTLINE.color())
         .press_scale(0.985)
         .child(wash(0.04).radius(18.0))
         .child(
             col()
                 .items_center()
                 .gap(3.0)
-                .child(disc(share.heading, 40.0, chosen))
+                .child(parts::disc(
+                    (part.heading.colour, part.heading.drawing),
+                    40.0,
+                    if chosen { Face::Paper } else { Face::Tint },
+                ))
                 .child(
-                    text(words::percent(share.sub.money.cents().max(0), basis))
+                    text(words::percent(part.share))
                         .key("share")
-                        .font(look::style(13.0, 700.0))
+                        .font(look::TINY)
                         .color(full.shade(0.35).color()),
                 ),
         )
@@ -92,25 +96,19 @@ pub(super) fn view(
                 .min_w(0.0)
                 .gap(1.0)
                 .child(
-                    text(share.heading.name.clone())
-                        .font(look::style(15.0, 500.0))
+                    text(part.heading.name.clone())
+                        .font(look::DETAIL)
                         .color(INK_2.color())
                         .wrap()
                         .max_lines(2),
                 )
                 .child(
-                    text(words::whole(share.sub.money))
+                    text(words::whole(part.sub.money))
                         .key("total")
-                        .font(
-                            look::style(
-                                match share.sub.money.is_credit() {
-                                    true => 16.0,
-                                    false => 20.0,
-                                },
-                                720.0,
-                            )
-                            .tracking(-0.4),
-                        )
+                        .font(match part.sub.money.is_credit() {
+                            true => look::CARD_CREDIT,
+                            false => look::CARD_AMOUNT,
+                        })
                         .color(INK.color())
                         .max_lines(1),
                 ),
@@ -120,7 +118,7 @@ pub(super) fn view(
                 .fill(full.tint(0.2).color())
                 .shadow(6.0, 0.0, full.color())
                 .offset(0.0, -3.0),
-            false => card.fill(PAPER.color()).shadow(4.0, 0.0, INK_LINE.color()),
+            false => card.fill(PAPER.color()).shadow(4.0, 0.0, OUTLINE.color()),
         }
     });
     let grid = el()
@@ -136,7 +134,7 @@ pub(super) fn view(
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(PEEK)
         .child(grid);
-    match room.and_then(|room| tallest(shares.len(), &room)) {
+    match room.and_then(|room| tallest(headings.len(), &room)) {
         Some(height) => area.max_h(height),
         None => area,
     }

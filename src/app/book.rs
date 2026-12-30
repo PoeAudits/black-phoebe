@@ -1,11 +1,14 @@
 use rune::{Cx, El, col, el, row, text};
 
-use super::parts::{self, disc, ring_disc};
+use super::page::BookPage;
+use super::parts::{self, ring_disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Miles, Money, Subtotal, Totals};
-use crate::look::{self, INK, INK_2, INK_3, PAPER, SAND, Srgb};
+use crate::ledger::{
+    Filter, Heading, HeadingId, HouseId, Ledger, Miles, Money, Share, Subtotal, Totals,
+};
+use crate::look::{self, INK, INK_2, INK_3, SAND};
 use crate::store::Store;
 
 mod bar;
@@ -13,7 +16,6 @@ mod cards;
 mod panel;
 mod payees;
 
-const INK_LINE: Srgb = look::OUTLINE;
 const WIDE: f32 = 1312.0;
 
 fn heading_button(base: El, kind: &str, house: HouseId, id: HeadingId, label: String) -> El {
@@ -30,131 +32,123 @@ fn wash(alpha: f32) -> El {
         .group_opacity(0.0, 1.0)
 }
 
-fn widths(parts: &[i64], room: f32, least: f32) -> Vec<f32> {
-    let count = parts.len().max(1) as f32;
-    let least = least.min(room / count);
-    let whole: i64 = parts.iter().map(|p| (*p).max(0)).sum();
-    let share = |p: i64| match whole {
-        0 => 1.0 / count,
-        _ => p.max(0) as f32 / whole as f32,
-    };
-    let small: Vec<bool> = parts.iter().map(|p| share(*p) * room < least).collect();
-    let fixed = small.iter().filter(|s| **s).count() as f32 * least;
-    let rest: f32 = parts
+fn widths(parts: &[Money], room: f32, least: f32) -> Vec<f32> {
+    let least = least.min(room / parts.len().max(1) as f32);
+    let sizes: Vec<f32> = parts
         .iter()
-        .zip(&small)
-        .filter(|(_, s)| !**s)
-        .map(|(p, _)| share(*p))
-        .sum();
-    parts
-        .iter()
-        .zip(&small)
-        .map(|(p, s)| match *s || rest <= 0.0 {
-            true => least,
-            false => share(*p) / rest * (room - fixed),
-        })
-        .collect()
+        .map(|part| part.cents().max(0) as f32)
+        .collect();
+    let mut small = vec![false; parts.len()];
+    loop {
+        let fixed = small.iter().filter(|small| **small).count() as f32 * least;
+        let rest: f32 = (sizes.iter().zip(&small))
+            .filter(|(_, small)| !**small)
+            .map(|(size, _)| size)
+            .sum();
+        let widths: Vec<f32> = (sizes.iter().zip(&small))
+            .map(|(size, small)| match *small || rest <= 0.0 {
+                true => least,
+                false => size / rest * (room - fixed),
+            })
+            .collect();
+        let now: Vec<bool> = (widths.iter().zip(&small))
+            .map(|(width, small)| *small || *width < least)
+            .collect();
+        if now == small {
+            return widths;
+        }
+        small = now;
+    }
 }
 
-struct Share<'a> {
+struct Part<'a> {
     id: HeadingId,
     heading: &'a Heading,
     sub: Subtotal,
+    share: Share,
 }
 
-fn shares<'a>(ledger: &'a Ledger, totals: &Totals) -> Vec<Share<'a>> {
-    let mut found: Vec<Share> = ledger
+fn headings<'a>(ledger: &'a Ledger, totals: &Totals) -> Vec<Part<'a>> {
+    let split = totals.split();
+    let mut found: Vec<Part> = ledger
         .headings()
-        .map(|(id, heading)| Share {
+        .map(|(id, heading)| (id, heading, totals.heading(id)))
+        .filter(|(_, _, sub)| sub.lines > 0)
+        .map(|(id, heading, sub)| Part {
             id,
             heading,
-            sub: totals.heading(id),
+            sub,
+            share: split.share(sub.money),
         })
-        .filter(|share| share.sub.lines > 0)
         .collect();
-    found.sort_by_key(|s| std::cmp::Reverse(s.sub.money.cents()));
+    found.sort_by_key(|part| std::cmp::Reverse(part.sub.money));
     found
 }
 
-pub(super) fn view(
-    state: &State,
-    cx: &Cx<State>,
-    store: &Store,
-    house: HouseId,
-    open: Option<HeadingId>,
-) -> El {
+pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &BookPage) -> El {
+    let house = page.house;
+    let ledger = store.ledger();
+    let totals = ledger.totals(&Filter::house(house));
+    let headings = headings(ledger, &totals);
+    let open = headings.iter().find(|part| Some(part.id) == page.open);
+    let offered = page.open;
     let header = parts::header(
-        parts::back("back", "All houses", |s: &mut State| s.show_houses()),
+        parts::back("All houses"),
         parts::house_title(store, house),
         parts::dark_button(
             "add-line",
             "Add an expense",
             Icon::Plus,
-            move |s: &mut State| s.start_line(house),
+            move |s: &mut State| s.start_line(house, offered),
         ),
     );
-    let totals = store.ledger().totals(&Filter::house(house));
-    let shares = shares(store.ledger(), &totals);
-    let open = shares.iter().find(|s| Some(s.id) == open);
-    let body = col().w_full().gap(30.0);
-    let head = basis(totals.basis(), totals.miles(), totals.lines(), shares.len());
-    if shares.is_empty() {
-        let body = body.child(head).child(empty(house));
-        return parts::screen(state, header, body);
+    let body = col().w_full().gap(20.0);
+    let head = basis(
+        totals.basis(),
+        totals.miles(),
+        totals.lines(),
+        headings.len(),
+    );
+    if headings.is_empty() {
+        return parts::screen(
+            state,
+            header,
+            body.gap(30.0).child(head).child(empty(house)),
+        );
     }
-    let basis_cents = totals.basis().cents();
-    let room = |key: &str, fallback: f32| cx.layout(key).map_or(fallback, |r| r[2]);
     let left = col()
         .key("book-left")
         .w(740.0)
         .shrink()
         .min_w(0.0)
         .gap(12.0)
-        .child(payees::view(
-            state,
-            store,
-            house,
-            open,
-            room("payee-strip", 700.0),
-        ))
+        .child(payees::view(cx, ledger, page, open))
         .child(cards::view(
             house,
-            &shares,
-            basis_cents,
-            open.map(|s| s.id),
+            &headings,
+            page.open,
             cards::room(cx.layout("page"), cx.layout("heading-cards")),
         ));
-    let body = body
-        .gap(20.0)
-        .child(bar::view(
-            house,
-            &shares,
-            basis_cents,
-            open.map(|s| s.id),
-            room("bar", WIDE),
-            head,
-        ))
-        .child(
+    let bar = bar::view(
+        house,
+        &headings,
+        page.open,
+        cx.layout("bar").map_or(WIDE, |r| r[2]),
+        head,
+    );
+    let panel = panel::view(cx, store, page, open, totals.lines());
+    parts::screen(
+        state,
+        header,
+        body.child(bar).child(
             row()
                 .w_full()
                 .gap(24.0)
                 .items_start()
                 .child(left)
-                .child(panel::view(
-                    state,
-                    store,
-                    house,
-                    open,
-                    totals.lines(),
-                    panel::per_sheet(
-                        cx.layout("page"),
-                        cx.layout("book-left"),
-                        cx.layout("lines"),
-                    ),
-                    cx.layout("lines").map(|r| r[2]),
-                )),
-        );
-    parts::screen(state, header, body)
+                .child(panel),
+        ),
+    )
 }
 
 fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
@@ -209,16 +203,7 @@ fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
 }
 
 fn empty(house: HouseId) -> El {
-    col()
-        .key("empty-book")
-        .w_full()
-        .py(56.0)
-        .radius(32.0)
-        .fill(PAPER.color())
-        .border(2.0, INK.alpha(0.12))
-        .border_dash(10.0, 8.0)
-        .items_center()
-        .gap(14.0)
+    parts::empty_card("empty-book")
         .child(art::receipt().size(150.0, 150.0))
         .child(
             text("Nothing in this book yet")
@@ -235,6 +220,9 @@ fn empty(house: HouseId) -> El {
             "add-first-line",
             "Add the first expense",
             Icon::Plus,
-            move |s: &mut State| s.start_line(house),
+            move |s: &mut State| s.start_line(house, None),
         ))
 }
+
+#[cfg(test)]
+mod tests;

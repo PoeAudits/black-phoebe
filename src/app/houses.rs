@@ -4,8 +4,8 @@ use super::parts::{self, SIDE};
 use super::state::State;
 use super::words;
 use crate::art::{self, Frame, HouseLook, Icon};
-use crate::ledger::{Filter, HouseId};
-use crate::look::{self, ACCENT, INK, INK_2, INK_3, PAPER, Srgb};
+use crate::ledger::{Filter, HouseId, Money};
+use crate::look::{self, ACCENT, INK, INK_2, INK_3, PAPER};
 use crate::store::Store;
 
 pub(super) fn view(state: &State, store: &Store) -> El {
@@ -77,7 +77,7 @@ fn continue_pill(id: HouseId, name: &str) -> El {
                 .child(
                     text("Last time")
                         .font(look::SMALL)
-                        .color(Srgb::hex(0xc9bdb1).color()),
+                        .color(look::FAINT_ON_DARK.color()),
                 )
                 .child(
                     text(name.to_owned())
@@ -86,18 +86,12 @@ fn continue_pill(id: HouseId, name: &str) -> El {
                         .max_lines(1),
                 ),
         )
-        .child(
-            el().size(46.0, 46.0)
-                .radius(23.0)
-                .fill(PAPER.color())
-                .center()
-                .child(art::icon(Icon::Go, INK.color()).size(24.0, 24.0)),
-        )
+        .child(parts::icon_disc(Icon::Go, 46.0, PAPER, INK))
 }
 
-fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledger::Money) -> El {
+fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: Money) -> El {
     col()
-        .key(super::words::key("house", id))
+        .key(words::key("house", id))
         .label(format!("Open {name}"))
         .focusable(true)
         .w_full()
@@ -152,7 +146,7 @@ fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledg
                                 .gap(8.0)
                                 .radius(24.0)
                                 .center_y()
-                                .fill(Srgb::hex(0xf0dfd0).color())
+                                .fill(look::ACCENT_SOFT.color())
                                 .child(text("Open").font(look::BUTTON).color(ACCENT.color()))
                                 .child(art::icon(Icon::Go, ACCENT.color()).size(22.0, 22.0)),
                         ),
@@ -161,27 +155,9 @@ fn card(id: HouseId, look: HouseLook, name: &str, town: &str, basis: crate::ledg
 }
 
 fn add_card() -> El {
-    col()
-        .key("add-house")
-        .label("Add a house")
-        .focusable(true)
-        .w_full()
+    parts::add_card("add-house", "Add a house", |s: &mut State| s.start_house())
         .min_h(380.0)
         .radius(28.0)
-        .border(2.5, INK.alpha(0.18))
-        .border_dash(10.0, 8.0)
-        .hover_fill(PAPER.alpha(0.7))
-        .center()
-        .gap(18.0)
-        .on_press(|s: &mut State| s.start_house())
-        .child(
-            el().size(72.0, 72.0)
-                .radius(36.0)
-                .fill(INK.color())
-                .center()
-                .child(art::icon(Icon::Plus, look::CREAM.color()).size(32.0, 32.0)),
-        )
-        .child(text("Add a house").font(look::NAME).color(INK_2.color()))
 }
 
 fn empty() -> El {

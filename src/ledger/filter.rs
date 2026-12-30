@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HeadingId, HouseId, LineId, TagId};
+use super::{HeadingId, HouseId, TagId};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
@@ -9,7 +9,6 @@ pub struct Filter {
     pub payee: Option<String>,
     pub words: String,
     pub tagged: Tagged,
-    pub kept: BTreeSet<LineId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]

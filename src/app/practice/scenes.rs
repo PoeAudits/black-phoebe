@@ -1,16 +1,16 @@
 use std::path::PathBuf;
 
-use super::draft::Kind;
+use super::super::draft::Kind;
+use super::super::opening::Opened;
+use super::super::page::{Back, Page, Payees};
+use super::super::state::State;
+use super::super::{Scene, words};
 use super::fixture::{self, Fill};
-use super::opening::{self, Opened, Opener};
-use super::state::{Ask, Back, Form, Page, Payees, State};
-use super::words;
+use super::practice;
 use crate::ledger::{Amount, Filter, HeadingId, HouseId, Line, LineId, TagId, Wanted};
-use crate::store::{OpenError, Store};
+use crate::store::OpenError;
 
-pub(super) type Scene = (&'static str, fn(&mut State));
-
-pub(super) const ALL: &[Scene] = &[
+pub(in crate::app) const ALL: &[Scene] = &[
     ("houses-empty", |s| {
         load(s, Fill::Empty);
     }),
@@ -27,8 +27,10 @@ pub(super) const ALL: &[Scene] = &[
     ("add-house-filled", |s| {
         load(s, Fill::Few);
         s.start_house();
-        s.house.name.replace_text("88 Juniper Way");
-        s.house.town.replace_text("Brookfield");
+        s.house_text(|draft| &mut draft.name)
+            .replace_text("88 Juniper Way");
+        s.house_text(|draft| &mut draft.town)
+            .replace_text("Brookfield");
     }),
     ("book-empty", |s| {
         let house = load(s, Fill::Bare);
@@ -68,7 +70,7 @@ pub(super) const ALL: &[Scene] = &[
     ("book-many-all", |s| {
         let house = load(s, Fill::Many);
         book(s, house, None);
-        s.show_payees(Payees::All);
+        s.turn_book(|page| page.payees = Payees::All);
     }),
     ("book-one", |s| {
         let house = load(s, Fill::One);
@@ -106,13 +108,13 @@ pub(super) const ALL: &[Scene] = &[
         let house = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
         book(s, house, deck);
-        s.show_payees(Payees::All);
+        s.turn_book(|page| page.payees = Payees::All);
     }),
     ("book-long-last-page", |s| {
         let house = load(s, Fill::Long);
         let deck = heading_named(s, "Deck");
         book(s, house, deck);
-        s.sheet = usize::MAX;
+        s.turn_book(|page| page.sheet = usize::MAX);
     }),
     ("lines-empty", |s| {
         let house = load(s, Fill::Bare);
@@ -133,12 +135,16 @@ pub(super) const ALL: &[Scene] = &[
     ("lines-long-edited", |s| {
         let house = load(s, Fill::Long);
         lines(s, house);
-        s.reveal = find_line(s, |line| line.note == fixture::LONG_NOTE);
+        let line = find_line(s, |line| line.note == fixture::LONG_NOTE);
+        if let Page::Lines(page) = &mut s.page {
+            page.reveal = line;
+        }
     }),
     ("book-many-edited", |s| {
         let house = load(s, Fill::Many);
         book(s, house, None);
-        s.reveal = find_line(s, |line| line.note == "Paint");
+        let line = find_line(s, |line| line.note == "Paint");
+        s.turn_book(|page| page.reveal = line);
     }),
     ("edit-line", |s| {
         load(s, Fill::Many);
@@ -164,19 +170,19 @@ pub(super) const ALL: &[Scene] = &[
     ("edit-leave", |s| {
         load(s, Fill::Many);
         edit(s, |line| line.note == "Paint");
-        s.line.amount.replace_text("329.99");
+        s.edit_line(|line| line.amount.replace_text("329.99"));
         s.leave();
     }),
     ("edit-close", |s| {
         load(s, Fill::Many);
         edit(s, |line| line.note == "Paint");
-        s.line.amount.replace_text("329.99");
+        s.edit_line(|line| line.amount.replace_text("329.99"));
         s.ask_before_closing();
     }),
     ("add-leave", |s| {
         let house = load(s, Fill::Many);
         add(s, house);
-        s.line.amount.replace_text("48.20");
+        s.edit_line(|line| line.amount.replace_text("48.20"));
         s.leave();
     }),
     ("book-deleted", |s| {
@@ -205,41 +211,43 @@ pub(super) const ALL: &[Scene] = &[
         let house = load(s, Fill::Many);
         add(s, house);
         fill_line(s);
-        s.line.kind = Kind::Credit;
-        s.line.note.replace_text("Returned two doors");
+        s.edit_line(|line| line.choose(Kind::Credit));
+        s.edit_line(|line| line.note.replace_text("Returned two doors"));
     }),
     ("add-long-note", |s| {
         let house = load(s, Fill::Few);
         add(s, house);
         fill_line(s);
-        s.line.note.replace_text(fixture::LONG_NOTE);
+        s.edit_line(|line| line.note.replace_text(fixture::LONG_NOTE));
     }),
     ("add-problem", |s| {
         let house = load(s, Fill::Few);
         add(s, house);
-        s.line.amount.replace_text("12.345");
-        s.line.tried = true;
+        s.edit_line(|line| line.amount.replace_text("12.345"));
+        s.save_line();
     }),
     ("heading-empty", |s| {
         if let Some(house) = load(s, Fill::Bare) {
-            s.start_heading(house, Form::Add { ask: Ask::Nothing });
+            s.start_line(house, None);
+            s.start_heading();
         }
     }),
     ("heading-many", |s| {
         if let Some(house) = load(s, Fill::Many) {
-            s.start_heading(house, Form::Add { ask: Ask::Nothing });
-            s.heading.name.replace_text("Insurance");
+            s.start_line(house, None);
+            s.start_heading();
+            s.heading_name().replace_text("Insurance");
         }
     }),
     ("heading-edit", |s| edit_heading(s, "Materials")),
     ("heading-edit-blank", |s| {
         edit_heading(s, "Materials");
-        s.heading.name.replace_text("");
+        s.heading_name().replace_text("");
         s.save_heading();
     }),
     ("heading-edit-leave", |s| {
         edit_heading(s, "Materials");
-        s.heading.name.replace_text("Supplies");
+        s.heading_name().replace_text("Supplies");
         s.leave();
     }),
     ("tags-none", |s| {
@@ -262,7 +270,7 @@ pub(super) const ALL: &[Scene] = &[
         let house = load(s, Fill::Tagged);
         add(s, house);
         fill_line(s);
-        s.line.every_tag = true;
+        s.edit_line(|line| line.every_tag = true);
     }),
     ("tags-edit-line", |s| {
         load(s, Fill::Tagged);
@@ -270,13 +278,14 @@ pub(super) const ALL: &[Scene] = &[
     }),
     ("tags-list", |s| {
         if let Some(house) = load(s, Fill::Tagged) {
-            s.start_line(house);
-            s.show_tags(house, Form::Add { ask: Ask::Nothing });
+            s.start_line(house, None);
+            s.show_tags();
         }
     }),
     ("tag-new", |s| {
         if let Some(house) = load(s, Fill::Tagged) {
-            s.start_tag(house, Form::Add { ask: Ask::Nothing });
+            s.start_line(house, None);
+            s.start_tag();
         }
     }),
     ("tag-edit", |s| edit_tag(s, "Undecided")),
@@ -285,7 +294,7 @@ pub(super) const ALL: &[Scene] = &[
     }),
     ("tag-same-name", |s| {
         edit_tag(s, "Tools");
-        s.tag.name.replace_text("undecided");
+        s.tag_name().replace_text("undecided");
         s.save_tag();
     }),
     ("tag-delete", |s| {
@@ -298,7 +307,7 @@ pub(super) const ALL: &[Scene] = &[
     }),
     ("tag-leave", |s| {
         edit_tag(s, "Undecided");
-        s.tag.name.replace_text("Not sure");
+        s.tag_name().replace_text("Not sure");
         s.leave();
     }),
     ("tagged-book", |s| {
@@ -363,11 +372,6 @@ pub(super) const ALL: &[Scene] = &[
     }),
 ];
 
-pub(super) fn practice(fill: Fill) -> (State, Option<HouseId>) {
-    let (book, house) = opening::practice(fill);
-    (State::opened(book, Opener::Practice(fill)), house)
-}
-
 fn load(state: &mut State, fill: Fill) -> Option<HouseId> {
     let (fresh, house) = practice(fill);
     *state = fresh;
@@ -376,7 +380,7 @@ fn load(state: &mut State, fill: Fill) -> Option<HouseId> {
 
 fn book(state: &mut State, house: Option<HouseId>, open: Option<HeadingId>) {
     if let Some(house) = house {
-        state.page = Page::Book { house, open };
+        state.show_book(house, open);
     }
 }
 
@@ -427,14 +431,14 @@ fn edit(state: &mut State, wanted: fn(&Line) -> bool) {
         find_line(state, wanted).and_then(|id| Some((id, state.store()?.ledger().line(id)?.house)));
     if let Some((id, house)) = found {
         state.start_edit(id, Back::Book { house, open: None });
-        state.line.amount.focused = false;
+        state.edit_line(|line| line.amount.focused = false);
     }
 }
 
 fn add(state: &mut State, house: Option<HouseId>) {
     if let Some(house) = house {
-        state.start_line(house);
-        state.line.amount.focused = false;
+        state.start_line(house, None);
+        state.edit_line(|line| line.amount.focused = false);
     }
 }
 
@@ -448,31 +452,31 @@ fn edit_heading(state: &mut State, name: &str) {
 }
 
 fn make_tag(state: &mut State, name: &str) {
-    if let Page::Line { house, form } = state.page {
-        state.start_tag(house, form);
-        state.tag.name.replace_text(name);
-        state.save_tag();
-    }
+    state.start_tag();
+    state.tag_name().replace_text(name);
+    state.save_tag();
 }
 
 fn edit_tag(state: &mut State, name: &str) {
     let house = load(state, Fill::Tagged);
     if let (Some(house), Some(tag)) = (house, tag_named(state, name)) {
-        state.start_line(house);
-        state.start_tag_edit(house, Form::Add { ask: Ask::Nothing }, tag);
+        state.start_line(house, None);
+        state.show_tags();
+        state.start_tag_edit(tag);
     }
 }
 
 fn heading_named(state: &State, name: &str) -> Option<HeadingId> {
     state
         .store()
-        .and_then(|store: &Store| store.ledger().headings().find(|(_, h)| h.name == name))
+        .and_then(|store| store.ledger().headings().find(|(_, h)| h.name == name))
         .map(|(id, _)| id)
 }
 
 fn fill_line(state: &mut State) {
-    state.line.amount.replace_text("1,284.50");
-    state.line.payee.replace_text("Hilltop");
-    state.line.date.replace_text("5/12/2026");
-    state.line.heading = heading_named(state, "Materials");
+    state.edit_line(|line| line.amount.replace_text("1,284.50"));
+    state.edit_line(|line| line.payee.replace_text("Hilltop"));
+    state.edit_line(|line| line.date.replace_text("5/12/2026"));
+    let materials = heading_named(state, "Materials");
+    state.edit_line(|line| line.heading = materials);
 }

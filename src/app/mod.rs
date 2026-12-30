@@ -9,43 +9,37 @@ mod draft;
 mod entry;
 mod every_line;
 mod find;
-mod fixture;
 mod houses;
 mod opening;
+mod page;
 mod parts;
-mod scenes;
+#[cfg(any(test, debug_assertions))]
+mod practice;
 mod state;
 mod tags;
 mod words;
 
 pub use state::State;
 
-use fixture::Fill;
-use opening::{Opened, Opener};
-use state::Page;
+use opening::Opened;
+use page::Page;
 
-#[cfg(test)]
-use crate::ledger::{
-    Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
-    Miles, Money, TagId,
-};
-#[cfg(test)]
-use crate::look;
-#[cfg(test)]
-use crate::store::Store;
-#[cfg(test)]
-use fixture::LONG_NOTE;
-#[cfg(test)]
-use state::{Ask, Back, Form, HeadingForm, TagForm};
+type Scene = (&'static str, fn(&mut State));
+
+#[cfg(any(test, debug_assertions))]
+const SCENES: &[Scene] = practice::scenes::ALL;
+#[cfg(not(any(test, debug_assertions)))]
+const SCENES: &[Scene] = &[];
 
 fn init() -> State {
     if rune::tooling::headless_run().is_none() {
-        return State::new(Opener::Home(std::env::var_os));
+        return State::new(opening::at_home(std::env::var_os));
     }
+    #[cfg(any(test, debug_assertions))]
     if rune::tooling::Args::parse().scene.is_some() {
-        return scenes::practice(Fill::Empty).0;
+        return practice::practice(practice::fixture::Fill::Empty).0;
     }
-    State::new(Opener::Agent(std::env::var_os))
+    State::new(opening::for_agent(std::env::var_os))
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
@@ -54,21 +48,21 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Opened::Ready(book) => book,
     };
     let store = &book.store;
-    match state.page {
+    match &state.page {
         Page::Houses => houses::view(state, store),
-        Page::AddHouse => add_house::view(state, store),
-        Page::Book { house, open } => book::view(state, cx, store, house, open),
-        Page::Line { house, form } => add_line::view(state, store, house, form),
-        Page::Heading { house, form } => add_heading::view(state, store, house, form),
-        Page::Tags { house, line } => tags::list(state, store, house, line),
-        Page::Tag { form, .. } => tags::form(state, store, form),
-        Page::Lines { house } => every_line::view(state, cx, store, house),
+        Page::AddHouse(form) => add_house::view(state, store, form),
+        Page::Book(page) => book::view(state, cx, store, page),
+        Page::Lines(page) => every_line::view(state, cx, store, page),
+        Page::Line(form) => add_line::view(state, store, form),
+        Page::Heading(form) => add_heading::view(state, store, form),
+        Page::Tags(_) => tags::list(state, store),
+        Page::Tag(form) => tags::form(state, store, form),
     }
 }
 
 pub fn spec() -> AppSpec<State> {
     AppSpec {
-        scenes: scenes::ALL,
+        scenes: SCENES,
         fonts: crate::look::FONTS,
         families: (crate::look::FAMILY, crate::look::FAMILY),
         min_size: Some((1180.0, 760.0)),

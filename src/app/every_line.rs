@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 
 use super::entry::{self, Entry, Press, Width};
-use super::find::Hand;
+use super::page::{Back, LinesPage, Page};
 use super::parts::{self, SIDE, ring_disc};
-use super::state::{Back, State};
+use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId, Subtotal};
+use crate::ledger::{Filter, Heading, HeadingId, Ledger, Line, LineId, Subtotal};
 use crate::look::{self, CREAM, INK, OUTLINE, PAPER};
 use crate::store::Store;
 
@@ -19,17 +19,16 @@ const ROUND: f32 = 16.0;
 const INSET: f32 = 10.0;
 const NARROWEST: f32 = 1180.0;
 
-pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId) -> El {
+pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &LinesPage) -> El {
+    let house = page.house;
     let header = parts::header(
-        parts::back("back", "Back to the book", move |s: &mut State| {
-            s.show_book(house, None);
-        }),
+        parts::back("Back to the book"),
         parts::house_title(store, house),
         parts::dark_button(
             "add-line",
             "Add an expense",
             Icon::Plus,
-            move |s: &mut State| s.start_line(house),
+            move |s: &mut State| s.start_line(house, None),
         ),
     );
     let ledger = store.ledger();
@@ -37,10 +36,10 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
     if all.lines() == 0 {
         return parts::frame(state, header, empty());
     }
-    let filter = state.find.filter(house);
-    let shown = ledger.totals(&filter);
+    let found = state.find.found(ledger, house);
+    let shown = &found.totals;
     let mut under: BTreeMap<HeadingId, Vec<(LineId, &Line)>> = BTreeMap::new();
-    for (id, line) in ledger.lines(&filter) {
+    for &(id, line) in &found.lines {
         under.entry(line.heading).or_default().push((id, line));
     }
     let room = cx.layout("every-line").map_or(NARROWEST, |r| r[2]) - 2.0 * SIDE;
@@ -48,7 +47,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
         state,
         header,
         col()
-            .child(bar::view(state, ledger, house, &all, &shown, room))
+            .child(bar::view(state, ledger, house, &all, &found, room))
             .child(
                 col()
                     .key("every-line")
@@ -73,6 +72,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
                             .children(ledger.headings().filter_map(|(id, heading)| {
                                 Some(section(
                                     state,
+                                    page.reveal,
                                     ledger,
                                     (id, heading),
                                     shown.heading(id),
@@ -87,7 +87,10 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, house: HouseId)
 }
 
 fn settle(state: &mut State, tx: &mut Tx) {
-    let row = state.reveal.map(|id| words::key("line", id));
+    let row = match &state.page {
+        Page::Lines(page) => page.reveal.map(entry::key),
+        _ => None,
+    };
     let Some(place) = state.find.take_place() else {
         if let Some(row) = row {
             tx.scroll_center_in("every-line", row);
@@ -102,6 +105,7 @@ fn settle(state: &mut State, tx: &mut Tx) {
 
 fn section(
     state: &State,
+    reveal: Option<LineId>,
     ledger: &Ledger,
     (id, heading): (HeadingId, &Heading),
     sub: Subtotal,
@@ -120,10 +124,9 @@ fn section(
                 .child(band(id, heading, sub)),
         )
         .children(
-            lines
-                .iter()
-                .enumerate()
-                .map(|(at, line)| line_row(state, ledger, *line, at + 1 == lines.len(), room)),
+            lines.iter().enumerate().map(|(at, line)| {
+                line_row(state, reveal, ledger, *line, at + 1 == lines.len(), room)
+            }),
         )
 }
 
@@ -174,11 +177,12 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
         .fill(tones.full.color())
         .border(EDGE, OUTLINE.color())
         .child(face)
-        .child(el().w_full().h(10.0).fill(tones.full.shade(0.28).color()))
+        .child(el().w_full().h(10.0).fill(tones.lip.color()))
 }
 
 fn line_row(
     state: &State,
+    reveal: Option<LineId>,
     ledger: &Ledger,
     (id, line): (LineId, &Line),
     last: bool,
@@ -196,11 +200,10 @@ fn line_row(
                 ledger,
                 id,
                 line,
-                with_disc: false,
-                marked: state.reveal == Some(id),
-                press: match state.find.hand {
-                    Hand::Highlighting { tag, .. } => Press::Highlight(tag),
-                    Hand::Free | Hand::PickingUp => Press::Open(Back::Lines { house: line.house }),
+                marked: reveal == Some(id),
+                press: match state.find.highlighter() {
+                    Some(tag) => Press::Highlight(tag),
+                    None => Press::Open(Back::Lines { house: line.house }),
                 },
                 width: Width::Page,
                 room: room - 2.0 * (INSET + EDGE),
@@ -240,15 +243,7 @@ fn to_top(tx: &mut Tx) {
 }
 
 fn nothing() -> El {
-    col()
-        .key("nothing-found")
-        .w_full()
-        .py(44.0)
-        .radius(32.0)
-        .fill(PAPER.color())
-        .border(2.0, INK.alpha(0.12))
-        .border_dash(10.0, 8.0)
-        .items_center()
+    parts::empty_card("nothing-found")
         .gap(22.0)
         .child(
             text("No lines found")
@@ -259,16 +254,8 @@ fn nothing() -> El {
 }
 
 fn empty() -> El {
-    col().key("empty-lines").w_full().px(SIDE).child(
-        col()
-            .w_full()
-            .py(56.0)
-            .radius(32.0)
-            .fill(PAPER.color())
-            .border(2.0, INK.alpha(0.12))
-            .border_dash(10.0, 8.0)
-            .items_center()
-            .gap(14.0)
+    col().w_full().px(SIDE).child(
+        parts::empty_card("empty-lines")
             .child(art::receipt().size(150.0, 150.0))
             .child(text("No lines yet").font(look::HEADING).color(INK.color())),
     )

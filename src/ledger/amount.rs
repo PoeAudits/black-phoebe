@@ -27,6 +27,8 @@ pub enum MilesError {
     Empty,
     #[error("the miles are not a number")]
     NotANumber,
+    #[error("the miles have a comma that does not mark thousands")]
+    MisplacedComma,
     #[error("the miles have more than one digit after the dot")]
     TooManyTenths,
     #[error("the miles are too many to keep")]
@@ -47,6 +49,7 @@ impl Miles {
         }
         let tenths = decimal::parse(text, 1).map_err(|error| match error {
             DecimalError::NotANumber => MilesError::NotANumber,
+            DecimalError::MisplacedComma => MilesError::MisplacedComma,
             DecimalError::TooManyPlaces => MilesError::TooManyTenths,
             DecimalError::TooBig => MilesError::TooMany,
         })?;
