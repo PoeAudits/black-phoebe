@@ -3,27 +3,35 @@ use std::mem;
 
 use rune::TextEdit;
 
-use super::draft::{HeadingDraft, HouseDraft, LineDraft, TagDraft};
 use super::find::Find;
+use super::form::{Ask, Draft, Exit, Form};
 use super::opening::{Clock, Opened, Opener, calendar};
-use super::page::{
-    Ask, Back, BookPage, Exit, Form, HeadingTarget, LineForm, LineTarget, LinesPage, Page,
-    TagTarget,
-};
+use super::page::{Back, BookPage, LinesPage, Page};
 use super::words;
-use crate::ledger::{Action, Applied, Date, Filter, HeadingId, HouseId, Line, LineId, TagId};
-use crate::store::Store;
+use crate::ledger::{Action, Applied, Date, Filter, HeadingId, HouseId, Line, LineId};
+use crate::store::{Store, Worry};
 
 pub struct State {
     pub(super) book: Opened,
     opener: Opener,
     pub(super) page: Page,
+    covered: Vec<Page>,
     pub(super) find: Find,
-    pub(super) notice: Option<String>,
-    pub(super) done: Option<String>,
+    message: Option<Message>,
     pub(super) clock: Clock,
-    last_added: BTreeMap<HouseId, HeadingId>,
+    pub(super) last_added: BTreeMap<HouseId, HeadingId>,
     unheard: TextEdit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Message {
+    Problem(String),
+    Done(String),
+}
+
+pub(super) enum Warning<'a> {
+    Problem(&'a str),
+    Worry(&'a Worry),
 }
 
 impl State {
@@ -36,9 +44,9 @@ impl State {
             book,
             opener,
             page: Page::Houses,
+            covered: Vec::new(),
             find: Find::default(),
-            notice: None,
-            done: None,
+            message: None,
             clock: calendar,
             last_added: BTreeMap::new(),
             unheard: TextEdit::default(),
@@ -63,72 +71,20 @@ impl State {
         }
     }
 
-    pub(super) fn line_form(&mut self) -> Option<&mut LineForm> {
-        match &mut self.page {
-            Page::Line(form) => Some(form),
-            _ => None,
-        }
+    pub(super) fn stored_line(&self, id: LineId) -> Option<Line> {
+        self.store()?.ledger().line(id).cloned()
     }
 
-    pub(super) fn edit_line(&mut self, edit: impl FnOnce(&mut LineDraft)) {
-        if let Some(form) = self.line_form() {
-            edit(&mut form.draft);
-        }
+    pub(super) fn has_lines(&self, house: HouseId, heading: HeadingId) -> bool {
+        let under = Filter::under(house, Some(heading));
+        self.store().is_some_and(|s| s.ledger().any(&under))
     }
 
-    pub(super) fn edit_heading(&mut self, edit: impl FnOnce(&mut HeadingDraft)) {
-        if let Page::Heading(form) = &mut self.page {
-            edit(&mut form.draft);
-        }
-    }
-
-    pub(super) fn edit_tag(&mut self, edit: impl FnOnce(&mut TagDraft)) {
-        if let Page::Tag(form) = &mut self.page {
-            edit(&mut form.draft);
-        }
-    }
-
-    pub(super) fn line_text(&mut self, pick: fn(&mut LineDraft) -> &mut TextEdit) -> &mut TextEdit {
-        match &mut self.page {
-            Page::Line(form) => pick(&mut form.draft),
-            _ => &mut self.unheard,
-        }
-    }
-
-    pub(super) fn heading_name(&mut self) -> &mut TextEdit {
-        match &mut self.page {
-            Page::Heading(form) => &mut form.draft.name,
-            _ => &mut self.unheard,
-        }
-    }
-
-    pub(super) fn tag_name(&mut self) -> &mut TextEdit {
-        match &mut self.page {
-            Page::Tag(form) => &mut form.draft.name,
-            _ => &mut self.unheard,
-        }
-    }
-
-    pub(super) fn house_text(
-        &mut self,
-        pick: fn(&mut HouseDraft) -> &mut TextEdit,
-    ) -> &mut TextEdit {
-        match &mut self.page {
-            Page::AddHouse(form) => pick(&mut form.draft),
-            _ => &mut self.unheard,
-        }
-    }
-
-    pub(super) fn turn_book(&mut self, turn: impl FnOnce(&mut BookPage)) {
-        if let Page::Book(page) = &mut self.page {
-            turn(page);
-        }
-    }
-
-    fn apply(&mut self, action: Action) -> Option<Applied> {
+    pub(super) fn apply(&mut self, action: Action) -> Option<Applied> {
         match self.store_mut()?.apply(action) {
             Ok(applied) => {
-                self.notice = None;
+                self.message
+                    .take_if(|message| matches!(message, Message::Problem(_)));
                 Some(applied)
             }
             Err(error) => {
@@ -138,22 +94,102 @@ impl State {
         }
     }
 
-    pub(super) fn dismiss_notice(&mut self) {
-        if self.notice.take().is_none()
-            && let Some(store) = self.store_mut()
-        {
-            store.dismiss_worry();
+    pub(super) fn refuse(&mut self, why: String) {
+        self.say(Message::Problem(why));
+    }
+
+    pub(super) fn say(&mut self, message: Message) {
+        self.message = Some(message);
+        if let Some(form) = self.page.form() {
+            form.hush();
+        }
+    }
+
+    pub(super) fn message(&self) -> Option<&Message> {
+        self.message.as_ref()
+    }
+
+    pub(super) fn dismiss_message(&mut self) {
+        self.message = None;
+    }
+
+    pub(super) fn warning(&self) -> Option<Warning<'_>> {
+        match &self.message {
+            Some(Message::Problem(why)) => Some(Warning::Problem(why)),
+            Some(Message::Done(_)) | None => self.store()?.worry().map(Warning::Worry),
+        }
+    }
+
+    pub(super) fn dismiss_warning(&mut self) {
+        match self.warning() {
+            Some(Warning::Problem(_)) => self.dismiss_message(),
+            Some(Warning::Worry(_)) => {
+                if let Some(store) = self.store_mut() {
+                    store.dismiss_worry();
+                }
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn edit<D: Draft>(&mut self, edit: impl FnOnce(&mut D)) {
+        if let Some(form) = D::form(&mut self.page) {
+            edit(&mut form.draft);
+        }
+    }
+
+    pub(super) fn text<D: Draft>(&mut self, pick: fn(&mut D) -> &mut TextEdit) -> &mut TextEdit {
+        match D::form(&mut self.page) {
+            Some(form) => pick(&mut form.draft),
+            None => &mut self.unheard,
+        }
+    }
+
+    pub(super) fn attempt<D: Draft>(&mut self) -> Option<(D::Made, D::Target)> {
+        self.message = None;
+        D::form(&mut self.page)?.attempt()
+    }
+
+    pub(super) fn target<D: Draft>(&mut self) -> Option<D::Target> {
+        D::form(&mut self.page).map(|form| form.target)
+    }
+
+    pub(super) fn edit_covered<D: Draft>(&mut self, edit: impl Fn(&mut Form<D>)) {
+        self.covered.iter_mut().filter_map(D::form).for_each(edit);
+    }
+
+    pub(super) fn turn_book(&mut self, turn: impl FnOnce(&mut BookPage)) {
+        if let Page::Book(page) = &mut self.page {
+            turn(page);
         }
     }
 
     fn go_to(&mut self, page: Page) {
-        self.notice = None;
-        self.done = None;
+        self.covered.clear();
+        self.message = None;
         self.page = page;
     }
 
-    fn take_page(&mut self) -> Page {
-        mem::replace(&mut self.page, Page::Houses)
+    pub(super) fn cover(&mut self, page: Page) {
+        if mem::discriminant(&self.page) == mem::discriminant(&page) {
+            return;
+        }
+        if matches!(self.page, Page::Lines(_)) {
+            self.find.hold_place();
+        }
+        self.message = None;
+        self.covered.push(mem::replace(&mut self.page, page));
+    }
+
+    pub(super) fn close_page(&mut self) {
+        match (self.covered.pop(), &self.page) {
+            (Some(page), _) => {
+                self.message = None;
+                self.page = page;
+            }
+            (None, Page::Lines(page)) => self.show_book(page.house, None),
+            (None, _) => self.show_houses(),
+        }
     }
 
     pub(super) fn retry(&mut self) {
@@ -181,7 +217,7 @@ impl State {
         self.return_to(Back::Lines { house }, None);
     }
 
-    fn return_to(&mut self, back: Back, reveal: Option<LineId>) {
+    pub(super) fn return_to(&mut self, back: Back, reveal: Option<LineId>) {
         match back {
             Back::Book { house, open } => {
                 self.find.put_down();
@@ -193,11 +229,6 @@ impl State {
                 self.go_to(Page::Lines(LinesPage { house, reveal }));
             }
         }
-    }
-
-    fn has_lines(&self, house: HouseId, heading: HeadingId) -> bool {
-        let under = Filter::under(house, Some(heading));
-        self.store().is_some_and(|s| s.ledger().any(&under))
     }
 
     pub(super) fn pick_heading(&mut self, house: HouseId, heading: HeadingId) {
@@ -221,67 +252,22 @@ impl State {
         }
     }
 
-    fn stored_line(&self, id: LineId) -> Option<Line> {
-        self.store()?.ledger().line(id).cloned()
-    }
-
-    fn uncover_line(&mut self) {
-        while self.page.covers_line() {
-            self.discard_changes();
-        }
-    }
-
-    fn cover_line(&mut self, cover: impl FnOnce(Box<LineForm>) -> Page) {
-        match self.take_page() {
-            Page::Line(line) | Page::Tags(line) => self.go_to(cover(line)),
-            page => self.page = page,
-        }
-    }
-
-    fn refuse(&mut self, why: String) {
-        self.done = None;
-        self.notice = Some(why);
-    }
-
     pub(super) fn leave(&mut self) {
-        match self.page.form() {
-            Some(form) if form.changed() => form.ask(Ask::Leave(Exit::Page)),
-            _ => self.discard_changes(),
+        match self.page.changed() {
+            true => self.ask(Ask::Leave(Exit::Page)),
+            false => self.close_page(),
         }
     }
 
     pub(super) fn ask_before_closing(&mut self) -> bool {
-        if self.page.form().is_none_or(|form| !form.changed()) {
-            self.uncover_line();
+        if !self.page.changed() && !self.covered.iter_mut().any(Page::changed) {
+            return false;
         }
-        match self.page.form() {
-            Some(form) if form.changed() => {
-                form.ask(Ask::Leave(Exit::Window));
-                true
-            }
-            _ => false,
+        while !self.page.changed() {
+            self.close_page();
         }
-    }
-
-    pub(super) fn discard_changes(&mut self) {
-        match self.take_page() {
-            Page::Houses | Page::AddHouse(_) | Page::Book(_) => self.show_houses(),
-            Page::Lines(page) => self.show_book(page.house, None),
-            Page::Line(form) => match form.target {
-                LineTarget::New => self.show_book(form.draft.house, None),
-                LineTarget::Stored { id, from } => self.return_to(from, Some(id)),
-            },
-            Page::Heading(form) => match form.target {
-                HeadingTarget::New { line } => self.go_to(Page::Line(line)),
-                HeadingTarget::Stored { id, house } => self.show_book(house, Some(id)),
-            },
-            Page::Tags(line) => self.go_to(Page::Line(line)),
-            Page::Tag(form) => match form.target {
-                TagTarget::New { line } => self.go_to(Page::Line(line)),
-                TagTarget::ToHighlight { house } => self.show_lines(house),
-                TagTarget::Stored { line, .. } => self.go_to(Page::Tags(line)),
-            },
-        }
+        self.ask(Ask::Leave(Exit::Window));
+        true
     }
 
     fn ask(&mut self, ask: Ask) {
@@ -296,246 +282,5 @@ impl State {
 
     pub(super) fn ask_delete(&mut self) {
         self.ask(Ask::Delete);
-    }
-
-    pub(super) fn start_house(&mut self) {
-        self.go_to(Page::AddHouse(Form::new(HouseDraft::new(), ())));
-    }
-
-    pub(super) fn save_house(&mut self) {
-        let Page::AddHouse(form) = &mut self.page else {
-            return;
-        };
-        form.tried = true;
-        let Some(house) = form.draft.house() else {
-            return;
-        };
-        if let Some(Applied::HouseAdded(id)) = self.apply(Action::AddHouse(house)) {
-            self.show_book(id, None);
-        }
-    }
-
-    pub(super) fn start_line(&mut self, house: HouseId, heading: Option<HeadingId>) {
-        let offered = heading.or_else(|| {
-            let last = self.last_added.get(&house).copied();
-            last.filter(|&last| self.has_lines(house, last))
-        });
-        self.show_line(Form::new(LineDraft::new(house, offered), LineTarget::New));
-    }
-
-    pub(super) fn start_edit(&mut self, id: LineId, from: Back) {
-        let Some(line) = self.stored_line(id) else {
-            self.refuse(words::missing_line());
-            return;
-        };
-        if let Back::Lines { .. } = from {
-            self.find.hold_place();
-        }
-        self.show_line(Form::new(
-            LineDraft::from_line(&line),
-            LineTarget::Stored { id, from },
-        ));
-    }
-
-    fn show_line(&mut self, mut form: Box<LineForm>) {
-        form.draft.focus_amount();
-        self.go_to(Page::Line(form));
-    }
-
-    pub(super) fn save_line(&mut self) {
-        self.done = None;
-        let Some(form) = self.line_form() else {
-            return;
-        };
-        form.tried = true;
-        let target = form.target;
-        let Ok(line) = form.draft.line() else {
-            return;
-        };
-        match target {
-            LineTarget::New => self.add_line(line),
-            LineTarget::Stored { id, from } => self.change_line(id, line, from),
-        }
-    }
-
-    fn add_line(&mut self, line: Line) {
-        let Some(added) = self.today() else {
-            self.refuse(words::no_today());
-            return;
-        };
-        let (house, heading) = (line.house, line.heading);
-        if let Some(Applied::LineAdded(id)) = self.apply(Action::AddLine { line, added }) {
-            self.last_added.insert(house, heading);
-            let open = Some(heading);
-            self.return_to(Back::Book { house, open }, Some(id));
-        }
-    }
-
-    fn change_line(&mut self, id: LineId, line: Line, from: Back) {
-        if self.apply(Action::EditLine(id, line.clone())).is_none() {
-            return;
-        }
-        let house = line.house;
-        match from {
-            Back::Book { open, .. } => {
-                let open = open.map(|_| line.heading);
-                self.return_to(Back::Book { house, open }, Some(id));
-            }
-            Back::Lines { house: listed } if listed == house => self.return_to(from, Some(id)),
-            Back::Lines { .. } => {
-                self.return_to(from, None);
-                self.done = self
-                    .store()
-                    .and_then(|s| s.ledger().house(house))
-                    .map(|to| words::moved(&line, &to.name));
-            }
-        }
-    }
-
-    pub(super) fn delete_line(&mut self) {
-        let Some(&mut Form {
-            target: LineTarget::Stored { id, from },
-            ..
-        }) = self.line_form()
-        else {
-            return;
-        };
-        let stored = self.stored_line(id);
-        if self.apply(Action::DeleteLine(id)).is_some() {
-            self.return_to(from, None);
-            self.done = stored.map(|line| words::deleted(&line));
-        }
-    }
-
-    pub(super) fn start_heading(&mut self) {
-        let look = match self.store() {
-            Some(store) => store.ledger().unused_look(),
-            None => return,
-        };
-        self.cover_line(|line| {
-            Page::Heading(Form::new(
-                HeadingDraft::new(look),
-                HeadingTarget::New { line },
-            ))
-        });
-    }
-
-    pub(super) fn start_heading_edit(&mut self, house: HouseId, id: HeadingId) {
-        let Some(heading) = self.store().and_then(|s| s.ledger().heading(id)) else {
-            self.refuse(words::missing_heading());
-            return;
-        };
-        let draft = HeadingDraft::from_heading(heading);
-        self.go_to(Page::Heading(Form::new(
-            draft,
-            HeadingTarget::Stored { id, house },
-        )));
-    }
-
-    pub(super) fn save_heading(&mut self) {
-        let Page::Heading(form) = &mut self.page else {
-            return;
-        };
-        form.tried = true;
-        let Some(heading) = form.draft.heading() else {
-            return;
-        };
-        let action = match form.target {
-            HeadingTarget::New { .. } => Action::AddHeading(heading),
-            HeadingTarget::Stored { id, .. } => Action::EditHeading(id, heading),
-        };
-        let Some(applied) = self.apply(action) else {
-            return;
-        };
-        self.discard_changes();
-        if let Applied::HeadingAdded(id) = applied {
-            self.edit_line(|line| line.heading = Some(id));
-        }
-    }
-
-    pub(super) fn show_tags(&mut self) {
-        self.cover_line(Page::Tags);
-    }
-
-    pub(super) fn start_tag(&mut self) {
-        if let Some(draft) = self.new_tag() {
-            self.cover_line(|line| Page::Tag(Form::new(draft, TagTarget::New { line })));
-        }
-    }
-
-    pub(super) fn start_tag_to_highlight(&mut self, house: HouseId) {
-        self.find.hold_place();
-        if let Some(draft) = self.new_tag() {
-            self.go_to(Page::Tag(Form::new(
-                draft,
-                TagTarget::ToHighlight { house },
-            )));
-        }
-    }
-
-    fn new_tag(&self) -> Option<TagDraft> {
-        let store = self.store()?;
-        Some(TagDraft::new(store.ledger().unused_tag_colour()))
-    }
-
-    pub(super) fn start_tag_edit(&mut self, id: TagId) {
-        let Some(tag) = self.store().and_then(|s| s.ledger().tag(id)) else {
-            self.refuse(words::missing_tag());
-            return;
-        };
-        let draft = TagDraft::from_tag(tag);
-        self.cover_line(|line| Page::Tag(Form::new(draft, TagTarget::Stored { id, line })));
-    }
-
-    pub(super) fn save_tag(&mut self) {
-        let Page::Tag(form) = &mut self.page else {
-            return;
-        };
-        form.tried = true;
-        let Some(tag) = form.draft.tag() else {
-            return;
-        };
-        let action = match form.target {
-            TagTarget::New { .. } | TagTarget::ToHighlight { .. } => Action::AddTag(tag),
-            TagTarget::Stored { id, .. } => Action::EditTag(id, tag),
-        };
-        let Some(applied) = self.apply(action) else {
-            return;
-        };
-        self.discard_changes();
-        if let Applied::TagAdded(id) = applied {
-            match self.page {
-                Page::Lines(_) => self.find.highlight(id),
-                _ => self.edit_line(|line| line.toggle_tag(id)),
-            }
-        }
-    }
-
-    pub(super) fn delete_tag(&mut self) {
-        let Page::Tag(form) = &self.page else {
-            return;
-        };
-        let TagTarget::Stored { id, .. } = form.target else {
-            return;
-        };
-        let name = self
-            .store()
-            .and_then(|s| s.ledger().tag(id))
-            .map(|tag| tag.name.clone());
-        if self.apply(Action::DeleteTag(id)).is_none() {
-            return;
-        }
-        self.find.forget(id);
-        self.discard_changes();
-        if let Page::Tags(line) = &mut self.page {
-            line.forget_tag(id);
-        }
-        if self
-            .store()
-            .is_none_or(|s| s.ledger().tags().next().is_none())
-        {
-            self.uncover_line();
-        }
-        self.done = name.map(|name| words::deleted_tag(&name));
     }
 }

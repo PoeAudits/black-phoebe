@@ -4,7 +4,7 @@ use super::super::page::{BookPage, Payees};
 use super::super::state::State;
 use super::super::words;
 use super::{Part, parts};
-use crate::ledger::{Filter, Ledger, Money, Paid};
+use crate::ledger::{Filter, Ledger, Money, Paid, Recipients, Share};
 use crate::look::{self, INK, INK_2, INK_3, OUTLINE, PAPER, Srgb};
 
 mod chart;
@@ -14,32 +14,31 @@ mod single;
 const SHOWN: usize = 7;
 const TONES: [f32; SHOWN + 1] = [1.0, 0.76, 0.6, 0.47, 0.36, 0.27, 0.2, 0.13];
 
-struct Group {
-    paid: Paid,
+struct Group<'a> {
+    paid: &'a Paid,
+    share: Share,
     fill: Srgb,
     ink: Srgb,
 }
 
 pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Option<&Part>) -> El {
     let filter = Filter::under(page.house, open.map(|part| part.id));
-    let groups = groups(ledger, &filter, open);
-    let lines: usize = groups.iter().map(|group| group.paid.lines).sum();
-    let many = groups.len() > SHOWN + 1;
-    let all = many && page.payees == Payees::All;
+    let who = ledger.recipients(&filter, SHOWN);
+    let groups = groups(ledger, &who, open);
+    let all = who.rest.is_some() && page.payees == Payees::All;
     let title = text(open.map_or("The whole house", |part| &part.heading.name))
         .key("payees-title")
         .font(look::NAME)
-        .color(INK.color())
-        .max_lines(1);
+        .color(INK.color());
     let title = match open {
         None => title,
         Some(part) => row()
             .gap(12.0)
             .center_y()
             .child(parts::colour_mark(part.heading.colour))
-            .child(title),
+            .child(title.max_lines(1)),
     };
-    let button = many.then(|| match all {
+    let button = who.rest.map(|_| match all {
         true => switch("payees-back", "Back to the chart", Payees::Chart),
         false => switch(
             "see-all-payees",
@@ -64,7 +63,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
                 .gap(16.0)
                 .center_y()
                 .child(
-                    text(counted(groups.len(), lines))
+                    text(counted(groups.len(), who.lines))
                         .key("payees-count")
                         .font(look::SMALL)
                         .color(INK_3.color()),
@@ -77,7 +76,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
             .color(INK_2.color()),
         [only] => single::view(cx, &ledger.payments(&filter), open, only),
         _ if all => every::view(&groups),
-        _ => chart::view(cx, &groups, many, open),
+        _ => chart::view(cx, &who, &groups, open),
     };
     col()
         .key("who-got-paid")
@@ -94,10 +93,9 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
         .child(body)
 }
 
-fn groups(ledger: &Ledger, filter: &Filter, open: Option<&Part>) -> Vec<Group> {
-    ledger
-        .paid(filter)
-        .into_iter()
+fn groups<'a>(ledger: &Ledger, who: &'a Recipients, open: Option<&Part>) -> Vec<Group<'a>> {
+    who.people
+        .iter()
         .enumerate()
         .map(|(at, paid)| {
             let ink = match open {
@@ -110,7 +108,12 @@ fn groups(ledger: &Ledger, filter: &Filter, open: Option<&Part>) -> Vec<Group> {
                 Some(_) => ink.tint(TONES[at.min(SHOWN)]),
                 None => ink,
             };
-            Group { paid, fill, ink }
+            Group {
+                paid,
+                share: who.split.share(paid.net()),
+                fill,
+                ink,
+            }
         })
         .collect()
 }

@@ -1,7 +1,6 @@
 use rune::{Align, El, ScrollSpec, col, el, row, text, text_input};
 
-use super::draft::{Kind, LineDraft};
-use super::page::{Back, LineForm, LineTarget};
+use super::page::Back;
 use super::parts;
 use super::state::State;
 use super::words;
@@ -10,7 +9,11 @@ use crate::ledger::{Date, Filter, HouseId, person};
 use crate::look::{self, ACCENT, CREAM, INK, INK_2, INK_3, PAPER, SAND, WHITE};
 use crate::store::Store;
 
+mod draft;
+mod steps;
 mod tags;
+
+pub(super) use draft::{Kind, LineDraft, LineForm, LineTarget};
 
 const SUGGESTIONS: usize = 6;
 const WIDTH: f32 = 620.0;
@@ -120,7 +123,7 @@ fn house_picker(store: &Store, chosen: HouseId) -> El {
             .fill(fill)
             .border(1.0, look::line())
             .press_scale(0.97)
-            .on_press(move |s: &mut State| s.edit_line(|line| line.house = id))
+            .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.house = id))
             .child(parts::thumb(store, id, 40.0))
             .child(
                 text(house.name.clone())
@@ -167,22 +170,22 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                         .color(INK.color())
                         .placeholder("0.00", INK.alpha(0.22))
                         .reveal_caret_on_focus(true)
-                        .on_edit(|s: &mut State| s.line_text(|line| &mut line.amount))
+                        .on_edit(|s: &mut State| s.text(|line: &mut LineDraft| &mut line.amount))
                         .on_submit(|s: &mut State, _| s.save_line())
                         .on_focus_change(|s: &mut State, focused, _| {
-                            s.edit_line(|line| line.amount_focused(focused));
+                            s.edit(|line: &mut LineDraft| line.amount_focused(focused));
                         })
                         .on_any_press(|s: &mut State, _, at, _| {
                             if (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y) {
-                                s.edit_line(LineDraft::amount_pressed);
+                                s.edit(LineDraft::amount_pressed);
                             }
                         })
                         .on_input_selection(|s: &mut State, _| {
-                            s.edit_line(LineDraft::amount_caret_moved);
+                            s.edit(LineDraft::amount_caret_moved);
                         })
-                        .on_input_change(|s: &mut State, _| s.edit_line(LineDraft::amount_typed))
+                        .on_input_change(|s: &mut State, _| s.edit(LineDraft::amount_typed))
                         .on_input_key(|s: &mut State, _, _| {
-                            s.edit_line(LineDraft::amount_typed);
+                            s.edit(LineDraft::amount_typed);
                             false
                         }),
                 )
@@ -197,7 +200,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                 "payee",
                 &draft.payee,
                 "A person, a store, a company",
-                |s: &mut State| s.line_text(|line| &mut line.payee),
+                |line: &mut LineDraft| &mut line.payee,
             )
             .reveal_caret_on_focus(true)
             .on_submit(|s: &mut State, _| s.save_line()),
@@ -220,7 +223,9 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                     let chosen = Date::parse(&draft.date.text) == Ok(Some(today));
                     parts::choice_button("today", "Today", None, chosen, |s: &mut State| {
                         if let Some(today) = s.today() {
-                            s.edit_line(|line| line.date.replace_text(today.to_string()));
+                            s.edit(|line: &mut LineDraft| {
+                                line.date.replace_text(today.to_string())
+                            });
                         }
                     })
                 })),
@@ -230,7 +235,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                 "date",
                 &draft.date,
                 "Month / Day / Year",
-                |s: &mut State| s.line_text(|line| &mut line.date),
+                |line: &mut LineDraft| &mut line.date,
             )
             .reveal_caret_on_focus(true)
             .on_submit(|s: &mut State, _| s.save_line()),
@@ -263,9 +268,9 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                         .color(INK.color())
                         .placeholder("What it was for", INK_3.color())
                         .reveal_caret_on_focus(true)
-                        .on_edit(|s: &mut State| s.line_text(|line| &mut line.note))
+                        .on_edit(|s: &mut State| s.text(|line: &mut LineDraft| &mut line.note))
                         .on_submit(|s: &mut State, _| {
-                            s.edit_line(|line| line.note.insert("\n"));
+                            s.edit(|line: &mut LineDraft| line.note.insert("\n"));
                         }),
                     1,
                     12,
@@ -284,12 +289,11 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
             .child(date.w_full())
             .child(note.w_full()),
     };
-    let result = draft.line();
     let heading = draft.heading.and_then(|id| store.ledger().heading(id));
     let status = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
-    let status = match (&result, heading) {
-        (Err(error), _) if form.tried => status.child(parts::problem(&error.to_string())),
-        (_, Some(h)) => status
+    let status = match (form.problem(), heading) {
+        (Some(problem), _) => status.child(parts::problem(&problem)),
+        (None, Some(h)) => status
             .child(parts::colour_mark(h.colour))
             .child(
                 text(match draft.kind() {
@@ -306,7 +310,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                     .color(INK.color())
                     .max_lines(1),
             ),
-        (_, None) => status.child(
+        (None, None) => status.child(
             text("Pick a heading to save")
                 .font(look::BODY)
                 .color(INK_3.color()),
@@ -342,7 +346,7 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                         LineTarget::New => "Save",
                         LineTarget::Stored { .. } => "Save changes",
                     },
-                    result.is_ok(),
+                    form.ready(),
                     |s: &mut State| s.save_line(),
                 ),
             )),
@@ -393,7 +397,7 @@ fn kind_option(key: &str, words: &str, chosen: bool, kind: Kind) -> El {
             false => WHITE.alpha(0.7),
         })
         .press_scale(0.97)
-        .on_press(move |s: &mut State| s.edit_line(|line| line.choose(kind)))
+        .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.choose(kind)))
         .child(
             el().size(30.0, 30.0)
                 .radius(15.0)
@@ -429,7 +433,9 @@ fn chips(store: &Store, typed: &str) -> Option<El> {
                     name,
                     None,
                     person(name) == wanted,
-                    move |s: &mut State| s.edit_line(|line| line.payee.replace_text(&owned)),
+                    move |s: &mut State| {
+                        s.edit(|line: &mut LineDraft| line.payee.replace_text(&owned))
+                    },
                 )
             })),
     )
@@ -469,7 +475,7 @@ fn picker(store: &Store, form: &LineForm) -> El {
         .focusable(true)
         .h(CARD)
         .hover_border(tones.soft.color())
-        .on_press(move |s: &mut State| s.edit_line(|line| line.heading = Some(id)))
+        .on_press(move |s: &mut State| s.edit(|line: &mut LineDraft| line.heading = Some(id)))
         .child(
             text(format!("{} so far", words::whole(so_far)))
                 .font(look::SMALL)

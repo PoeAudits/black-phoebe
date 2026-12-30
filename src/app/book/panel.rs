@@ -148,17 +148,19 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
             None,
         ),
     };
+    let (whole, _) = rune::text::measure(&title, &[], look::PANEL, None);
     let head = row()
         .w_full()
-        .gap(12.0)
+        .flex_wrap()
+        .gaps(0.0, 12.0)
+        .justify_between()
         .center_y()
         .child(
             text(title)
                 .key("panel-title")
                 .font(look::PANEL)
                 .color(INK.color())
-                .grow(1.0)
-                .min_w(0.0)
+                .w(whole.ceil())
                 .truncate(),
         )
         .children(total.map(|total| {

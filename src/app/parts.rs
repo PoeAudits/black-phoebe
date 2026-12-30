@@ -1,7 +1,7 @@
 use rune::{Align, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
-use super::page::{Ask, Exit};
-use super::state::State;
+use super::form::{Ask, Draft, Exit, Form};
+use super::state::{Message, State, Warning};
 use super::words::{self, Trouble};
 use crate::art::{self, Frame, HouseLook, Icon};
 use crate::ledger::{Colour, Drawing, Heading, HouseId, Tag};
@@ -53,7 +53,9 @@ pub(super) fn close_button(
 }
 
 fn done(state: &State) -> Option<El> {
-    let words = state.done.clone()?;
+    let Some(Message::Done(words)) = state.message() else {
+        return None;
+    };
     let toast = row()
         .key("done")
         .role("status")
@@ -69,7 +71,7 @@ fn done(state: &State) -> Option<El> {
         .shadow(4.0, 0.0, INK.alpha(0.18))
         .child(art::icon(Icon::Check, CREAM.color()).size(22.0, 22.0))
         .child(
-            text(words)
+            text(words.clone())
                 .key("done-words")
                 .font(look::STRONG)
                 .color(CREAM.color())
@@ -78,7 +80,7 @@ fn done(state: &State) -> Option<El> {
                 .wrap(),
         )
         .child(close_button("done-close", "Dismiss", CREAM, |s, _| {
-            s.done = None;
+            s.dismiss_message();
         }));
     Some(
         row()
@@ -374,11 +376,25 @@ pub(super) fn save_row(status: El, button: El) -> El {
         .child(button)
 }
 
-pub(super) fn field(
+pub(super) fn name_footer<D: Draft>(
+    form: &Form<D>,
+    key: &str,
+    save: &str,
+    go: fn(&mut State),
+) -> El {
+    save_row(
+        row()
+            .grow(1.0)
+            .children(form.problem().map(|why| problem(&why))),
+        save_button(key, save, form.ready(), go),
+    )
+}
+
+pub(super) fn field<D: Draft>(
     key: &str,
     edit: &TextEdit,
     hint: &str,
-    pick: fn(&mut State) -> &mut TextEdit,
+    pick: fn(&mut D) -> &mut TextEdit,
 ) -> El {
     boxed(entry(key, edit, hint, pick))
 }
@@ -395,11 +411,11 @@ pub(super) fn boxed(entry: El) -> El {
         .child(entry)
 }
 
-pub(super) fn entry(
+pub(super) fn entry<D: Draft>(
     key: &str,
     edit: &TextEdit,
     hint: &str,
-    pick: fn(&mut State) -> &mut TextEdit,
+    pick: fn(&mut D) -> &mut TextEdit,
 ) -> El {
     text_input(edit, look::BODY)
         .single_line()
@@ -409,7 +425,7 @@ pub(super) fn entry(
         .align_y(Align::Center)
         .color(INK.color())
         .placeholder(hint, INK_3.color())
-        .on_edit(pick)
+        .on_edit(move |s: &mut State| s.text(pick))
 }
 
 fn question(key: &'static str, words: String, buttons: [El; 2]) -> El {
@@ -470,9 +486,9 @@ fn leave_question(changed: &str, exit: Exit) -> El {
                 "Discard changes",
                 PAPER,
                 match exit {
-                    Exit::Page => |s, _| s.discard_changes(),
+                    Exit::Page => |s, _| s.close_page(),
                     Exit::Window => |s, tx| {
-                        s.discard_changes();
+                        s.close_page();
                         if !s.ask_before_closing() {
                             tx.close_window();
                         }
@@ -545,9 +561,9 @@ pub(super) fn problem(words: &str) -> El {
 }
 
 fn notice(state: &State) -> Option<El> {
-    let words = match &state.notice {
-        Some(notice) => notice.clone(),
-        None => words::worry(state.store()?.worry()?).to_owned(),
+    let words = match state.warning()? {
+        Warning::Problem(why) => why,
+        Warning::Worry(worry) => words::worry(worry),
     };
     Some(
         row().key("notice").w_full().px(SIDE).pb(12.0).child(
@@ -560,14 +576,14 @@ fn notice(state: &State) -> Option<El> {
                 .center_y()
                 .fill(look::ALARM_SOFT.color())
                 .child(
-                    text(words)
+                    text(words.to_owned())
                         .font(look::BODY)
                         .color(look::ALARM_DEEP.color())
                         .wrap()
                         .grow(1.0),
                 )
                 .child(close_button("notice-close", "Dismiss", INK_2, |s, _| {
-                    s.dismiss_notice();
+                    s.dismiss_warning();
                 })),
         ),
     )

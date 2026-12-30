@@ -32,7 +32,7 @@ impl Split {
 
 impl Share {
     pub fn is_none(self) -> bool {
-        self.part.cents() <= 0 || self.whole.cents() <= 0
+        !self.part.is_expense() || !self.whole.is_expense()
     }
 
     pub fn thousandths(self) -> i64 {

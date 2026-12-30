@@ -23,12 +23,12 @@ pub(super) fn view(
 
 fn slab(open: Option<&Part>, group: &Group) -> El {
     let scope = open.map_or("the house", |part| &part.heading.name);
-    let (full, ink, share, share_ink) = match group.paid.paid.cents() > 0 {
+    let (full, ink, share, share_ink) = match group.paid.paid.is_expense() {
         true => {
             let ink = look::on(group.ink, group.ink);
             (group.ink, ink, format!("100% of {scope}"), ink)
         }
-        false => (PAPER, INK, group.paid.money().to_string(), look::CREDIT),
+        false => (PAPER, INK, group.paid.net().to_string(), look::CREDIT),
     };
     let face = row()
         .w_full()
@@ -76,7 +76,7 @@ fn sentence(open: Option<&Part>, group: &Group) -> El {
         None => "in this house".to_owned(),
     };
     let (paid, credit) = (group.paid.paid, group.paid.credit);
-    let (lead, total, tail) = match (paid.cents() > 0, credit.is_credit()) {
+    let (lead, total, tail) = match (paid.is_expense(), credit.is_credit()) {
         (true, false) => (
             format!("All the money {under} went to "),
             paid,
