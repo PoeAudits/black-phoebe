@@ -90,7 +90,7 @@ fn bad_miles_say_why() {
     assert_eq!(Miles::parse("ten"), Err(MilesError::NotANumber));
     assert_eq!(Miles::parse("1.25"), Err(MilesError::TooManyTenths));
     assert_eq!(Miles::parse("429496729.6"), Err(MilesError::TooMany));
-    assert_eq!(Miles::parse("0.0"), Err(MilesError::Zero));
+    assert_eq!(Miles::parse("0.0"), Ok(Miles::from_tenths(0)));
 }
 
 #[test]
@@ -571,7 +571,7 @@ fn others_keep_what_was_paid_apart_from_what_came_back() {
 #[test]
 fn money_names_each_way_it_cannot_read() {
     assert_eq!(Money::parse("  "), Err(MoneyError::Empty));
-    assert_eq!(Money::parse("0.00"), Err(MoneyError::Zero));
+    assert_eq!(Money::parse("0.00"), Ok(money(0)));
     assert_eq!(
         Money::parse("ten"),
         Err(MoneyError::NotAnAmount("ten".to_owned()))
@@ -704,8 +704,7 @@ proptest! {
     #[test]
     fn money_reads_back_what_it_shows(cents in -Money::LIMIT_CENTS..=Money::LIMIT_CENTS) {
         let shown = money(cents).to_string();
-        let read = if cents == 0 { Err(MoneyError::Zero) } else { Ok(money(cents)) };
-        prop_assert_eq!(Money::parse(&shown), read);
+        prop_assert_eq!(Money::parse(&shown), Ok(money(cents)));
     }
 
     #[test]

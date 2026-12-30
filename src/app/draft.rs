@@ -58,6 +58,8 @@ pub(super) enum LineDraftError {
     Amount(MoneyError),
     #[error("{}", words::miles_problem(.0))]
     Miles(MilesError),
+    #[error("{}", words::ABOVE_ZERO)]
+    ZeroAmount,
     #[error("{}", words::date_problem(.0))]
     Date(TypedDateError),
     #[error("Pick a heading.")]
@@ -170,7 +172,7 @@ impl LineDraft {
 
     fn amount(&self) -> Result<Amount, LineDraftError> {
         let text = &self.amount.text;
-        match self.kind() {
+        let amount = match self.kind() {
             Kind::Miles => Miles::parse(text)
                 .map(Amount::Miles)
                 .map_err(LineDraftError::Miles),
@@ -180,6 +182,10 @@ impl LineDraft {
             Kind::Credit => Money::parse(text)
                 .map(|money| Amount::Money(money.as_credit()))
                 .map_err(LineDraftError::Amount),
+        }?;
+        match amount.is_zero() {
+            true => Err(LineDraftError::ZeroAmount),
+            false => Ok(amount),
         }
     }
 

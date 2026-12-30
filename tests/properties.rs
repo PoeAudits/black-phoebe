@@ -81,6 +81,24 @@ proptest! {
     }
 
     #[test]
+    fn a_line_worth_nothing_is_refused_and_changes_nothing(steps in steps(), miles in any::<bool>()) {
+        let ledger = play(&steps);
+        let nothing = match miles {
+            true => Amount::Miles(Miles::from_tenths(0)),
+            false => Amount::Money(Money::default()),
+        };
+        for (id, line) in ledger.lines(&Filter::default()) {
+            let line = Line { amount: nothing, ..line.clone() };
+            let added = Date::new(2026, 12, 20).unwrap();
+            for action in [Action::EditLine(id, line.clone()), Action::AddLine { line, added }] {
+                let mut next = ledger.clone();
+                prop_assert_eq!(next.apply(action), Err(ActionError::ZeroAmount));
+                prop_assert_eq!(&next, &ledger);
+            }
+        }
+    }
+
+    #[test]
     fn each_action_does_what_it_says(steps in steps()) {
         let mut ledger = Ledger::default();
         for step in &steps {

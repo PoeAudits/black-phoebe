@@ -15,6 +15,15 @@ pub enum Amount {
     Miles(Miles),
 }
 
+impl Amount {
+    pub fn is_zero(self) -> bool {
+        match self {
+            Amount::Money(money) => money == Money::default(),
+            Amount::Miles(miles) => miles == Miles::default(),
+        }
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -33,8 +42,6 @@ pub enum MilesError {
     TooManyTenths,
     #[error("the miles are too many to keep")]
     TooMany,
-    #[error("the miles are zero")]
-    Zero,
 }
 
 impl Miles {
@@ -53,10 +60,9 @@ impl Miles {
             DecimalError::TooManyPlaces => MilesError::TooManyTenths,
             DecimalError::TooBig => MilesError::TooMany,
         })?;
-        match u32::try_from(tenths).map_err(|_| MilesError::TooMany)? {
-            0 => Err(MilesError::Zero),
-            tenths => Ok(Miles(tenths)),
-        }
+        u32::try_from(tenths)
+            .map(Miles)
+            .map_err(|_| MilesError::TooMany)
     }
 
     pub fn tenths(self) -> u32 {

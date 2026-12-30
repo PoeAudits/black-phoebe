@@ -154,7 +154,6 @@ pub fn miles_problem(error: &MilesError) -> &'static str {
         MilesError::MisplacedComma => "Check the comma. Type 1,250.5, or leave the comma out.",
         MilesError::TooManyTenths => "Use at most one number after the dot.",
         MilesError::TooMany => "That is too many miles.",
-        MilesError::Zero => "Type miles above zero.",
     }
 }
 
@@ -268,7 +267,6 @@ pub fn money_problem(error: &MoneyError) -> &'static str {
         }
         MoneyError::TooManyCentsDigits(_) => "Use at most two numbers after the dot.",
         MoneyError::OutOfRange => "That amount is too big.",
-        MoneyError::Zero => "Type an amount above zero.",
     }
 }
 
@@ -277,6 +275,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
         ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
         ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
         ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
+        ApplyError::Rejected(ActionError::ZeroAmount) => ABOVE_ZERO.to_owned(),
         ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
         ApplyError::NotSaved(save) => format!(
             "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
@@ -284,6 +283,7 @@ pub fn apply_problem(error: &ApplyError) -> String {
     }
 }
 
+pub const ABOVE_ZERO: &str = "Type an amount above zero.";
 pub const NAME_THE_HOUSE: &str = "Give the house a name.";
 pub const NAME_THE_HEADING: &str = "Give the heading a name.";
 pub const NAME_THE_TAG: &str = "Give the tag a name.";

@@ -24,8 +24,6 @@ pub enum MoneyError {
     MisplacedComma(String),
     #[error("\"{0}\" has more than two digits of cents")]
     TooManyCentsDigits(String),
-    #[error("the amount is zero")]
-    Zero,
 }
 
 impl Money {
@@ -58,11 +56,8 @@ impl Money {
             DecimalError::TooManyPlaces => MoneyError::TooManyCentsDigits(trimmed.to_owned()),
             DecimalError::TooBig => MoneyError::OutOfRange,
         })?;
-        match i64::try_from(magnitude).map_err(|_| MoneyError::OutOfRange)? {
-            0 => Err(MoneyError::Zero),
-            cents if credit => Money::from_cents(-cents),
-            cents => Money::from_cents(cents),
-        }
+        let cents = i64::try_from(magnitude).map_err(|_| MoneyError::OutOfRange)?;
+        Money::from_cents(if credit { -cents } else { cents })
     }
 
     pub fn as_credit(self) -> Money {

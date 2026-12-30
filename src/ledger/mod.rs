@@ -117,6 +117,8 @@ pub enum ActionError {
     NoSuchTag(TagId),
     #[error("{0} is not in the book")]
     NoSuchLine(LineId),
+    #[error("a line needs an amount that is not zero")]
+    ZeroAmount,
     #[error(transparent)]
     Breaks(#[from] CheckError),
 }
@@ -388,13 +390,13 @@ impl Ledger {
             }
             Action::AddLine { line, added } => {
                 let id = LineId(self.take_id());
-                let line = line.tidied();
+                let line = line.worth_keeping()?;
                 self.lines.insert(id, Kept { line, added });
                 Ok(Applied::LineAdded(id))
             }
             Action::EditLine(id, line) => {
                 let kept = self.lines.get_mut(&id).ok_or(ActionError::NoSuchLine(id))?;
-                kept.line = line.tidied();
+                kept.line = line.worth_keeping()?;
                 Ok(Applied::LineEdited(id))
             }
             Action::DeleteLine(id) => {
@@ -418,6 +420,15 @@ impl Default for Ledger {
             tags: BTreeMap::new(),
             houses: BTreeMap::new(),
             lines: BTreeMap::new(),
+        }
+    }
+}
+
+impl Line {
+    fn worth_keeping(self) -> Result<Line, ActionError> {
+        match self.amount.is_zero() {
+            true => Err(ActionError::ZeroAmount),
+            false => Ok(self.tidied()),
         }
     }
 }
