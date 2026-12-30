@@ -569,7 +569,7 @@ fn picker(store: &Store, form: &LineForm) -> El {
     });
     col().grow(1.0).min_w(0.0).gap(14.0).child(title).child(
         el().w_full()
-            .equal_columns(2)
+            .auto_fill_columns(290.0)
             .gaps(12.0, 12.0)
             .children(cards)
             .child(new_heading("New heading")),

@@ -564,6 +564,25 @@ fn every_tag_shows_without_scrolling_in_the_smallest_window() {
 }
 
 #[test]
+fn heading_cards_stay_inside_the_window() {
+    for (size, columns) in [((1180.0, 760.0), 1), ((1440.0, 900.0), 2)] {
+        let (mut rt, _, made) = bare_book(&["Permits/Fees/Taxes", "Subcontractors/Trades"]);
+        rt.set_viewport(size, 1.0);
+        settle(&mut rt);
+        tap(&mut rt, "add-line");
+        let cards: Vec<[f32; 4]> = made
+            .iter()
+            .map(|id| rect(&rt, &words::key("pick", *id)))
+            .collect();
+        for [x, _, w, _] in &cards {
+            assert!(x + w <= size.0 - 32.0, "{size:?}: a card ends at {}", x + w);
+        }
+        let beside = cards[0][1] == cards[1][1];
+        assert_eq!(beside, columns == 2, "{size:?}");
+    }
+}
+
+#[test]
 fn tabbing_to_the_note_brings_it_above_save_in_the_smallest_window() {
     let mut rt = scene_at("edit-line", (1180.0, 760.0));
     for _ in 0..12 {
