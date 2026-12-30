@@ -91,20 +91,10 @@ fn a_refund_draws_no_block_beside_the_payments() {
 #[test]
 fn every_block_of_a_single_payee_fits_inside_its_strip() {
     for size in [(1180.0, 760.0), (1440.0, 900.0)] {
-        let (state, house) = practice(Fill::Bare);
-        let house = house.unwrap();
-        let mut rt = started(state, size);
-        rt.frame(0.0);
-        rt.update(|s, _| {
-            s.start_line(house, None);
-            s.start_heading();
-            s.text(|draft: &mut HeadingDraft| &mut draft.name)
-                .replace_text("Repairs");
-            s.save_heading();
-        });
-        let heading = line_form(&rt).draft.heading.unwrap();
+        let (mut rt, house, made) = bare_book(&["Repairs"]);
+        rt.set_viewport(size, 1.0);
         for _ in 0..8 {
-            add_money(&mut rt, house, heading, "Hilltop", 10_000);
+            add_money(&mut rt, house, made[0], "Hilltop", 10_000);
         }
         let strip = rect(&rt, "payee-lines");
         let path = rt

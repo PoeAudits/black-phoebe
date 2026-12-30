@@ -59,8 +59,10 @@ impl<D: Draft> Form<D> {
     }
 
     pub(super) fn problem(&self) -> Option<String> {
-        let problem = self.draft.made().err()?;
-        self.tried.then(|| problem.to_string())
+        if !self.tried {
+            return None;
+        }
+        self.draft.made().err().map(|problem| problem.to_string())
     }
 
     pub(super) fn attempt(&mut self) -> Option<(D::Made, D::Target)> {

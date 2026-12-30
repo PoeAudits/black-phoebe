@@ -20,9 +20,6 @@ impl State {
             self.refuse(words::missing_line());
             return;
         };
-        if let Back::Lines { .. } = from {
-            self.find.hold_place();
-        }
         self.return_to(from, Some(id));
         self.show_line(LineDraft::from_line(&line), LineTarget::Stored { id, from });
     }

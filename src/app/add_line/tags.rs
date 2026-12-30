@@ -19,9 +19,7 @@ pub(super) fn row_of(store: &Store, draft: &LineDraft) -> El {
         .min_w(LABEL)
         .center_y()
         .child(parts::label("Tags"));
-    let new = sand_button("new-tag", "New tag", Some(Icon::Plus), |s: &mut State| {
-        s.start_tag();
-    });
+    let new = sand_button("new-tag", "New tag", Some(Icon::Plus), State::start_tag);
     if tags.is_empty() {
         return row()
             .key("tags")
@@ -43,9 +41,7 @@ pub(super) fn row_of(store: &Store, draft: &LineDraft) -> El {
     let rest = match open {
         Open::Asked | Open::Needed => vec![
             new,
-            sand_button("edit-tags", "Edit tags", Some(Icon::Edit), |s| {
-                s.show_tags();
-            }),
+            sand_button("edit-tags", "Edit tags", Some(Icon::Edit), State::show_tags),
         ],
         Open::Shut => vec![sand_button("more-tags", "More", None, |s| {
             s.edit(|line: &mut LineDraft| line.every_tag = true);

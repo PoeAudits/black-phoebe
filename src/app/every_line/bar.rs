@@ -237,7 +237,7 @@ fn picking_up(tags: &[(TagId, &Tag)]) -> El {
             "highlight-new-tag",
             "New tag",
             Some(Icon::Plus),
-            move |s| s.start_tag(),
+            State::start_tag,
         ))
         .child(sand_button("highlight-cancel", "Cancel", None, |s| {
             s.find.put_down();

@@ -14,8 +14,8 @@ mod single;
 const SHOWN: usize = 7;
 const TONES: [f32; SHOWN + 1] = [1.0, 0.76, 0.6, 0.47, 0.36, 0.27, 0.2, 0.13];
 
-struct Group {
-    paid: Paid,
+struct Group<'a> {
+    paid: &'a Paid,
     share: Share,
     fill: Srgb,
     ink: Srgb,
@@ -93,7 +93,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
         .child(body)
 }
 
-fn groups(ledger: &Ledger, who: &Recipients, open: Option<&Part>) -> Vec<Group> {
+fn groups<'a>(ledger: &Ledger, who: &'a Recipients, open: Option<&Part>) -> Vec<Group<'a>> {
     who.people
         .iter()
         .enumerate()
@@ -109,7 +109,7 @@ fn groups(ledger: &Ledger, who: &Recipients, open: Option<&Part>) -> Vec<Group> 
                 None => ink,
             };
             Group {
-                paid: paid.clone(),
+                paid,
                 share: who.split.share(paid.net()),
                 fill,
                 ink,

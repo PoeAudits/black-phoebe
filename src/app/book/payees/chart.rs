@@ -17,10 +17,7 @@ const SHARED: f32 = 120.0;
 pub(super) fn view(cx: &Cx<State>, who: &Recipients, groups: &[Group], open: Option<&Part>) -> El {
     let top = &groups[..who.shown];
     let base = open.map_or(INK_3, |part| look::heading(part.heading.colour));
-    let paying = &top[..top
-        .iter()
-        .take_while(|group| !group.share.is_none())
-        .count()];
+    let paying = &top[..who.drawn];
     let rest_paid = (who.rest.map(|rest| rest.net_paid)).filter(|paid| paid.is_expense());
     let drawn: Vec<Money> = paying
         .iter()

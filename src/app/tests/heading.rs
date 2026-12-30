@@ -1,3 +1,6 @@
+use proptest::prelude::{prop_assert_eq, proptest};
+use proptest::sample::select;
+
 use super::*;
 
 fn heading_form(rt: &Runtime<State>) -> &Form<HeadingDraft> {
@@ -158,4 +161,16 @@ fn save_and_what_is_wrong_are_in_reach_on_every_heading_form_in_the_smallest_win
         assert_eq!(heading_form(&rt).draft.drawing, Drawing::Bulb);
     }
     assert!(nameless > 1);
+}
+
+proptest! {
+    #[test]
+    fn a_heading_opened_for_editing_is_unchanged_until_he_changes_it(
+        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
+        colour in select(Colour::ALL.to_vec()),
+        drawing in select(Drawing::ALL.to_vec()),
+    ) {
+        let heading = Heading { name, colour, drawing };
+        prop_assert_eq!(HeadingDraft::from_heading(&heading).made(), Ok(heading));
+    }
 }

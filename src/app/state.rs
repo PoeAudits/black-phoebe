@@ -17,7 +17,7 @@ pub struct State {
     pub(super) page: Page,
     covered: Vec<Page>,
     pub(super) find: Find,
-    pub(super) message: Option<Message>,
+    message: Option<Message>,
     pub(super) clock: Clock,
     pub(super) last_added: BTreeMap<HouseId, HeadingId>,
     unheard: TextEdit,
@@ -105,6 +105,14 @@ impl State {
         }
     }
 
+    pub(super) fn message(&self) -> Option<&Message> {
+        self.message.as_ref()
+    }
+
+    pub(super) fn dismiss_message(&mut self) {
+        self.message = None;
+    }
+
     pub(super) fn warning(&self) -> Option<Warning<'_>> {
         match &self.message {
             Some(Message::Problem(why)) => Some(Warning::Problem(why)),
@@ -114,7 +122,7 @@ impl State {
 
     pub(super) fn dismiss_warning(&mut self) {
         match self.warning() {
-            Some(Warning::Problem(_)) => self.message = None,
+            Some(Warning::Problem(_)) => self.dismiss_message(),
             Some(Warning::Worry(_)) => {
                 if let Some(store) = self.store_mut() {
                     store.dismiss_worry();
@@ -165,6 +173,9 @@ impl State {
     pub(super) fn cover(&mut self, page: Page) {
         if mem::discriminant(&self.page) == mem::discriminant(&page) {
             return;
+        }
+        if matches!(self.page, Page::Lines(_)) {
+            self.find.hold_place();
         }
         self.message = None;
         self.covered.push(mem::replace(&mut self.page, page));

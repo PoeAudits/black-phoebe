@@ -1,4 +1,8 @@
+use proptest::prelude::{prop_assert_eq, proptest};
+use proptest::sample::select;
+
 use super::*;
+use crate::ledger::Tag;
 
 fn tag_form(rt: &Runtime<State>) -> &Form<TagDraft> {
     match &rt.state.page {
@@ -250,21 +254,13 @@ fn a_deleted_tag_is_never_told_beside_a_problem_with_the_line() {
     rt.update(|s, _| s.edit(|line: &mut LineDraft| line.heading = None));
     tap(&mut rt, "save");
     assert!(line_form(&rt).problem().is_some());
-    let tags: Vec<TagId> = (rt.state.store().unwrap().ledger().tags())
-        .map(|(id, _)| id)
-        .collect();
-    rt.update(|s, _| {
-        s.show_tags();
-        for id in tags {
-            s.start_tag_edit(id);
-            s.delete_tag();
-        }
-    });
-    settle(&mut rt);
+    for tag in every_tag(&rt) {
+        delete_tag(&mut rt, tag);
+    }
     assert!(rt.find("done").is_some());
     assert_eq!(line_form(&rt).problem(), None);
     tap(&mut rt, "save");
-    assert_eq!(rt.state.message, None);
+    assert_eq!(rt.state.message(), None);
     assert!(line_form(&rt).problem().is_some());
 }
 
@@ -284,4 +280,15 @@ fn a_refused_name_and_a_missing_name_are_never_told_together() {
     rt.update(|s, _| s.save_tag());
     assert!(!problem_shown(&rt));
     assert!(tag_form(&rt).problem().is_some());
+}
+
+proptest! {
+    #[test]
+    fn a_tag_opened_for_editing_is_unchanged_until_he_changes_it(
+        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
+        colour in select(Colour::ALL.to_vec()),
+    ) {
+        let tag = Tag { name, colour };
+        prop_assert_eq!(TagDraft::from_tag(&tag).made(), Ok(tag));
+    }
 }

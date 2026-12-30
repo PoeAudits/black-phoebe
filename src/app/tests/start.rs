@@ -103,8 +103,7 @@ fn today_is_read_when_it_is_shown_not_when_the_app_starts() {
 fn settings_that_cannot_be_read_are_told_and_the_book_still_opens() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir(folder.path().join("settings.json")).unwrap();
-    let state = State::new(opening::in_folder(folder.path().to_path_buf()));
-    let mut rt = started(state, WINDOW);
+    let mut rt = started_in(folder.path());
     settle(&mut rt);
     assert!(matches!(rt.state.book, Opened::Ready(_)));
     assert!(rt.find("notice").is_some());
@@ -119,8 +118,7 @@ fn settings_that_cannot_be_read_are_told_and_the_book_still_opens() {
 fn dismissing_a_warning_about_the_spare_copy_makes_it_go_away() {
     let folder = tempfile::tempdir().unwrap();
     let today = String::from(Date::today().unwrap());
-    let state = State::new(opening::in_folder(folder.path().to_path_buf()));
-    let mut rt = started(state, WINDOW);
+    let mut rt = started_in(folder.path());
     settle(&mut rt);
     for name in ["1 First", "2 Second"] {
         assert!(rt.find("notice").is_none());
@@ -146,8 +144,7 @@ fn a_book_from_a_newer_app_says_to_update() {
         r#"{"app": "black-phoebe", "version": 99, "ledger": {}}"#,
     )
     .unwrap();
-    let state = State::new(opening::in_folder(folder.path().to_path_buf()));
-    let mut rt = started(state, WINDOW);
+    let mut rt = started_in(folder.path());
     settle(&mut rt);
     let said = texts(&rt).join(" ");
     assert!(said.contains("newer Black Phoebe"), "{said}");

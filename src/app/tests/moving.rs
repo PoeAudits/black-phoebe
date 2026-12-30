@@ -47,8 +47,7 @@ fn closing_the_window_with_unsaved_changes_asks_before_dropping_them() {
 #[test]
 fn closing_the_window_with_nothing_unsaved_closes_without_asking() {
     let folder = tempfile::tempdir().unwrap();
-    let state = State::new(opening::in_folder(folder.path().to_path_buf()));
-    let mut rt = started(state, WINDOW);
+    let mut rt = started_in(folder.path());
     assert!(close_window(&mut rt));
 }
 
@@ -113,15 +112,8 @@ fn closing_the_window_from_a_tag_asks_about_the_tag_and_then_the_line() {
 #[test]
 fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
     let mut rt = adding_a_line();
-    let store = rt.state.store().unwrap();
-    let tags: Vec<_> = store.ledger().tags().map(|(id, _)| id).collect();
-    for tag in tags {
-        rt.update(move |s, _| {
-            s.show_tags();
-            s.start_tag_edit(tag);
-            s.delete_tag();
-        });
-        settle(&mut rt);
+    for tag in every_tag(&rt) {
+        delete_tag(&mut rt, tag);
         let [x, y, w, h] = rect(&rt, "done");
         for found in rt.elements() {
             let [left, top, wide, tall] = found.rect;
@@ -139,16 +131,9 @@ fn the_deleted_message_covers_no_words_and_goes_when_save_is_pressed() {
 #[test]
 fn the_deleted_message_does_not_follow_him_to_the_new_heading_page() {
     let mut rt = adding_a_line();
-    let store = rt.state.store().unwrap();
-    let tags: Vec<_> = store.ledger().tags().map(|(id, _)| id).collect();
-    rt.update(|s, _| {
-        for tag in tags {
-            s.show_tags();
-            s.start_tag_edit(tag);
-            s.delete_tag();
-        }
-    });
-    settle(&mut rt);
+    for tag in every_tag(&rt) {
+        delete_tag(&mut rt, tag);
+    }
     assert!(matches!(rt.state.page, Page::Line(_)));
     assert!(rt.find("done").is_some());
     tap(&mut rt, "new-heading");
@@ -182,11 +167,11 @@ fn every_move_to_another_page_leaves_the_messages_behind() {
     ];
     for (at, go) in moves.into_iter().enumerate() {
         let before = std::mem::discriminant(&rt.state.page);
-        rt.state.message = Some(Message::Done("Deleted.".to_owned()));
+        rt.state.say(Message::Done("Deleted.".to_owned()));
         go(&mut rt.state);
         let after = std::mem::discriminant(&rt.state.page);
         assert_ne!(after, before, "move {at}");
-        assert_eq!(rt.state.message, None, "move {at}");
+        assert_eq!(rt.state.message(), None, "move {at}");
     }
 }
 
@@ -283,28 +268,17 @@ fn pressing_save_again_takes_the_last_problem_away() {
     assert!(shows_words(&rt, words::NAME_THE_TAG));
 }
 
-fn press_twice(rt: &mut Runtime<State>, key: &str) {
-    settle(rt);
-    reach(rt, key);
-    let (x, y) = rt.find(key).unwrap();
-    for _ in 0..2 {
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-    }
-    settle(rt);
-}
-
 #[test]
 fn pressing_a_button_twice_at_once_opens_its_page_once() {
     let mut rt = adding_a_line();
-    press_twice(&mut rt, "new-heading");
+    press_times(&mut rt, "new-heading", 2);
     type_into(&mut rt, "heading-name", "Roofing");
     tap(&mut rt, "save-heading");
     let (roofing, _) = heading_named(&rt, "Roofing");
     assert_eq!(line_form(&rt).draft.heading, Some(roofing));
 
     tap(&mut rt, "more-tags");
-    press_twice(&mut rt, "edit-tags");
+    press_times(&mut rt, "edit-tags", 2);
     tap(&mut rt, "back");
     line_form(&rt);
 }

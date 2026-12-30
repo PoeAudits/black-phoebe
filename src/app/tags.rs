@@ -74,7 +74,6 @@ impl State {
         };
         if let Page::Lines(page) = &mut self.page {
             page.reveal = None;
-            self.find.hold_place();
         }
         self.cover(Page::Tag(Form::new(draft, TagTarget::New)));
     }
@@ -192,10 +191,10 @@ pub(super) fn form(state: &State, store: &Store, form: &Form<TagDraft>) -> El {
     });
     let question = parts::asked(form.ask, "tag", sure);
     let draft = &form.draft;
-    let shown = draft.made().unwrap_or_else(|_| Tag {
-        name: words::shown_name(""),
+    let shown = Tag {
+        name: words::shown_name(&draft.name.text),
         colour: draft.colour,
-    });
+    };
     let sheet = parts::sheet(WIDE)
         .child(parts::labelled(
             parts::label("Name"),

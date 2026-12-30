@@ -53,7 +53,7 @@ pub(super) fn close_button(
 }
 
 fn done(state: &State) -> Option<El> {
-    let Some(Message::Done(words)) = &state.message else {
+    let Some(Message::Done(words)) = state.message() else {
         return None;
     };
     let toast = row()
@@ -80,7 +80,7 @@ fn done(state: &State) -> Option<El> {
                 .wrap(),
         )
         .child(close_button("done-close", "Dismiss", CREAM, |s, _| {
-            s.message = None;
+            s.dismiss_message();
         }));
     Some(
         row()

@@ -223,13 +223,15 @@ fn the_open_heading_shows_its_whole_name_beside_any_total() {
         "Subcontractors",
         "Professional fees",
     ];
-    for size in [(1180.0, 760.0), (1300.0, 800.0), (1440.0, 900.0)] {
-        for cents in [1_250, 128_450, 1_284_500, 123_456_789] {
-            let (mut rt, house, made) = bare_book(&names);
+    for cents in [1_250, 128_450, 1_284_500, 123_456_789] {
+        let (mut rt, house, made) = bare_book(&names);
+        for heading in &made {
+            add_money(&mut rt, house, *heading, "Ollie Pratt", cents);
+        }
+        for size in [(1180.0, 760.0), (1300.0, 800.0), (1440.0, 900.0)] {
             rt.set_viewport(size, 1.0);
-            for (name, heading) in names.iter().zip(made) {
-                add_money(&mut rt, house, heading, "Ollie Pratt", cents);
-                rt.update(|s, _| s.show_book(house, Some(heading)));
+            for (name, heading) in names.iter().zip(&made) {
+                rt.update(|s, _| s.show_book(house, Some(*heading)));
                 settle(&mut rt);
                 let (whole, _) = rune::text::measure(name, &[], look::PANEL, None);
                 let [x, y, w, h] = rect(&rt, "panel-title");

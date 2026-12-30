@@ -589,6 +589,27 @@ fn one_recipient_too_many_is_shown_and_two_become_the_rest() {
 }
 
 #[test]
+fn only_recipients_with_a_share_are_drawn() {
+    let mut ledger = Ledger::default();
+    let house = add_house(&mut ledger, "15 Willow Lane");
+    let labor = add_heading(&mut ledger, "Labor");
+    for (payee, cents) in [
+        ("Ana", 400),
+        ("Ben", 300),
+        ("Cy", 100),
+        ("Cy", -100),
+        ("Di", -100),
+    ] {
+        add_line(
+            &mut ledger,
+            line(house, labor, Amount::Money(money(cents)), payee),
+        );
+    }
+    let who = ledger.recipients(&Filter::house(house), 7);
+    assert_eq!((who.shown, who.drawn), (4, 2));
+}
+
+#[test]
 fn money_names_each_way_it_cannot_read() {
     assert_eq!(Money::parse("  "), Err(MoneyError::Empty));
     assert_eq!(Money::parse("0.00"), Ok(money(0)));

@@ -78,11 +78,12 @@ pub struct Recipients {
     pub people: Vec<Paid>,
     pub lines: usize,
     pub shown: usize,
+    pub drawn: usize,
     pub rest: Option<Rest>,
     pub split: Split,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rest {
     pub people: usize,
     pub lines: usize,
@@ -96,12 +97,16 @@ impl Recipients {
             true => room,
             false => people.len(),
         };
-        let rest = &people[shown..];
+        let (top, rest) = people.split_at(shown);
+        let split = Split::of(people.iter().map(Paid::net));
         Recipients {
             lines: people.iter().map(|row| row.lines).sum(),
             shown,
+            drawn: (top.iter())
+                .take_while(|row| !split.share(row.net()).is_none())
+                .count(),
             rest: (!rest.is_empty()).then(|| Rest::of(rest)),
-            split: Split::of(people.iter().map(Paid::net)),
+            split,
             people,
         }
     }
@@ -109,17 +114,13 @@ impl Recipients {
 
 impl Rest {
     fn of(rows: &[Paid]) -> Rest {
-        let nets = |credit: bool| {
-            rows.iter()
-                .map(Paid::net)
-                .filter(move |net| net.is_credit() == credit)
-                .sum()
-        };
         Rest {
             people: rows.len(),
             lines: rows.iter().map(|row| row.lines).sum(),
-            net_paid: nets(false),
-            net_credit: nets(true),
+            net_paid: Split::of(rows.iter().map(Paid::net)).whole(),
+            net_credit: (rows.iter().map(Paid::net))
+                .filter(|net| net.is_credit())
+                .sum(),
         }
     }
 }

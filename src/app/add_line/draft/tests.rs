@@ -2,10 +2,7 @@ use std::collections::BTreeSet;
 
 use proptest::collection::btree_set;
 use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
-use proptest::sample::select;
 
-use super::super::super::add_heading::HeadingDraft;
-use super::super::super::tags::TagDraft;
 use super::{
     Amount, Draft, HeadingId, HouseId, Kind, Line, LineDraft, LineDraftError, Miles, Money, TagId,
 };
@@ -40,25 +37,6 @@ fn tag_id() -> TagId {
 }
 
 proptest! {
-    #[test]
-    fn a_tag_opened_for_editing_is_unchanged_until_he_changes_it(
-        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
-        colour in select(Colour::ALL.to_vec()),
-    ) {
-        let tag = Tag { name, colour };
-        prop_assert_eq!(TagDraft::from_tag(&tag).made(), Ok(tag));
-    }
-
-    #[test]
-    fn a_heading_opened_for_editing_is_unchanged_until_he_changes_it(
-        name in "[A-Za-z&]([A-Za-z& ]{0,20}[A-Za-z&])?",
-        colour in select(Colour::ALL.to_vec()),
-        drawing in select(Drawing::ALL.to_vec()),
-    ) {
-        let heading = Heading { name, colour, drawing };
-        prop_assert_eq!(HeadingDraft::from_heading(&heading).made(), Ok(heading));
-    }
-
     #[test]
     fn a_typed_credit_saves_as_a_credit_whichever_way_the_toggle_points(
         cents in 1..=Money::LIMIT_CENTS,

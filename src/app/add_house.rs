@@ -64,7 +64,10 @@ pub(super) fn view(state: &State, store: &Store, form: &Form<HouseDraft>) -> El 
     let draft = &form.draft;
     let header = parts::form_header("All houses", "Add a house", el());
     let question = parts::asked(form.ask, "house", None);
-    let house = draft.made().ok();
+    let (name, ink) = match draft.made() {
+        Ok(house) => (house.name, INK),
+        Err(_) => ("Your next house".to_owned(), INK_3),
+    };
     let sheet = parts::sheet(620.0)
         .child(parts::labelled(
             parts::label("Name"),
@@ -113,16 +116,7 @@ pub(super) fn view(state: &State, store: &Store, form: &Form<HouseDraft>) -> El 
                 .pt(22.0)
                 .pb(28.0)
                 .gap(4.0)
-                .child(
-                    text(house.map_or_else(|| "Your next house".to_owned(), |house| house.name))
-                        .font(look::NAME)
-                        .color(if form.ready() {
-                            INK.color()
-                        } else {
-                            INK_3.color()
-                        })
-                        .max_lines(1),
-                )
+                .child(text(name).font(look::NAME).color(ink.color()).max_lines(1))
                 .child(
                     text(draft.town.text.trim().to_owned())
                         .font(look::BODY)

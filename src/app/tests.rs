@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use rune::{CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -46,6 +47,10 @@ fn started(state: State, size: (f32, f32)) -> Runtime<State> {
         .headless_runtime(size, Env::new(false, 1.0));
     rt.frame(0.0);
     rt
+}
+
+fn started_in(folder: &Path) -> Runtime<State> {
+    started(State::new(opening::in_folder(folder.to_path_buf())), WINDOW)
 }
 
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
@@ -105,13 +110,19 @@ fn first_panel_line(rt: &Runtime<State>) -> String {
 }
 
 fn tap(rt: &mut Runtime<State>, key: &str) {
+    press_times(rt, key, 1);
+}
+
+fn press_times(rt: &mut Runtime<State>, key: &str, times: usize) {
     settle(rt);
     reach(rt, key);
     let Some((x, y)) = rt.find(key) else {
         panic!("nothing on screen is keyed {key}");
     };
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+    for _ in 0..times {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
     settle(rt);
 }
 
@@ -177,7 +188,7 @@ fn shown_text(rt: &Runtime<State>, key: &str) -> Option<String> {
 }
 
 fn problem_shown(rt: &Runtime<State>) -> bool {
-    matches!(rt.state.message, Some(Message::Problem(_)))
+    matches!(rt.state.message(), Some(Message::Problem(_)))
 }
 
 fn line_with_note(rt: &Runtime<State>, note: &str) -> (LineId, HouseId) {
@@ -204,8 +215,7 @@ fn play(script: &str) -> Played {
 
 fn play_to(script: &str, stop: &str) -> Played {
     let folder = tempfile::tempdir().unwrap();
-    let state = State::new(opening::in_folder(folder.path().to_path_buf()));
-    let mut rt = started(state, WINDOW);
+    let mut rt = started_in(folder.path());
     let path = format!("{}/scripts/{script}.json", env!("CARGO_MANIFEST_DIR"));
     let events: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -355,6 +365,20 @@ fn tag_named(rt: &Runtime<State>, name: &str) -> TagId {
         panic!("the practice book has no {name} tag");
     };
     id
+}
+
+fn every_tag(rt: &Runtime<State>) -> Vec<TagId> {
+    let ledger = rt.state.store().unwrap().ledger();
+    ledger.tags().map(|(id, _)| id).collect()
+}
+
+fn delete_tag(rt: &mut Runtime<State>, id: TagId) {
+    rt.update(|s, _| {
+        s.show_tags();
+        s.start_tag_edit(id);
+        s.delete_tag();
+    });
+    settle(rt);
 }
 
 fn adding_a_line() -> Runtime<State> {

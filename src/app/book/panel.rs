@@ -161,7 +161,6 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
                 .font(look::PANEL)
                 .color(INK.color())
                 .w(whole.ceil())
-                .shrink()
                 .truncate(),
         )
         .children(total.map(|total| {
