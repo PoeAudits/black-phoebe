@@ -2647,13 +2647,23 @@ fn typed_name(rt: &Runtime<State>, field: &str) -> String {
 #[test]
 fn dismissing_a_warning_about_the_spare_copy_makes_it_go_away() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join("settings.json")).unwrap();
+    let today = String::from(Date::today().unwrap());
     let state = State::new(opening::in_folder(folder.path().to_path_buf()));
     let mut rt = app()
         .init(move || state)
         .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     settle(&mut rt);
-    assert!(rt.find("notice").is_some());
+    for name in ["1 First", "2 Second"] {
+        assert!(rt.find("notice").is_none());
+        rt.update(|s, _| {
+            s.start_house();
+            s.house_text(|draft| &mut draft.name).replace_text(name);
+            s.save_house();
+        });
+        settle(&mut rt);
+        std::fs::create_dir_all(folder.path().join(format!("ledger.{today}.json.tmp"))).unwrap();
+    }
+    assert!(texts(&rt).join(" ").contains("spare copy"));
     tap(&mut rt, "notice-close");
     assert!(rt.find("notice").is_none());
 }

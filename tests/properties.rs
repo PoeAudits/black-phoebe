@@ -1,5 +1,6 @@
 mod common;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use black_phoebe::format;
@@ -593,15 +594,33 @@ fn a_reopened_store_holds_every_change() {
         cases: 12,
         ..Config::default()
     };
+    let made = RefCell::new(BTreeSet::new());
     let failed = |e: &dyn std::error::Error| TestCaseError::fail(e.to_string());
-    let outcome = TestRunner::new(few).run(&vec(step(), 4..12), |steps| {
+    let outcome = TestRunner::new(few).run(&vec(step(), 30..50), |steps| {
         let dir = tempfile::tempdir().map_err(|e| failed(&e))?;
         let mut store = Store::open(dir.path().join("book")).map_err(|e| failed(&e))?;
         let mut model = Ledger::default();
+        let start = [
+            Action::AddHouse(House {
+                name: "1 First".to_owned(),
+                town: String::new(),
+            }),
+            Action::AddHeading(Heading {
+                name: "Repairs".to_owned(),
+                colour: Colour::Blue,
+                drawing: Drawing::Keys,
+            }),
+        ];
+        for action in start {
+            prop_assert_eq!(store.apply(action.clone()).ok(), model.apply(action).ok());
+        }
         for step in &steps {
             let action = step.action(store.ledger());
             match (store.apply(action.clone()), model.apply(action)) {
-                (Ok(saved), Ok(applied)) => prop_assert_eq!(saved, applied),
+                (Ok(saved), Ok(applied)) => {
+                    prop_assert_eq!(saved, applied);
+                    made.borrow_mut().insert(kind(&applied));
+                }
                 (Err(ApplyError::Rejected(refused)), Err(error)) => prop_assert_eq!(refused, error),
                 (saved, applied) => prop_assert!(false, "{saved:?} but {applied:?}"),
             }
@@ -612,4 +631,19 @@ fn a_reopened_store_holds_every_change() {
         Ok(())
     });
     assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(made.borrow().len(), 9, "{made:?}");
+}
+
+fn kind(applied: &Applied) -> &'static str {
+    match applied {
+        Applied::HouseAdded(_) => "house added",
+        Applied::HeadingAdded(_) => "heading added",
+        Applied::HeadingEdited(_) => "heading edited",
+        Applied::TagAdded(_) => "tag added",
+        Applied::TagEdited(_) => "tag edited",
+        Applied::TagDeleted(_) => "tag deleted",
+        Applied::LineAdded(_) => "line added",
+        Applied::LineEdited(_) => "line edited",
+        Applied::LineDeleted(_) => "line deleted",
+    }
 }
