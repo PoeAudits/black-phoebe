@@ -121,12 +121,11 @@ impl State {
         self.find.forget(id);
         self.edit_covered(|line: &mut Form<LineDraft>| line.forget_tag(id));
         self.close_page();
-        if (self.store()).is_none_or(|s| s.ledger().tags().next().is_none()) {
-            while matches!(self.page, Page::Tags) {
-                self.close_page();
-            }
+        let none_left = (self.store()).is_none_or(|s| s.ledger().tags().next().is_none());
+        if none_left && matches!(self.page, Page::Tags) {
+            self.close_page();
         }
-        self.message = Some(Message::Done(words::deleted_tag(&tag.name)));
+        self.say(Message::Done(words::deleted_tag(&tag.name)));
     }
 }
 

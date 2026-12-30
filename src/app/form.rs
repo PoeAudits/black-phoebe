@@ -40,6 +40,7 @@ pub(super) enum Exit {
 pub(super) trait Editing {
     fn changed(&self) -> bool;
     fn ask(&mut self, ask: Ask);
+    fn hush(&mut self);
 }
 
 impl<D: Draft> Form<D> {
@@ -75,6 +76,10 @@ impl<D: Draft> Editing for Form<D> {
 
     fn ask(&mut self, ask: Ask) {
         self.ask = ask;
+    }
+
+    fn hush(&mut self) {
+        self.tried = false;
     }
 }
 

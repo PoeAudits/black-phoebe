@@ -95,7 +95,14 @@ impl State {
     }
 
     pub(super) fn refuse(&mut self, why: String) {
-        self.message = Some(Message::Problem(why));
+        self.say(Message::Problem(why));
+    }
+
+    pub(super) fn say(&mut self, message: Message) {
+        self.message = Some(message);
+        if let Some(form) = self.page.form() {
+            form.hush();
+        }
     }
 
     pub(super) fn warning(&self) -> Option<Warning<'_>> {

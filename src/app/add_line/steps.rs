@@ -67,10 +67,13 @@ impl State {
             Back::Lines { house: listed } if listed == house => self.return_to(from, Some(id)),
             Back::Lines { .. } => {
                 self.return_to(from, None);
-                self.message = self
+                let moved = self
                     .store()
                     .and_then(|s| s.ledger().house(house))
                     .map(|to| Message::Done(words::moved(&line, &to.name)));
+                if let Some(moved) = moved {
+                    self.say(moved);
+                }
             }
         }
     }
@@ -82,7 +85,9 @@ impl State {
         let stored = self.stored_line(id);
         if self.apply(Action::DeleteLine(id)).is_some() {
             self.return_to(from, None);
-            self.message = stored.map(|line| Message::Done(words::deleted(&line)));
+            if let Some(line) = stored {
+                self.say(Message::Done(words::deleted(&line)));
+            }
         }
     }
 }

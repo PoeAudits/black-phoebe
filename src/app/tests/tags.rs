@@ -243,3 +243,45 @@ fn work_on_tags_that_cannot_be_saved_stays_on_the_page() {
     assert!(problem_shown(&played.rt));
     assert_eq!(line_form(&played.rt).draft.tags.len(), 1);
 }
+
+#[test]
+fn a_deleted_tag_is_never_told_beside_a_problem_with_the_line() {
+    let mut rt = adding_a_line();
+    rt.update(|s, _| s.edit(|line: &mut LineDraft| line.heading = None));
+    tap(&mut rt, "save");
+    assert!(line_form(&rt).problem().is_some());
+    let tags: Vec<TagId> = (rt.state.store().unwrap().ledger().tags())
+        .map(|(id, _)| id)
+        .collect();
+    rt.update(|s, _| {
+        s.show_tags();
+        for id in tags {
+            s.start_tag_edit(id);
+            s.delete_tag();
+        }
+    });
+    settle(&mut rt);
+    assert!(rt.find("done").is_some());
+    assert_eq!(line_form(&rt).problem(), None);
+    tap(&mut rt, "save");
+    assert_eq!(rt.state.message, None);
+    assert!(line_form(&rt).problem().is_some());
+}
+
+#[test]
+fn a_refused_name_and_a_missing_name_are_never_told_together() {
+    let mut rt = adding_a_line();
+    rt.update(|s, _| {
+        s.start_tag();
+        s.text(|tag: &mut TagDraft| &mut tag.name)
+            .replace_text("Undecided");
+        s.save_tag();
+        s.text(|tag: &mut TagDraft| &mut tag.name).replace_text("");
+    });
+    settle(&mut rt);
+    assert!(problem_shown(&rt));
+    assert_eq!(tag_form(&rt).problem(), None);
+    rt.update(|s, _| s.save_tag());
+    assert!(!problem_shown(&rt));
+    assert!(tag_form(&rt).problem().is_some());
+}
