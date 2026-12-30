@@ -282,3 +282,45 @@ fn pressing_save_again_takes_the_last_problem_away() {
     assert!(!problem_shown(&rt));
     assert!(shows_words(&rt, words::NAME_THE_TAG));
 }
+
+fn press_twice(rt: &mut Runtime<State>, key: &str) {
+    settle(rt);
+    reach(rt, key);
+    let (x, y) = rt.find(key).unwrap();
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    settle(rt);
+}
+
+#[test]
+fn pressing_a_button_twice_at_once_opens_its_page_once() {
+    let mut rt = adding_a_line();
+    press_twice(&mut rt, "new-heading");
+    type_into(&mut rt, "heading-name", "Roofing");
+    tap(&mut rt, "save-heading");
+    let (roofing, _) = heading_named(&rt, "Roofing");
+    assert_eq!(line_form(&rt).draft.heading, Some(roofing));
+
+    tap(&mut rt, "more-tags");
+    press_twice(&mut rt, "edit-tags");
+    tap(&mut rt, "back");
+    line_form(&rt);
+}
+
+#[test]
+fn leaving_a_new_line_returns_to_the_house_it_was_started_from() {
+    let (mut rt, house) = runtime(Fill::Tagged);
+    let house = house.unwrap();
+    let mut houses = rt.state.store().unwrap().ledger().houses();
+    let (other, _) = houses.find(|(id, _)| *id != house).unwrap();
+    drop(houses);
+    rt.update(|s, _| {
+        s.start_line(house, None);
+        s.edit(|line: &mut LineDraft| line.house = other);
+    });
+    tap(&mut rt, "back");
+    tap(&mut rt, "leave-discard");
+    assert_eq!(open_book(&rt), (house, None));
+}

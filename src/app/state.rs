@@ -156,6 +156,9 @@ impl State {
     }
 
     pub(super) fn cover(&mut self, page: Page) {
+        if mem::discriminant(&self.page) == mem::discriminant(&page) {
+            return;
+        }
         self.message = None;
         self.covered.push(mem::replace(&mut self.page, page));
     }
