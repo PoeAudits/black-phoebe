@@ -244,8 +244,8 @@ pub fn worry(worry: &Worry) -> &'static str {
         Worry::Unflushed { .. } => {
             "Your work was saved, but this computer could not make sure it will last. Check that its disk is working."
         }
-        Worry::Backup(BackupError::RemoveOld { .. }) => {
-            "An old spare copy of the book could not be removed. Your work is still saved."
+        Worry::Backup(BackupError::RemoveOld { .. } | BackupError::ListFolder { .. }) => {
+            "Old spare copies of the book could not be cleared away. Your work is still saved."
         }
         Worry::Backup(_) => {
             "Today's spare copy of the book could not be made. Your work is still saved."
