@@ -216,12 +216,32 @@ fn deleting_the_last_line_of_the_open_heading_opens_the_whole_house() {
 }
 
 #[test]
-fn the_open_heading_keeps_room_for_its_name_beside_a_long_total() {
-    for size in [(1180.0, 760.0), (1240.0, 800.0), (1440.0, 900.0)] {
-        let rt = scene_at("book-credits-materials", size);
-        let [x, y, w, h] = rect(&rt, "panel-title");
-        assert!(w >= 110.0, "{size:?} leaves {w}");
-        let [tx, ty, _, _] = rect(&rt, "panel-total");
-        assert!(x + w <= tx || y + h <= ty, "{size:?}");
+fn the_open_heading_shows_its_whole_name_beside_any_total() {
+    let names = [
+        "Deck",
+        "Loan interest",
+        "Subcontractors",
+        "Professional fees",
+    ];
+    for size in [(1180.0, 760.0), (1300.0, 800.0), (1440.0, 900.0)] {
+        for cents in [1_250, 128_450, 1_284_500, 123_456_789] {
+            let (mut rt, house, made) = bare_book(&names);
+            rt.set_viewport(size, 1.0);
+            for (name, heading) in names.iter().zip(made) {
+                add_money(&mut rt, house, heading, "Ollie Pratt", cents);
+                rt.update(|s, _| s.show_book(house, Some(heading)));
+                settle(&mut rt);
+                let (whole, _) = rune::text::measure(name, &[], look::PANEL, None);
+                let [x, y, w, h] = rect(&rt, "panel-title");
+                let [tx, ty, tw, _] = rect(&rt, "panel-total");
+                let case = format!("{name} {cents} {size:?}");
+                assert!(w + 0.5 >= whole, "{case} leaves {w} of {whole}");
+                assert!(x + w <= tx || y + h <= ty, "{case} overlaps");
+                let [ex, _, _, _] = rect(&rt, "edit-heading");
+                assert!(tx + tw <= ex, "{case} runs under the button");
+                let beside = ex - 14.0 - x >= whole.ceil() + 12.0 + tw + 1.0;
+                assert_eq!(ty < y + h, beside, "{case} wraps only when it must");
+            }
+        }
     }
 }
