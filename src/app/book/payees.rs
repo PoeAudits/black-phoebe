@@ -21,10 +21,7 @@ struct Group {
 }
 
 pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Option<&Part>) -> El {
-    let filter = Filter {
-        heading: open.map(|part| part.id),
-        ..Filter::house(page.house)
-    };
+    let filter = Filter::under(page.house, open.map(|part| part.id));
     let groups = groups(ledger, &filter, open);
     let lines: usize = groups.iter().map(|group| group.paid.lines).sum();
     let many = groups.len() > SHOWN + 1;

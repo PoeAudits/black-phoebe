@@ -49,10 +49,7 @@ pub(super) fn view(
         .map_or(NARROWEST - 2.0 * EDGE, |lines| lines[2])
         - 2.0 * SIDE;
     let ledger = store.ledger();
-    let filter = Filter {
-        heading: open.map(|part| part.id),
-        ..Filter::house(house)
-    };
+    let filter = Filter::under(house, open.map(|part| part.id));
     let mut lines: Vec<(LineId, &Line)> = ledger.lines(&filter).collect();
     lines.reverse();
     let sheets = lines.len().div_ceil(per_sheet).max(1);

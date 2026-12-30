@@ -278,6 +278,10 @@ impl Ledger {
         found.into_iter().map(|(id, kept)| (id, &kept.line))
     }
 
+    pub fn any(&self, filter: &Filter) -> bool {
+        self.entered(filter).next().is_some()
+    }
+
     fn entered<'a>(
         &'a self,
         filter: &Filter,

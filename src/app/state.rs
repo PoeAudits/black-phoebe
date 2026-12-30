@@ -132,7 +132,7 @@ impl State {
                 Some(applied)
             }
             Err(error) => {
-                self.notice = Some(words::apply_problem(&error));
+                self.refuse(words::apply_problem(&error));
                 None
             }
         }
@@ -169,7 +169,7 @@ impl State {
     pub(super) fn open_house(&mut self, house: HouseId) {
         match self.store_mut().is_some_and(|s| s.open_house(house)) {
             true => self.show_book(house, None),
-            false => self.notice = Some(words::missing_house()),
+            false => self.refuse(words::missing_house()),
         }
     }
 
@@ -196,12 +196,8 @@ impl State {
     }
 
     fn has_lines(&self, house: HouseId, heading: HeadingId) -> bool {
-        let under = Filter {
-            heading: Some(heading),
-            ..Filter::house(house)
-        };
-        self.store()
-            .is_some_and(|s| s.ledger().lines(&under).next().is_some())
+        let under = Filter::under(house, Some(heading));
+        self.store().is_some_and(|s| s.ledger().any(&under))
     }
 
     pub(super) fn pick_heading(&mut self, house: HouseId, heading: HeadingId) {
@@ -214,7 +210,7 @@ impl State {
             return;
         };
         let Some(mut line) = self.stored_line(id) else {
-            self.notice = Some(words::missing_line());
+            self.refuse(words::missing_line());
             return;
         };
         if !line.tags.remove(&tag) {
@@ -230,10 +226,21 @@ impl State {
     }
 
     fn uncover_line(&mut self) {
-        match self.take_page().uncovered() {
-            Ok(line) => self.go_to(Page::Line(line)),
-            Err(page) => self.page = page,
+        while self.page.covers_line() {
+            self.discard_changes();
         }
+    }
+
+    fn cover_line(&mut self, cover: impl FnOnce(Box<LineForm>) -> Page) {
+        match self.take_page() {
+            Page::Line(line) | Page::Tags(line) => self.go_to(cover(line)),
+            page => self.page = page,
+        }
+    }
+
+    fn refuse(&mut self, why: String) {
+        self.done = None;
+        self.notice = Some(why);
     }
 
     pub(super) fn leave(&mut self) {
@@ -318,8 +325,7 @@ impl State {
 
     pub(super) fn start_edit(&mut self, id: LineId, from: Back) {
         let Some(line) = self.stored_line(id) else {
-            self.done = None;
-            self.notice = Some(words::missing_line());
+            self.refuse(words::missing_line());
             return;
         };
         if let Back::Lines { .. } = from {
@@ -354,7 +360,7 @@ impl State {
 
     fn add_line(&mut self, line: Line) {
         let Some(added) = self.today() else {
-            self.notice = Some(words::no_today());
+            self.refuse(words::no_today());
             return;
         };
         let (house, heading) = (line.house, line.heading);
@@ -406,19 +412,17 @@ impl State {
             Some(store) => store.ledger().unused_look(),
             None => return,
         };
-        match self.take_page() {
-            Page::Line(line) => self.go_to(Page::Heading(Form::new(
+        self.cover_line(|line| {
+            Page::Heading(Form::new(
                 HeadingDraft::new(look),
                 HeadingTarget::New { line },
-            ))),
-            page => self.page = page,
-        }
+            ))
+        });
     }
 
     pub(super) fn start_heading_edit(&mut self, house: HouseId, id: HeadingId) {
         let Some(heading) = self.store().and_then(|s| s.ledger().heading(id)) else {
-            self.done = None;
-            self.notice = Some(words::missing_heading());
+            self.refuse(words::missing_heading());
             return;
         };
         let draft = HeadingDraft::from_heading(heading);
@@ -440,54 +444,47 @@ impl State {
             HeadingTarget::New { .. } => Action::AddHeading(heading),
             HeadingTarget::Stored { id, .. } => Action::EditHeading(id, heading),
         };
-        match self.apply(action) {
-            Some(Applied::HeadingAdded(id)) => {
-                self.uncover_line();
-                self.edit_line(|line| line.heading = Some(id));
-            }
-            Some(_) => self.discard_changes(),
-            None => {}
+        let Some(applied) = self.apply(action) else {
+            return;
+        };
+        self.discard_changes();
+        if let Applied::HeadingAdded(id) = applied {
+            self.edit_line(|line| line.heading = Some(id));
         }
     }
 
     pub(super) fn show_tags(&mut self) {
-        match self.take_page() {
-            Page::Line(line) => self.go_to(Page::Tags(line)),
-            page => self.page = page,
-        }
+        self.cover_line(Page::Tags);
     }
 
     pub(super) fn start_tag(&mut self) {
-        match self.take_page() {
-            Page::Line(line) => self.show_new_tag(TagTarget::New { line }),
-            page => self.page = page,
+        if let Some(draft) = self.new_tag() {
+            self.cover_line(|line| Page::Tag(Form::new(draft, TagTarget::New { line })));
         }
     }
 
     pub(super) fn start_tag_to_highlight(&mut self, house: HouseId) {
         self.find.hold_place();
-        self.show_new_tag(TagTarget::ToHighlight { house });
+        if let Some(draft) = self.new_tag() {
+            self.go_to(Page::Tag(Form::new(
+                draft,
+                TagTarget::ToHighlight { house },
+            )));
+        }
     }
 
-    fn show_new_tag(&mut self, target: TagTarget) {
-        if let Some(colour) = self.store().map(|s| s.ledger().unused_tag_colour()) {
-            self.go_to(Page::Tag(Form::new(TagDraft::new(colour), target)));
-        }
+    fn new_tag(&self) -> Option<TagDraft> {
+        let store = self.store()?;
+        Some(TagDraft::new(store.ledger().unused_tag_colour()))
     }
 
     pub(super) fn start_tag_edit(&mut self, id: TagId) {
         let Some(tag) = self.store().and_then(|s| s.ledger().tag(id)) else {
-            self.done = None;
-            self.notice = Some(words::missing_tag());
+            self.refuse(words::missing_tag());
             return;
         };
         let draft = TagDraft::from_tag(tag);
-        match self.take_page() {
-            Page::Tags(line) => {
-                self.go_to(Page::Tag(Form::new(draft, TagTarget::Stored { id, line })));
-            }
-            page => self.page = page,
-        }
+        self.cover_line(|line| Page::Tag(Form::new(draft, TagTarget::Stored { id, line })));
     }
 
     pub(super) fn save_tag(&mut self) {
@@ -502,16 +499,15 @@ impl State {
             TagTarget::New { .. } | TagTarget::ToHighlight { .. } => Action::AddTag(tag),
             TagTarget::Stored { id, .. } => Action::EditTag(id, tag),
         };
-        match self.apply(action) {
-            Some(Applied::TagAdded(id)) => {
-                self.discard_changes();
-                match self.page {
-                    Page::Lines(_) => self.find.highlight(id),
-                    _ => self.edit_line(|line| line.toggle_tag(id)),
-                }
+        let Some(applied) = self.apply(action) else {
+            return;
+        };
+        self.discard_changes();
+        if let Applied::TagAdded(id) = applied {
+            match self.page {
+                Page::Lines(_) => self.find.highlight(id),
+                _ => self.edit_line(|line| line.toggle_tag(id)),
             }
-            Some(_) => self.discard_changes(),
-            None => {}
         }
     }
 

@@ -140,28 +140,17 @@ impl Page {
         }
     }
 
-    pub(super) fn uncovered(self) -> Result<Box<LineForm>, Page> {
+    pub(super) fn covers_line(&self) -> bool {
         match self {
-            Page::Tags(line) => Ok(line),
-            Page::Heading(form) => match *form {
-                Form {
-                    target: HeadingTarget::New { line },
-                    ..
-                } => Ok(line),
-                form => Err(Page::Heading(Box::new(form))),
+            Page::Tags(_) => true,
+            Page::Heading(form) => matches!(form.target, HeadingTarget::New { .. }),
+            Page::Tag(form) => match form.target {
+                TagTarget::New { .. } | TagTarget::Stored { .. } => true,
+                TagTarget::ToHighlight { .. } => false,
             },
-            Page::Tag(form) => match *form {
-                Form {
-                    target: TagTarget::New { line } | TagTarget::Stored { line, .. },
-                    ..
-                } => Ok(line),
-                form => Err(Page::Tag(Box::new(form))),
-            },
-            page @ (Page::Houses
-            | Page::AddHouse(_)
-            | Page::Book(_)
-            | Page::Lines(_)
-            | Page::Line(_)) => Err(page),
+            Page::Houses | Page::AddHouse(_) | Page::Book(_) | Page::Lines(_) | Page::Line(_) => {
+                false
+            }
         }
     }
 }

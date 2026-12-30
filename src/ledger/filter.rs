@@ -42,6 +42,13 @@ impl Filter {
         }
     }
 
+    pub fn under(house: HouseId, heading: Option<HeadingId>) -> Filter {
+        Filter {
+            heading,
+            ..Filter::house(house)
+        }
+    }
+
     pub fn payee(name: &str) -> Filter {
         Filter {
             payee: Some(name.to_owned()),
