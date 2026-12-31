@@ -120,6 +120,12 @@ fn the_amount_can_be_typed_right_after_choosing_mileage() {
     tap(&mut rt, "mileage");
     type_words(&mut rt, "42.50");
     assert_eq!(line_form(&rt).draft.amount.text, "42.50");
+    rt.update(|s, _| s.start_line(house, Some(headings[0])));
+    settle(&mut rt);
+    tap(&mut rt, "mileage");
+    tap(&mut rt, "miles");
+    type_words(&mut rt, "120");
+    assert_eq!(line_form(&rt).draft.amount.text, "120");
 }
 
 #[test]

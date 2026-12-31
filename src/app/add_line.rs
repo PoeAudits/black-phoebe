@@ -452,8 +452,11 @@ fn unit_choice(unit: Unit) -> El {
                     .center()
                     .fill(fill)
                     .press_scale(0.97)
-                    .on_press(move |s: &mut State| {
+                    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                         s.edit(|line: &mut LineDraft| line.choose(Kind::Mileage(side)));
+                        if s.amount_is_empty() {
+                            tx.focus("amount", true);
+                        }
                     })
                     .child(text(words).font(look::BUTTON).color(ink))
             }),
