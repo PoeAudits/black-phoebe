@@ -84,13 +84,10 @@ pub(super) fn view(
                     if chosen { Face::Paper } else { Face::Tint },
                 ))
                 .child(
-                    text(match part.sub.is_all_mileage() {
-                        true => "apart".to_owned(),
-                        false => words::percent(part.share),
-                    })
-                    .key("share")
-                    .font(look::TINY)
-                    .color(full.shade(0.35).color()),
+                    text(words::percent(part.share))
+                        .key("share")
+                        .font(look::TINY)
+                        .color(full.shade(0.35).color()),
                 ),
         )
         .child(
@@ -106,7 +103,7 @@ pub(super) fn view(
                         .max_lines(2),
                 )
                 .child(
-                    text(words::whole_sum(part.sub))
+                    text(words::whole(part.sub.money))
                         .key("total")
                         .font(match part.sub.money.is_credit() {
                             true => look::CARD_CREDIT,

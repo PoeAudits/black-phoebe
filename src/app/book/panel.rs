@@ -130,11 +130,8 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
             (
                 ring_disc(part.heading, 46.0),
                 part.heading.name.clone(),
-                match part.sub.mileage.is_none() {
-                    true => format!("{lines} · newest first"),
-                    false => words::about(lines, part.sub),
-                },
-                Some(words::sum(part.sub)),
+                format!("{lines} · newest first"),
+                Some(part.sub.money.to_string()),
             )
         }
         None => (

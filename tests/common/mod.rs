@@ -3,7 +3,7 @@ use std::fmt::Debug;
 
 use black_phoebe::ledger::{
     Action, Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, House, HouseId, Join,
-    Ledger, Line, LineId, Miles, Money, Tag, TagId, Tagged, Wanted,
+    Ledger, Line, LineId, Miles, Money, Rate, Tag, TagId, Tagged, Trip, Wanted,
 };
 use proptest::arbitrary::any;
 use proptest::collection::vec;
@@ -280,7 +280,10 @@ fn amount() -> impl Strategy<Value = Amount> {
     prop_oneof![
         4 => money.clone().prop_map(Amount::Money),
         1 => money.prop_map(Amount::Mileage),
-        1 => any::<u32>().prop_map(|tenths| Amount::Miles(Miles::from_tenths(tenths))),
+        1 => (any::<u32>(), 0..Rate::LIMIT).prop_map(|(tenths, rate)| Amount::Miles(Trip {
+            miles: Miles::from_tenths(tenths),
+            rate: Rate::from_tenth_cents(rate).unwrap(),
+        })),
     ]
 }
 

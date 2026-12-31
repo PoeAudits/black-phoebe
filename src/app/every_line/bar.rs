@@ -295,15 +295,7 @@ fn about(state: &State, ledger: &Ledger, all: &Totals, found: &Found) -> El {
             ),
         ),
     };
-    let sub = shown.whole();
-    let total = match narrows {
-        true => format!("{label}{}", words::sum(sub)),
-        false => format!("{label}{}", sub.money),
-    };
-    let detail = match narrows {
-        true => words::about(detail, sub),
-        false => words::with_mileage(detail, sub.mileage),
-    };
+    let total = format!("{label}{}", shown.basis());
     let end = total.len();
     row()
         .w_full()

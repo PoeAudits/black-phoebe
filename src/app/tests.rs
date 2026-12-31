@@ -17,7 +17,7 @@ use super::tags::{TagDraft, TagTarget};
 use super::{app, close_request, spec, words};
 use crate::ledger::{
     Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
-    Mileage, Money, TagId,
+    Money, TagId,
 };
 use crate::look;
 use crate::store::Store;

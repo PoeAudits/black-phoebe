@@ -3,7 +3,7 @@ use super::super::page::{Back, Page};
 use super::super::state::{Message, State};
 use super::super::words;
 use super::draft::{Kind, LineDraft, LineTarget, Unit};
-use crate::ledger::{Action, Amount, Applied, HeadingId, HouseId, Line, LineId, Mileage};
+use crate::ledger::{Action, Amount, Applied, HeadingId, HouseId, Line, LineId};
 
 impl State {
     pub(in crate::app) fn start_line(&mut self, house: HouseId, heading: Option<HeadingId>) {
@@ -50,7 +50,8 @@ impl State {
         }
     }
 
-    fn show_line(&mut self, draft: LineDraft, target: LineTarget) {
+    fn show_line(&mut self, mut draft: LineDraft, target: LineTarget) {
+        draft.offer_rate(self.store().and_then(|store| store.ledger().last_rate()));
         let mut form = Form::new(draft, target);
         form.draft.focus_amount();
         self.cover(Page::Line(form));
@@ -70,7 +71,7 @@ impl State {
             return;
         };
         let (house, heading) = (line.house, line.heading);
-        let drove = !Mileage::of(line.amount).is_none();
+        let drove = line.amount.is_mileage();
         if let Some(Applied::LineAdded(id)) = self.apply(Action::AddLine { line, added }) {
             if !drove {
                 self.last_added.insert(house, heading);

@@ -196,7 +196,8 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
                 )
                 .children(unit.map(unit_choice)),
         )
-        .child(kind_choice(draft.kind()));
+        .child(kind_choice(draft.kind()))
+        .children(miles.then(|| rate(draft)));
     let payee = col()
         .gap(10.0)
         .child(parts::label("Who or what"))
@@ -363,6 +364,33 @@ fn sheet(state: &State, store: &Store, form: &LineForm) -> El {
     )
 }
 
+fn rate(draft: &LineDraft) -> El {
+    row()
+        .w_full()
+        .pt(6.0)
+        .gap(14.0)
+        .center_y()
+        .child(parts::label("Dollars a mile"))
+        .child(
+            parts::boxed(
+                parts::entry("rate", &draft.rate, "0.70", |line: &mut LineDraft| {
+                    &mut line.rate
+                })
+                .label("Dollars a mile")
+                .reveal_caret_on_focus(true)
+                .on_submit(|s: &mut State, _| s.save_line()),
+            )
+            .w(130.0),
+        )
+        .children(draft.trip().ok().map(|trip| {
+            text(format!("comes to {}", trip.worth()))
+                .key("trip-worth")
+                .font(look::BODY)
+                .color(INK_2.color())
+                .max_lines(1)
+        }))
+}
+
 fn kind_choice(kind: Kind) -> El {
     let mileage = matches!(kind, Kind::Mileage(_));
     row()
@@ -525,7 +553,7 @@ fn picker(store: &Store, form: &LineForm) -> El {
     let cards = ledger.headings().map(|(id, heading)| {
         let tones = look::tones(heading.colour);
         let picked = form.draft.heading == Some(id);
-        let so_far = words::whole_sum(totals.heading(id));
+        let so_far = words::whole(totals.heading(id).money);
         parts::tile(row(), heading.colour, picked)
             .w_full()
             .radius(20.0)

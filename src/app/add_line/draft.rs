@@ -6,8 +6,8 @@ use super::super::form::{Draft, Form};
 use super::super::page::{Back, Page};
 use super::super::words;
 use crate::ledger::{
-    Amount, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money, MoneyError, TagId,
-    TypedDateError,
+    Amount, Date, HeadingId, HouseId, Line, LineId, Miles, MilesError, Money, MoneyError, Rate,
+    RateError, TagId, Trip, TypedDateError,
 };
 
 pub(in crate::app) type LineForm = Form<LineDraft>;
@@ -43,6 +43,7 @@ pub(in crate::app) struct LineDraft {
     pub(in crate::app) amount: TextEdit,
     amount_pick: AmountPick,
     kind: Kind,
+    pub(in crate::app) rate: TextEdit,
     pub(in crate::app) payee: TextEdit,
     pub(in crate::app) date: TextEdit,
     pub(in crate::app) note: TextEdit,
@@ -67,6 +68,8 @@ pub(in crate::app) enum LineDraftError {
     Amount(MoneyError),
     #[error("{}", words::miles_problem(.0))]
     Miles(MilesError),
+    #[error("{}", words::rate_problem(.0))]
+    Rate(RateError),
     #[error("{}", words::ABOVE_ZERO)]
     ZeroAmount,
     #[error("{}", words::date_problem(.0))]
@@ -93,6 +96,7 @@ impl LineDraft {
             amount: TextEdit::default(),
             amount_pick: AmountPick::Whole,
             kind: Kind::Expense,
+            rate: TextEdit::default(),
             payee: TextEdit::default(),
             date: TextEdit::default(),
             note: TextEdit::default(),
@@ -102,21 +106,39 @@ impl LineDraft {
     }
 
     pub(in crate::app) fn from_line(line: &Line) -> LineDraft {
+        let rate = match line.amount {
+            Amount::Miles(trip) if !trip.rate.is_none() => trip.rate.to_string(),
+            Amount::Miles(_) | Amount::Money(_) | Amount::Mileage(_) => String::new(),
+        };
         let (kind, amount) = match line.amount {
             Amount::Money(money) if money.is_credit() => (Kind::Credit, words::typed_money(money)),
             Amount::Money(money) => (Kind::Expense, words::typed_money(money)),
             Amount::Mileage(money) => (Kind::Mileage(Unit::Dollars), words::typed_money(money)),
-            Amount::Miles(miles) => (Kind::Mileage(Unit::Miles), words::typed_miles(miles)),
+            Amount::Miles(trip) => (Kind::Mileage(Unit::Miles), words::typed_miles(trip.miles)),
         };
         LineDraft {
             amount: TextEdit::new(amount),
             kind,
+            rate: TextEdit::new(rate),
             payee: TextEdit::new(line.payee.clone()),
             date: TextEdit::new(line.date.map(|d| d.to_string()).unwrap_or_default()),
             note: TextEdit::new(line.note.clone()),
             tags: line.tags.clone(),
             ..LineDraft::new(line.house, Some(line.heading))
         }
+    }
+
+    pub(super) fn offer_rate(&mut self, rate: Option<Rate>) {
+        if let (true, Some(rate)) = (self.rate.text.trim().is_empty(), rate) {
+            self.rate.replace_text(rate.to_string());
+        }
+    }
+
+    pub(super) fn trip(&self) -> Result<Trip, LineDraftError> {
+        Ok(Trip {
+            miles: Miles::parse(&self.amount.text).map_err(LineDraftError::Miles)?,
+            rate: Rate::parse(&self.rate.text).map_err(LineDraftError::Rate)?,
+        })
     }
 
     fn pick_whole_amount(&mut self) {
@@ -189,9 +211,7 @@ impl LineDraft {
             Kind::Mileage(Unit::Dollars) => Money::parse(text)
                 .map(Amount::Mileage)
                 .map_err(LineDraftError::Amount),
-            Kind::Mileage(Unit::Miles) => Miles::parse(text)
-                .map(Amount::Miles)
-                .map_err(LineDraftError::Miles),
+            Kind::Mileage(Unit::Miles) => self.trip().map(Amount::Miles),
             Kind::Expense => Money::parse(text)
                 .map(Amount::Money)
                 .map_err(LineDraftError::Amount),
@@ -216,7 +236,12 @@ impl Draft for LineDraft {
         let said = |edit: &TextEdit| edit.text.trim().to_owned();
         LineValue {
             house: self.house,
-            amount: self.amount().map_err(|_| said(&self.amount)),
+            amount: self.amount().map_err(|_| match self.kind() {
+                Kind::Mileage(Unit::Miles) => {
+                    format!("{} at {}", said(&self.amount), said(&self.rate))
+                }
+                Kind::Mileage(Unit::Dollars) | Kind::Expense | Kind::Credit => said(&self.amount),
+            }),
             payee: said(&self.payee),
             date: Date::parse(&self.date.text).map_err(|_| said(&self.date)),
             note: said(&self.note),

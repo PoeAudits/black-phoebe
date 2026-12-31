@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use black_phoebe::format::DecodeError;
 use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
-    HeadingId, House, HouseId, Ledger, Line, Miles, Money, Tag,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, Rate, Tag, Trip,
 };
 use black_phoebe::store::{
     ApplyError, BackupError, OpenError, SaveError, SettingsError, Store, Worry,
@@ -71,7 +71,10 @@ const VERSION_3_BOOK: &str = r#"{
         "house": 4,
         "heading": 2,
         "amount": {
-          "tenth_miles": 125
+          "miles": {
+            "tenth_miles": 125,
+            "tenth_cents_a_mile": 700
+          }
         },
         "payee": "Home Depot",
         "date": null,
@@ -153,7 +156,10 @@ fn every_change_is_written_in_the_version_3_form() {
         ),
         (
             materials,
-            Amount::Miles(Miles::from_tenths(125)),
+            Amount::Miles(Trip {
+                miles: Miles::from_tenths(125),
+                rate: Rate::from_tenth_cents(700).unwrap(),
+            }),
             "Home Depot",
             None,
             "",
@@ -190,14 +196,13 @@ fn a_version_2_book_loads_with_its_totals() {
     let (id, house) = houses[0];
     assert_eq!(house.name, "15 Willow Lane");
     let totals = store.ledger().totals(&Filter::house(id));
-    assert_eq!(totals.basis().to_string(), "$19,974.50");
-    assert_eq!(totals.mileage().to_string(), "12.5 mi");
+    assert_eq!(totals.basis().to_string(), "$19,983.25");
     let (materials, _) = store
         .ledger()
         .headings()
         .find(|(_, heading)| heading.name == "Materials")
         .unwrap();
-    assert_eq!(totals.heading(materials).money.to_string(), "Credit $25.50");
+    assert_eq!(totals.heading(materials).money.to_string(), "Credit $16.75");
 }
 
 #[test]
@@ -484,4 +489,18 @@ fn a_change_whose_folder_cannot_be_flushed_is_made_and_worried_about() {
         .collect();
         assert!(worries.contains(&true), "{worries:?}");
     }
+}
+
+#[test]
+fn miles_written_before_there_were_rates_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let written = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 2").replace(
+        "\"miles\": {\n            \"tenth_miles\": 125,\n            \"tenth_cents_a_mile\": 700\n          }",
+        "\"tenth_miles\": 125",
+    );
+    assert!(!written.contains("a_mile"));
+    fs::write(book_file(dir.path()), written).unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    let (_, line) = store.ledger().lines(&Filter::default()).last().unwrap();
+    assert_eq!(line.amount.to_string(), "12.5 mi");
 }

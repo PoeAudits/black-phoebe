@@ -286,9 +286,9 @@ fn marks(tags: &[&Tag], look: &Look, room: f32) -> El {
 
 fn amount_width(line: &Line, look: &Look) -> f32 {
     let (figure, _) = rune::text::measure(&line.amount.to_string(), &[], look.amount, None);
-    let car = match line.amount {
-        Amount::Mileage(_) | Amount::Miles(_) => CAR + CAR_GAP,
-        Amount::Money(_) => 0.0,
+    let car = match line.amount.is_mileage() {
+        true => CAR + CAR_GAP,
+        false => 0.0,
     };
     (figure.ceil() + car).max(look.amount_w)
 }
@@ -307,7 +307,8 @@ fn amount(line: &Line, heading: Option<&Heading>, font: TextStyle) -> El {
             .child(
                 text(line.amount.to_string())
                     .font(font)
-                    .color(INK_3.color()),
+                    .color(INK.color())
+                    .max_lines(1),
             ),
         Amount::Money(money) if money.is_credit() => text(money.to_string())
             .key("amount")

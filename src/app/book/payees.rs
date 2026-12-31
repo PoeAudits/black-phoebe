@@ -72,7 +72,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
                 .children(button),
         );
     let body = match &groups[..] {
-        [] => text("No money paid yet. Mileage is kept apart.")
+        [] => text("No money paid yet.")
             .font(look::BODY)
             .color(INK_2.color()),
         [only] => single::view(cx, &ledger.payments(&filter), open, only),

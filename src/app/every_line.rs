@@ -153,7 +153,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(words::about(words::lines(sub.lines), sub))
+                    text(words::lines(sub.lines))
                         .key("count")
                         .font(look::SMALL)
                         .color(ink)
@@ -161,7 +161,7 @@ fn band(id: HeadingId, heading: &Heading, sub: Subtotal) -> El {
                 ),
         )
         .child(
-            text(words::sum(sub))
+            text(sub.money.to_string())
                 .key("total")
                 .font(look::NAME)
                 .color(ink)

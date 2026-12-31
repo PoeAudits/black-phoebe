@@ -2,8 +2,8 @@ use std::path::Path;
 
 use crate::format::DecodeError;
 use crate::ledger::{
-    ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Mileage, Miles, MilesError,
-    Money, MoneyError, Share, Subtotal, Tagged, TypedDateError, Wanted,
+    ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Miles, MilesError, Money,
+    MoneyError, RateError, Share, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
 use crate::store::{ApplyError, BackupError, OpenError, SettingsError, Worry};
@@ -48,34 +48,6 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
-}
-
-pub fn with_mileage(said: String, mileage: Mileage) -> String {
-    match mileage.is_none() {
-        true => said,
-        false => format!("{said} · {mileage} of mileage kept apart"),
-    }
-}
-
-pub fn about(said: String, sub: Subtotal) -> String {
-    match sub.is_all_mileage() {
-        true => format!("{said} · kept apart from Total Basis"),
-        false => with_mileage(said, sub.mileage),
-    }
-}
-
-pub fn sum(sub: Subtotal) -> String {
-    match sub.is_all_mileage() {
-        true => sub.mileage.to_string(),
-        false => sub.money.to_string(),
-    }
-}
-
-pub fn whole_sum(sub: Subtotal) -> String {
-    match sub.is_all_mileage() {
-        true => sub.mileage.shown(whole),
-        false => whole(sub.money),
-    }
 }
 
 pub fn total_of(shown: usize) -> String {
@@ -175,6 +147,15 @@ pub fn miles_problem(error: &MilesError) -> &'static str {
         MilesError::MisplacedComma => "Check the comma. Type 1,250.5, or leave the comma out.",
         MilesError::TooManyTenths => "Use at most one number after the dot.",
         MilesError::TooMany => "That is too many miles.",
+    }
+}
+
+pub fn rate_problem(error: &RateError) -> &'static str {
+    match error {
+        RateError::Empty => "Type how much each mile is worth, like 0.70.",
+        RateError::NotANumber => "Type the dollars for each mile as a number, like 0.70.",
+        RateError::TooManyDigits => "Use at most three numbers after the dot, like 0.725.",
+        RateError::TooMuch => "That is a lot for one mile. Type 70 cents as 0.70.",
     }
 }
 

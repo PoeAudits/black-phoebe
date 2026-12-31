@@ -8,19 +8,17 @@ mod decimal;
 mod filter;
 mod heading;
 mod ids;
-mod mileage;
 mod money;
 mod paid;
 mod split;
 mod tag;
 mod totals;
 
-pub use amount::{Amount, Miles, MilesError};
+pub use amount::{Amount, Miles, MilesError, Rate, RateError, Trip};
 pub use date::{Date, DateError, TypedDateError};
 pub use filter::{Filter, Join, Tagged, Wanted};
 pub use heading::{Colour, Drawing, Heading};
 pub use ids::{HeadingId, HouseId, LineId, TagId};
-pub use mileage::Mileage;
 pub use money::{Money, MoneyError};
 pub use paid::{Paid, Recipients, Rest, person};
 pub use split::{Share, Split};
@@ -358,7 +356,14 @@ impl Ledger {
     pub fn last_mileage(&self) -> Option<&Line> {
         (self.lines.values().rev())
             .map(|kept| &kept.line)
-            .find(|line| !Mileage::of(line.amount).is_none())
+            .find(|line| line.amount.is_mileage())
+    }
+
+    pub fn last_rate(&self) -> Option<Rate> {
+        (self.lines.values().rev()).find_map(|kept| match kept.line.amount {
+            Amount::Miles(trip) if !trip.rate.is_none() => Some(trip.rate),
+            Amount::Miles(_) | Amount::Money(_) | Amount::Mileage(_) => None,
+        })
     }
 
     pub fn paid(&self, filter: &Filter) -> Vec<Paid> {
@@ -371,10 +376,8 @@ impl Ledger {
 
     pub fn payments(&self, filter: &Filter) -> Vec<(Money, &Line)> {
         self.lines(filter)
-            .filter_map(|(_, line)| match line.amount {
-                Amount::Money(money) if money.is_expense() => Some((money, line)),
-                Amount::Money(_) | Amount::Mileage(_) | Amount::Miles(_) => None,
-            })
+            .map(|(_, line)| (line.amount.money(), line))
+            .filter(|(money, _)| money.is_expense())
             .collect()
     }
 
