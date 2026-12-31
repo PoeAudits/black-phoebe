@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use rune::{Align, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
 use super::form::{Ask, Editing};
+use super::his_pages::{Album, clips, whole_page};
 use super::page::Page;
 use super::parts::{self, BOTTOM, SIDE};
 use super::state::State;
@@ -20,6 +21,7 @@ pub(super) struct SortPage {
     pub(super) topic: usize,
     pub(super) drafts: BTreeMap<Place, AnswerDraft>,
     ask: Ask,
+    pub(super) album: Album,
 }
 
 pub(super) struct AnswerDraft {
@@ -131,13 +133,16 @@ impl State {
             topic,
             drafts: BTreeMap::new(),
             ask: Ask::Nothing,
+            album: Album::default(),
         })));
+        self.load_clips();
     }
 
     pub(super) fn show_topic(&mut self, topic: usize) {
         if let Page::Sort(page) = &mut self.page {
             page.topic = topic;
         }
+        self.load_clips();
     }
 
     pub(super) fn pick_answer(&mut self, place: Place, pick: Pick) {
@@ -222,6 +227,7 @@ impl State {
         if !self.settling(|store| store.take_apart(place)) {
             return;
         }
+        self.load_clips();
         self.forget_draft(place);
         if let Page::Sort(page) = &mut self.page {
             page.drafts = std::mem::take(&mut page.drafts)
@@ -381,7 +387,11 @@ pub(super) fn view(state: &State, store: &Store, page: &SortPage) -> El {
                 .child(rail)
                 .children(main),
         );
-    parts::frame(state, header, middle)
+    let base = parts::frame(state, header, middle);
+    match whole_page(sorting, &page.album) {
+        Some(over) => el().w_full().h_full().child(base).child(over),
+        None => base,
+    }
 }
 
 fn progress(sorting: &Sorting) -> El {
@@ -471,7 +481,7 @@ fn topic_page(sorting: &Sorting, page: &SortPage, topic: &Topic) -> El {
         };
         match &item.answer {
             Some(answer) => answered(place, item, &answer.reply),
-            None => question(place, item, page.drafts.get(&place)),
+            None => question(place, item, page),
         }
     });
     let next = (topic.answered() == topic.items.len())
@@ -522,7 +532,9 @@ pub(super) fn item_key(kind: &str, place: Place) -> String {
     format!("{kind}/{}/{}", place.topic, place.item)
 }
 
-fn question(place: Place, item: &Item, draft: Option<&AnswerDraft>) -> El {
+fn question(place: Place, item: &Item, page: &SortPage) -> El {
+    let draft = page.drafts.get(&place);
+    let his = clips(place, item, &page.album).unwrap_or_else(|| paper(item));
     let pick = draft.map(|draft| draft.pick);
     let choices = item
         .choices
@@ -600,7 +612,7 @@ fn question(place: Place, item: &Item, draft: Option<&AnswerDraft>) -> El {
             .equal_columns(2)
             .gaps(28.0, 28.0)
             .items_start()
-            .child(paper(item).w_full().min_w(0.0))
+            .child(his.w_full().min_w(0.0))
             .child(answers),
     )
 }
@@ -734,6 +746,21 @@ fn words_field(place: Place, draft: &AnswerDraft) -> El {
         ))
 }
 
+pub(super) fn in_all(item: &Item) -> String {
+    format!(
+        "{}, {} in all",
+        words::lines(item.lines.len()),
+        item.money()
+    )
+}
+
+pub(super) fn page_words(page: u32, under: &str) -> String {
+    match under.is_empty() {
+        true => format!("Page {page}"),
+        false => format!("Page {page}, under {under}"),
+    }
+}
+
 fn paper(item: &Item) -> El {
     let single = item.lines.len() == 1;
     let mut groups: Vec<(&str, u32, Vec<&Written>)> = Vec::new();
@@ -747,13 +774,9 @@ fn paper(item: &Item) -> El {
     }
     let mut last = None;
     let total = (!single).then(|| {
-        text(format!(
-            "{}, {} in all",
-            words::lines(item.lines.len()),
-            item.money()
-        ))
-        .font(look::SMALL_STRONG)
-        .color(INK.color())
+        text(in_all(item))
+            .font(look::SMALL_STRONG)
+            .color(INK.color())
     });
     col()
         .gap(18.0)
@@ -771,10 +794,7 @@ fn paper(item: &Item) -> El {
             });
             last = Some(house);
             let under = &lines[0].under;
-            let place = match under.is_empty() {
-                true => format!("Page {page}"),
-                false => format!("Page {page}, under {under}"),
-            };
+            let place = page_words(page, under);
             col()
                 .w_full()
                 .gap(if single { 6.0 } else { 14.0 })

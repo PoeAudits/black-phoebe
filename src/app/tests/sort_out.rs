@@ -1,7 +1,7 @@
 use super::*;
 use crate::ledger::{Action, Applied, House};
-use crate::sorting::{Choice, Item, Part, Put, Sorting, Topic, Written};
-use crate::store::{SORTING, Store};
+use crate::sorting::{Choice, Item, Part, Picture, Put, Shot, Sorting, Topic, Written};
+use crate::store::{PICTURES, SORTING, Store};
 
 const HOUSE: &str = "12 Sample Street";
 
@@ -19,6 +19,7 @@ fn sorting(house: &str) -> Sorting {
         payee: "Marco/Dana".to_owned(),
         note: String::new(),
         tags: Vec::new(),
+        picture: None,
     };
     let to = |name: &str, part: Part| Put {
         payee: Some(name.to_owned()),
@@ -41,6 +42,7 @@ fn sorting(house: &str) -> Sorting {
             ),
             choice("Leave it out", Vec::new()),
         ],
+        pictures: Vec::new(),
         people: vec!["Marco".to_owned(), "Dana".to_owned()],
         answer: None,
     };
@@ -87,6 +89,39 @@ fn folder(headings: &[&str]) -> tempfile::TempDir {
         store.apply(Action::AddHeading(heading)).unwrap();
     }
     let list = serde_json::to_string(&sorting(HOUSE)).unwrap();
+    std::fs::write(folder.path().join(SORTING), list).unwrap();
+    folder
+}
+
+fn pictured() -> tempfile::TempDir {
+    let folder = folder(&["Repairs"]);
+    let pictures = folder.path().join(PICTURES);
+    std::fs::create_dir(&pictures).unwrap();
+    let shot = |file: &str, size: [u32; 2], top: u32| {
+        let [wide, tall] = size;
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{wide}" height="{tall}"></svg>"#
+        );
+        std::fs::write(pictures.join(file), svg).unwrap();
+        Shot {
+            file: file.to_owned(),
+            size,
+            marks: vec![[20, top, 200, top + 20]],
+        }
+    };
+    let picture = |clip: &str| Picture {
+        house: HOUSE.to_owned(),
+        page: 2,
+        under: "Repairs".to_owned(),
+        clip: shot(clip, [300, 100], 40),
+        whole: shot("page.svg", [850, 1100], 900),
+    };
+    let mut list = sorting(HOUSE);
+    let item = &mut list.topics[0].items[0];
+    item.pictures = vec![picture("both.svg")];
+    item.lines[0].picture = Some(picture("first.svg"));
+    item.lines[1].picture = Some(picture("second.svg"));
+    let list = serde_json::to_string(&list).unwrap();
     std::fs::write(folder.path().join(SORTING), list).unwrap();
     folder
 }
@@ -249,4 +284,41 @@ fn the_sorting_page_fits_the_smallest_window() {
         let [x, _, w, _] = rect(&rt, key);
         assert!(x + w <= 1180.0 - 24.0, "{key} ends at {}", x + w);
     }
+}
+
+#[test]
+fn a_picture_of_his_page_opens_the_whole_page_at_the_line() {
+    let folder = pictured();
+    let mut rt = sorting_page(folder.path());
+    worded(&rt, "Page 2, under Repairs");
+    tap(&mut rt, "clip-0/0/0");
+    let title = shown_text(&rt, "whole-page-title");
+    assert_eq!(
+        title.as_deref(),
+        Some("Your 12 Sample Street document, page 2")
+    );
+    assert_eq!(rt.scroll_at_bottom("whole-page-scroll"), Some(true));
+    tap(&mut rt, "whole-page-close");
+    assert!(rt.find("whole-page").is_none());
+    tap(&mut rt, "choice-0/0/0");
+    assert!(rt.find("save-answer/0/0").is_some());
+}
+
+#[test]
+fn lines_taken_apart_keep_their_own_pictures() {
+    let folder = pictured();
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "part/0/0");
+    for key in ["clip-0/0/0", "clip-0/0/1"] {
+        assert!(rt.find(key).is_some(), "{key} is missing");
+    }
+}
+
+#[test]
+fn a_missing_picture_falls_back_to_his_words() {
+    let folder = pictured();
+    std::fs::remove_file(folder.path().join(PICTURES).join("both.svg")).unwrap();
+    let rt = sorting_page(folder.path());
+    assert!(rt.find("clip-0/0/0").is_none());
+    worded(&rt, "$800.01 – Marco/Dana");
 }

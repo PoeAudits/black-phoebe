@@ -9,6 +9,7 @@ mod entry;
 mod every_line;
 mod find;
 mod form;
+mod his_pages;
 mod houses;
 mod opening;
 mod page;

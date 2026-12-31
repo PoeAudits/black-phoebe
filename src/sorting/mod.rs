@@ -21,6 +21,8 @@ pub struct Item {
     #[serde(default)]
     pub about: String,
     pub lines: Vec<Written>,
+    #[serde(default)]
+    pub pictures: Vec<Picture>,
     pub choices: Vec<Choice>,
     #[serde(default)]
     pub people: Vec<String>,
@@ -49,6 +51,25 @@ pub struct Written {
     pub note: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub picture: Option<Picture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub house: String,
+    pub page: u32,
+    #[serde(default)]
+    pub under: String,
+    pub clip: Shot,
+    pub whole: Shot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shot {
+    pub file: String,
+    pub size: [u32; 2],
+    pub marks: Vec<[u32; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +267,7 @@ impl Sorting {
             .clone();
         let parts = whole.lines.iter().map(|line| Item {
             hint: String::new(),
+            pictures: line.picture.iter().cloned().collect(),
             lines: vec![line.clone()],
             ..whole.clone()
         });

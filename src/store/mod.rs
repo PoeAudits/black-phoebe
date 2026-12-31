@@ -13,7 +13,7 @@ mod backup;
 mod settle;
 
 pub use backup::BackupError;
-pub use settle::{SORTING, SettleError};
+pub use settle::{PICTURES, SORTING, SettleError};
 
 pub const BOOK: &str = "ledger.json";
 const SETTINGS: &str = "settings.json";

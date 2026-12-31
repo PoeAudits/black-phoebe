@@ -14,6 +14,7 @@ fn written(cents: i64) -> Written {
         payee: "Marco/Dana".to_owned(),
         note: String::new(),
         tags: Vec::new(),
+        picture: None,
     }
 }
 
@@ -26,6 +27,7 @@ fn item(cents: &[i64], adds: Vec<Put>) -> Item {
             label: "This".to_owned(),
             adds,
         }],
+        pictures: Vec::new(),
         people: vec!["Marco".to_owned(), "Dana".to_owned()],
         apart: true,
         answer: None,

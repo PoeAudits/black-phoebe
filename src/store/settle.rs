@@ -7,6 +7,7 @@ use crate::ledger::{Action, ActionError, Amount, Applied, Date, Ledger, Line, Li
 use crate::sorting::{Answer, NewLine, Place, Reply, ReplyError, Sorting};
 
 pub const SORTING: &str = "to-sort-out.json";
+pub const PICTURES: &str = "to-sort-out";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettleError {
@@ -25,6 +26,11 @@ pub enum SettleError {
 impl Store {
     pub fn sorting(&self) -> Option<&Sorting> {
         self.sorting.as_ref()
+    }
+
+    pub fn picture(&self, file: &str) -> io::Result<Vec<u8>> {
+        let name = Path::new(file).file_name().unwrap_or_default();
+        fs::read(self.dir.join(PICTURES).join(name))
     }
 
     pub fn settle(&mut self, place: Place, reply: Reply, added: Date) -> Result<(), SettleError> {
