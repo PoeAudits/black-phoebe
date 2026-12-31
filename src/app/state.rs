@@ -20,7 +20,7 @@ pub struct State {
     message: Option<Message>,
     pub(super) clock: Clock,
     pub(super) last_added: BTreeMap<HouseId, HeadingId>,
-    unheard: TextEdit,
+    pub(super) unheard: TextEdit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +64,7 @@ impl State {
         }
     }
 
-    fn store_mut(&mut self) -> Option<&mut Store> {
+    pub(super) fn store_mut(&mut self) -> Option<&mut Store> {
         match &mut self.book {
             Opened::Ready(book) => Some(&mut book.store),
             Opened::Failed(_) => None,

@@ -101,7 +101,8 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &BookPage
         ),
     );
     let body = col().w_full().gap(20.0);
-    let head = basis(totals.basis(), totals.lines(), headings.len());
+    let head = basis(totals.basis(), totals.lines(), headings.len())
+        .children(super::sort_out::reminder(store, house));
     if headings.is_empty() {
         return parts::screen(
             state,

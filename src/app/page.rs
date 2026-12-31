@@ -3,6 +3,7 @@ use super::add_house::HouseDraft;
 use super::add_line::LineDraft;
 use super::form::{Editing, Form};
 use super::payee::PayeeDraft;
+use super::sort_out::SortPage;
 use super::tags::TagDraft;
 use crate::ledger::{HeadingId, HouseId, LineId};
 
@@ -14,6 +15,7 @@ pub(super) enum Page {
     Line(Box<Form<LineDraft>>),
     Heading(Box<Form<HeadingDraft>>),
     Payee(Box<Form<PayeeDraft>>),
+    Sort(Box<SortPage>),
     Tags,
     Tag(Box<Form<TagDraft>>),
 }
@@ -66,6 +68,7 @@ impl Page {
             Page::Heading(form) => Some(form.as_mut()),
             Page::Payee(form) => Some(form.as_mut()),
             Page::Tag(form) => Some(form.as_mut()),
+            Page::Sort(page) => Some(page.as_mut()),
             Page::Houses | Page::Book(_) | Page::Lines(_) | Page::Tags => None,
         }
     }

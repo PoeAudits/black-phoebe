@@ -6,7 +6,8 @@ use crate::ledger::{
     MoneyError, RateError, Share, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
-use crate::store::{ApplyError, BackupError, OpenError, SettingsError, Worry};
+use crate::sorting::ReplyError;
+use crate::store::{ApplyError, BackupError, OpenError, SettingsError, SettleError, Worry};
 
 pub fn whole(money: Money) -> String {
     let dollars = money.rounded_dollars();
@@ -280,6 +281,9 @@ pub fn worry(worry: &Worry) -> &'static str {
         Worry::Settings(SettingsError::Encode(_) | SettingsError::Write(_)) => {
             "The order of recent houses could not be saved. Your work is still saved."
         }
+        Worry::Sorting(_) => {
+            "The list of lines to sort out could not be read, so it is not shown. Your book is safe."
+        }
     }
 }
 
@@ -310,6 +314,36 @@ pub fn apply_problem(error: &ApplyError) -> String {
     }
 }
 
+pub fn settle_problem(error: &SettleError) -> String {
+    match error {
+        SettleError::Reply(reply) => reply_problem(reply),
+        SettleError::NoSuchHouse(name) => {
+            format!("No house in the book is called {name}, so nothing was added.")
+        }
+        SettleError::NoSuchHeading(name) => {
+            format!("No heading in the book is called {name}, so nothing was added.")
+        }
+        SettleError::Rejected(_) => {
+            "Something in the book did not add up, so nothing was saved.".to_owned()
+        }
+        SettleError::NotSaved(save) => format!(
+            "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
+        ),
+    }
+}
+
+pub fn reply_problem(error: &ReplyError) -> String {
+    match error {
+        ReplyError::NoSuchQuestion | ReplyError::NoSuchChoice | ReplyError::NotOneLine => {
+            "That question is not in the list any more, so nothing was changed.".to_owned()
+        }
+        ReplyError::UnfinishedSplit => "Type a name and an amount for each person.".to_owned(),
+        ReplyError::DoesNotAddUp(whole) => format!("The parts need to add up to {whole}."),
+        ReplyError::NoWords => "Write your answer first.".to_owned(),
+    }
+}
+
+pub const PICK_AN_ANSWER: &str = "Tick an answer first.";
 pub const ABOVE_ZERO: &str = "Type an amount above zero.";
 pub const NAME_THE_HOUSE: &str = "Give the house a name.";
 pub const NAME_THE_HEADING: &str = "Give the heading a name.";

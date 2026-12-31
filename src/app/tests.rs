@@ -29,6 +29,7 @@ mod line;
 mod mileage;
 mod moving;
 mod payees;
+mod sort_out;
 mod start;
 mod tags;
 
@@ -84,7 +85,7 @@ fn reach(rt: &mut Runtime<State>, key: &str) {
             matches!(
                 e.key.as_deref(),
                 Some("every-line" | "page" | "fields" | "headings")
-            )
+            ) || e.key.as_deref().is_some_and(|key| key.starts_with("sort/"))
         })
         .find(|e| found.path.starts_with(&e.path))
         .map(|e| e.rect)
