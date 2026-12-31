@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::ledger::{CheckError, Ledger};
 
 const APP: &str = "black-phoebe";
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
@@ -71,9 +71,24 @@ pub fn decode(bytes: &[u8]) -> Result<Ledger, DecodeError> {
     if version == 1 {
         add_tags(&mut raw);
     }
+    if version <= 2 {
+        add_rates(&mut raw);
+    }
     let ledger: Ledger = serde_json::from_value(raw).map_err(DecodeError::BadShape)?;
     ledger.check().map_err(DecodeError::BreaksRule)?;
     Ok(ledger)
+}
+
+fn add_rates(ledger: &mut Value) {
+    let lines = ledger.get_mut("lines").and_then(Value::as_object_mut);
+    for line in lines.into_iter().flat_map(|lines| lines.values_mut()) {
+        let Some(amount) = line.get_mut("amount") else {
+            continue;
+        };
+        if let Some(tenths) = amount.get("tenth_miles").cloned() {
+            *amount = json!({ "miles": { "tenth_miles": tenths, "tenth_cents_a_mile": 0 } });
+        }
+    }
 }
 
 fn add_tags(ledger: &mut Value) {

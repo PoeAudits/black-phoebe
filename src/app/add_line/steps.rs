@@ -1,9 +1,11 @@
+use rune::Tx;
+
 use super::super::form::Form;
 use super::super::page::{Back, Page};
 use super::super::state::{Message, State};
 use super::super::words;
-use super::draft::{LineDraft, LineTarget};
-use crate::ledger::{Action, Applied, HeadingId, HouseId, Line, LineId};
+use super::draft::{Kind, LineDraft, LineTarget, Unit};
+use crate::ledger::{Action, Amount, Applied, HeadingId, HouseId, Line, LineId};
 
 impl State {
     pub(in crate::app) fn start_line(&mut self, house: HouseId, heading: Option<HeadingId>) {
@@ -24,8 +26,38 @@ impl State {
         self.show_line(LineDraft::from_line(&line), LineTarget::Stored { id, from });
     }
 
+    pub(super) fn point_at_empty_amount(&self, tx: &mut Tx) {
+        if matches!(&self.page, Page::Line(form) if form.draft.amount.text.trim().is_empty()) {
+            tx.focus("amount", true);
+        }
+    }
+
+    pub(in crate::app) fn choose_mileage(&mut self) {
+        let last = (self.store())
+            .and_then(|store| store.ledger().last_mileage())
+            .map(|line| (line.amount, line.heading));
+        let unit = match last {
+            Some((Amount::Miles(_), _)) => Unit::Miles,
+            Some((Amount::Money(_) | Amount::Mileage(_), _)) | None => Unit::Dollars,
+        };
+        let Page::Line(form) = &mut self.page else {
+            return;
+        };
+        if matches!(form.draft.kind(), Kind::Mileage(_)) {
+            return;
+        }
+        form.draft.choose(Kind::Mileage(unit));
+        if let (LineTarget::New, Some((_, heading))) = (form.target, last)
+            && form.draft.heading == form.start.heading()
+        {
+            form.draft.lend_heading(heading);
+        }
+    }
+
     fn show_line(&mut self, draft: LineDraft, target: LineTarget) {
+        let rate = self.store().and_then(|store| store.ledger().last_rate());
         let mut form = Form::new(draft, target);
+        form.draft.offer_rate(rate);
         form.draft.focus_amount();
         self.cover(Page::Line(form));
     }
@@ -44,8 +76,11 @@ impl State {
             return;
         };
         let (house, heading) = (line.house, line.heading);
+        let drove = line.amount.is_mileage();
         if let Some(Applied::LineAdded(id)) = self.apply(Action::AddLine { line, added }) {
-            self.last_added.insert(house, heading);
+            if !drove {
+                self.last_added.insert(house, heading);
+            }
             let open = Some(heading);
             self.return_to(Back::Book { house, open }, Some(id));
         }

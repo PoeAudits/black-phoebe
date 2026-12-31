@@ -257,7 +257,6 @@ fn asking_to_close_with_nothing_changed_leaves_the_page_as_it_is() {
 #[test]
 fn pressing_save_again_takes_the_last_problem_away() {
     let mut rt = adding_a_line();
-    tap(&mut rt, "more-tags");
     tap(&mut rt, "new-tag");
     type_into(&mut rt, "tag-name", "Undecided");
     tap(&mut rt, "save-tag");
@@ -277,7 +276,6 @@ fn pressing_a_button_twice_at_once_opens_its_page_once() {
     let (roofing, _) = heading_named(&rt, "Roofing");
     assert_eq!(line_form(&rt).draft.heading, Some(roofing));
 
-    tap(&mut rt, "more-tags");
     press_times(&mut rt, "edit-tags", 2);
     tap(&mut rt, "back");
     line_form(&rt);

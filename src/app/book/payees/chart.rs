@@ -4,7 +4,7 @@ use super::super::super::page::Payees;
 use super::super::super::state::State;
 use super::super::super::words::{self, shown_name};
 use super::super::{Part, widths};
-use super::{Group, amount, counted, detail, hatch, room, strip, swatch};
+use super::{Group, amount, counted, detail, editable, hatch, room, strip, swatch};
 use crate::ledger::{Money, Recipients, Rest};
 use crate::look::{self, INK, INK_3, OUTLINE, PAPER, SAND, Srgb};
 
@@ -123,14 +123,14 @@ fn legend_row(at: usize, drawn: bool, group: &Group) -> El {
         true => (Some(at), group.fill, look::on(group.fill, group.ink)),
         false => (None, PAPER, INK),
     };
-    legend_line(
+    let line = legend_line(
         format!("payee/{at}"),
         swatch(number, el().fill(fill.color()), ink, 32.0),
         text(name.clone()).key("name").w_full().truncate(),
         words::lines(group.paid.lines),
         amount(money),
-    )
-    .label(format!("{name}, {money}"))
+    );
+    editable(line, &group.paid.name, format!("{name}, {money}"))
 }
 
 fn everyone_else(fill: El, rest: Rest) -> El {

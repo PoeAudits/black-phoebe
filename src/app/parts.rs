@@ -310,6 +310,23 @@ pub(super) fn add_card(key: &str, label: &str, go: impl Fn(&mut State) + 'static
         .child(text(label).font(look::TILE).color(INK_2.color()))
 }
 
+pub(super) fn add_row(key: &str, label: &str, go: impl Fn(&mut State) + 'static) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .border(2.5, INK.alpha(0.18))
+        .border_dash(10.0, 8.0)
+        .label(label)
+        .focusable(true)
+        .px(16.0)
+        .gap(14.0)
+        .center_y()
+        .hover_fill(PAPER.alpha(0.8))
+        .on_press(go)
+        .child(icon_disc(Icon::Plus, 48.0, INK, CREAM))
+        .child(text(label).font(look::STRONG).color(INK_2.color()))
+}
+
 pub(super) fn tile(base: El, colour: Colour, picked: bool) -> El {
     let tones = look::tones(colour);
     match picked {

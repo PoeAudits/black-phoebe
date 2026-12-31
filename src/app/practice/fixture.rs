@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::format;
 use crate::ledger::{
     Action, ActionError, Amount, Applied, Colour, Date, DateError, Drawing, Filter, Heading,
-    HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Tag, TagId,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, MoneyError, Rate, Tag, TagId, Trip,
 };
 use crate::store::{self, ApplyError, OpenError, Store};
 
@@ -541,7 +541,10 @@ fn many(ledger: &mut Ledger) -> Result<Vec<HouseId>, FixtureError> {
         (92, Some((2026, 4, 3)), ""),
         (311, None, "To the county office"),
     ] {
-        let miles = Amount::Miles(Miles::from_tenths(tenths));
+        let miles = Amount::Miles(Trip {
+            miles: Miles::from_tenths(tenths),
+            rate: Rate::from_tenth_cents(700).unwrap_or_default(),
+        });
         put(ledger, pike, (wood, miles, "Me", date, note))?;
     }
     let small = [

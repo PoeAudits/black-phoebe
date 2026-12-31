@@ -9,12 +9,15 @@ mod entry;
 mod every_line;
 mod find;
 mod form;
+mod his_pages;
 mod houses;
 mod opening;
 mod page;
 mod parts;
+mod payee;
 #[cfg(any(test, debug_assertions))]
 mod practice;
+mod sort_out;
 mod state;
 mod tags;
 mod words;
@@ -55,6 +58,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         Page::Lines(page) => every_line::view(state, cx, store, page),
         Page::Line(form) => add_line::view(state, store, form),
         Page::Heading(form) => add_heading::view(state, store, form),
+        Page::Payee(form) => payee::view(state, store, form),
+        Page::Sort(page) => sort_out::view(state, store, page),
         Page::Tags => tags::list(state, store),
         Page::Tag(form) => tags::form(state, store, form),
     }

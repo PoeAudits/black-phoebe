@@ -5,10 +5,11 @@ use rune::{CloseResponse, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::add_heading::{HeadingDraft, HeadingTarget};
 use super::add_house::HouseDraft;
-use super::add_line::{LineDraft, LineForm, LineTarget};
+use super::add_line::{Kind, LineDraft, LineForm, LineTarget, Unit};
 use super::form::{Ask, Draft, Form};
 use super::opening::{self, Opened};
 use super::page::{Back, Page};
+use super::payee::PayeeDraft;
 use super::practice::fixture::{Fill, LONG_NOTE};
 use super::practice::{practice, scenes};
 use super::state::{Message, State};
@@ -16,7 +17,7 @@ use super::tags::{TagDraft, TagTarget};
 use super::{app, close_request, spec, words};
 use crate::ledger::{
     Amount, Colour, Date, Drawing, Filter, Heading, HeadingId, HouseId, Ledger, Line, LineId,
-    Miles, Money, TagId,
+    Money, TagId,
 };
 use crate::look;
 use crate::store::Store;
@@ -25,8 +26,10 @@ mod book;
 mod every_line;
 mod heading;
 mod line;
+mod mileage;
 mod moving;
 mod payees;
+mod sort_out;
 mod start;
 mod tags;
 
@@ -82,7 +85,7 @@ fn reach(rt: &mut Runtime<State>, key: &str) {
             matches!(
                 e.key.as_deref(),
                 Some("every-line" | "page" | "fields" | "headings")
-            )
+            ) || e.key.as_deref().is_some_and(|key| key.starts_with("sort/"))
         })
         .find(|e| found.path.starts_with(&e.path))
         .map(|e| e.rect)
@@ -298,7 +301,7 @@ fn money_lines(ledger: &Ledger) -> Vec<(i64, Line)> {
         .lines(&Filter::default())
         .map(|(_, line)| match line.amount {
             Amount::Money(money) => (money.cents(), line.clone()),
-            Amount::Miles(_) => panic!("the scripts add no miles"),
+            Amount::Mileage(_) | Amount::Miles(_) => panic!("the scripts add no mileage"),
         })
         .collect()
 }
@@ -391,7 +394,6 @@ fn adding_a_line() -> Runtime<State> {
 fn editing_the_undecided_tag() -> Runtime<State> {
     let mut rt = adding_a_line();
     let id = tag_named(&rt, "Undecided");
-    tap(&mut rt, "more-tags");
     tap(&mut rt, "edit-tags");
     tap(&mut rt, &words::key("edit-tag", id));
     rt

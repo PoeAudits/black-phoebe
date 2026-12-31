@@ -9,7 +9,6 @@ pub(super) struct Find {
     pub(super) search: TextEdit,
     pub(super) tagged: Tagged,
     pub(super) hand: Hand,
-    pub(super) every_tag: bool,
     scrolled: Live<f32>,
     place: Option<f32>,
 }
@@ -21,7 +20,6 @@ impl Default for Find {
             search: TextEdit::default(),
             tagged: Tagged::default(),
             hand: Hand::Free,
-            every_tag: false,
             scrolled: Live::new(0.0),
             place: None,
         }

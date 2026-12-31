@@ -7,10 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::format::{self, DecodeError};
 use crate::ledger::{Action, ActionError, Applied, House, HouseId, Ledger};
 use crate::recent::Recent;
+use crate::sorting::Sorting;
 
 mod backup;
+mod settle;
 
 pub use backup::BackupError;
+pub use settle::{PICTURES, SORTING, SettleError};
 
 pub const BOOK: &str = "ledger.json";
 const SETTINGS: &str = "settings.json";
@@ -21,6 +24,7 @@ pub struct Store {
     dir: PathBuf,
     ledger: Ledger,
     recent: Recent,
+    sorting: Option<Sorting>,
     worries: Vec<Worry>,
     _lock: File,
 }
@@ -61,6 +65,8 @@ pub enum Worry {
     Backup(BackupError),
     #[error(transparent)]
     Settings(SettingsError),
+    #[error("the list of lines to sort out could not be read: {0}")]
+    Sorting(io::Error),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -126,14 +132,19 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ledger::default(),
             Err(source) => return Err(OpenError::Read { path, source }),
         };
-        let (recent, worries) = match read_settings(&dir) {
+        let (recent, mut worries) = match read_settings(&dir) {
             Ok(settings) => (settings.recent, Vec::new()),
             Err(problem) => (Recent::default(), vec![Worry::Settings(problem)]),
         };
+        let sorting = settle::read(&dir).unwrap_or_else(|problem| {
+            worries.push(Worry::Sorting(problem));
+            None
+        });
         Ok(Store {
             dir,
             ledger,
             recent,
+            sorting,
             worries,
             _lock: lock,
         })
@@ -158,9 +169,12 @@ impl Store {
     }
 
     pub fn apply(&mut self, action: Action) -> Result<Applied, ApplyError> {
+        let sorting = self.sorting_after(&action);
         let (next, applied) = self.ledger.applied(action)?;
-        if next != self.ledger {
-            self.save(next)?;
+        match sorting {
+            Some(sorting) => self.save_both(next, sorting)?,
+            None if next != self.ledger => self.save(next)?,
+            None => {}
         }
         if let Applied::HouseAdded(id) = applied {
             self.note_opened(id);

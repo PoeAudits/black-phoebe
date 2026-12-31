@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
-use super::{Amount, HeadingId, Line, Miles, Money, Split};
+use super::{Amount, HeadingId, Line, Money, Split};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Subtotal {
     pub money: Money,
-    pub miles: Miles,
     pub lines: usize,
 }
 
@@ -26,10 +25,7 @@ impl Totals {
     fn add(&mut self, heading: HeadingId, amount: Amount) {
         let slot = self.by_heading.entry(heading).or_default();
         slot.lines += 1;
-        match amount {
-            Amount::Money(money) => slot.money = slot.money + money,
-            Amount::Miles(miles) => slot.miles = slot.miles + miles,
-        }
+        slot.money = slot.money + amount.money();
     }
 
     pub fn heading(&self, heading: HeadingId) -> Subtotal {
@@ -42,10 +38,6 @@ impl Totals {
 
     pub fn split(&self) -> Split {
         Split::of(self.by_heading.values().map(|sub| sub.money))
-    }
-
-    pub fn miles(&self) -> Miles {
-        self.by_heading.values().map(|sub| sub.miles).sum()
     }
 
     pub fn lines(&self) -> usize {

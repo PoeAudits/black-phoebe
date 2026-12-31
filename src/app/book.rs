@@ -5,10 +5,8 @@ use super::parts::{self, ring_disc};
 use super::state::State;
 use super::words;
 use crate::art::{self, Icon};
-use crate::ledger::{
-    Filter, Heading, HeadingId, HouseId, Ledger, Miles, Money, Share, Subtotal, Totals,
-};
-use crate::look::{self, INK, INK_2, INK_3, SAND};
+use crate::ledger::{Filter, Heading, HeadingId, HouseId, Ledger, Money, Share, Subtotal, Totals};
+use crate::look::{self, INK, INK_2, INK_3};
 use crate::store::Store;
 
 mod bar;
@@ -103,12 +101,8 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &BookPage
         ),
     );
     let body = col().w_full().gap(20.0);
-    let head = basis(
-        totals.basis(),
-        totals.miles(),
-        totals.lines(),
-        headings.len(),
-    );
+    let head = basis(totals.basis(), totals.lines(), headings.len())
+        .children(super::sort_out::reminder(store, house));
     if headings.is_empty() {
         return parts::screen(
             state,
@@ -151,7 +145,7 @@ pub(super) fn view(state: &State, cx: &Cx<State>, store: &Store, page: &BookPage
     )
 }
 
-fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
+fn basis(money: Money, lines: usize, headings: usize) -> El {
     let (dollars, cents) = words::split_cents(money);
     let figure = row()
         .key("basis")
@@ -163,32 +157,13 @@ fn basis(money: Money, miles: Miles, lines: usize, headings: usize) -> El {
                 .color(INK_3.color())
                 .pb(8.0),
         );
-    let mut line = row()
+    let line = row()
         .key("basis-row")
         .flex_wrap()
         .gaps(6.0, 20.0)
         .center_y()
         .child(parts::eyebrow("Total Basis").pt(6.0))
         .child(figure);
-    if miles.tenths() > 0 {
-        line = line.child(
-            row()
-                .key("miles")
-                .h(42.0)
-                .px(18.0)
-                .gap(10.0)
-                .radius(21.0)
-                .center_y()
-                .fill(SAND.color())
-                .child(art::icon(Icon::Car, INK_2.color()).size(24.0, 24.0))
-                .child(
-                    text(miles.to_string())
-                        .font(look::STRONG)
-                        .color(INK.color()),
-                )
-                .child(text("kept apart").font(look::BODY).color(INK_3.color())),
-        );
-    }
     let count = (lines > 0).then(|| {
         text(format!(
             "{} under {}",

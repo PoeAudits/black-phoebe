@@ -4,7 +4,8 @@ use super::super::page::{BookPage, Payees};
 use super::super::state::State;
 use super::super::words;
 use super::{Part, parts};
-use crate::ledger::{Filter, Ledger, Money, Paid, Recipients, Share};
+use crate::art::{self, Icon};
+use crate::ledger::{Filter, Ledger, Money, Paid, Recipients, Share, blank};
 use crate::look::{self, INK, INK_2, INK_3, OUTLINE, PAPER, Srgb};
 
 mod chart;
@@ -71,7 +72,7 @@ pub(super) fn view(cx: &Cx<State>, ledger: &Ledger, page: &BookPage, open: Optio
                 .children(button),
         );
     let body = match &groups[..] {
-        [] => text("No money paid yet. Miles are kept apart.")
+        [] => text("No money paid yet.")
             .font(look::BODY)
             .color(INK_2.color()),
         [only] => single::view(cx, &ledger.payments(&filter), open, only),
@@ -120,6 +121,23 @@ fn groups<'a>(ledger: &Ledger, who: &'a Recipients, open: Option<&Part>) -> Vec<
 
 fn counted(people: usize, lines: usize) -> String {
     format!("{} · {}", words::payees(people), words::lines(lines))
+}
+
+fn editable(row: El, name: &str, said: String) -> El {
+    if blank(name) {
+        return row.label(said);
+    }
+    let owned = name.to_owned();
+    row.label(format!("{said}. Edit the name"))
+        .role("button")
+        .focusable(true)
+        .hover_fill(INK.alpha(0.04))
+        .on_press(move |s: &mut State| s.start_payee(&owned))
+}
+
+fn pencil(name: &str, ink: Srgb) -> El {
+    el().size(18.0, 18.0)
+        .children((!blank(name)).then(|| art::icon(Icon::Edit, ink.color()).size(18.0, 18.0)))
 }
 
 fn switch(key: &str, words: &str, to: Payees) -> El {

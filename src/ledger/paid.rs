@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use super::filter::folded;
-use super::{Amount, HeadingId, Line, Money, Split};
+use super::{HeadingId, Line, Money, Split};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paid {
@@ -32,9 +32,7 @@ struct Person<'a> {
 pub(super) fn by_person<'a>(lines: impl Iterator<Item = &'a Line>) -> Vec<Paid> {
     let mut people: BTreeMap<String, Person> = BTreeMap::new();
     for line in lines {
-        let Amount::Money(money) = line.amount else {
-            continue;
-        };
+        let money = line.amount.money();
         let sum = people.entry(person(&line.payee)).or_default();
         sum.name = line.payee.trim();
         match money.is_credit() {

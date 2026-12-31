@@ -5,15 +5,15 @@ use std::path::{Path, PathBuf};
 use black_phoebe::format::DecodeError;
 use black_phoebe::ledger::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, Drawing, Filter, Heading,
-    HeadingId, House, HouseId, Ledger, Line, Miles, Money, Tag,
+    HeadingId, House, HouseId, Ledger, Line, Miles, Money, Rate, Tag, Trip,
 };
 use black_phoebe::store::{
     ApplyError, BackupError, OpenError, SaveError, SettingsError, Store, Worry,
 };
 
-const VERSION_2_BOOK: &str = r#"{
+const VERSION_3_BOOK: &str = r#"{
   "app": "black-phoebe",
-  "version": 2,
+  "version": 3,
   "ledger": {
     "next_id": 8,
     "headings": {
@@ -71,7 +71,10 @@ const VERSION_2_BOOK: &str = r#"{
         "house": 4,
         "heading": 2,
         "amount": {
-          "tenth_miles": 125
+          "miles": {
+            "tenth_miles": 125,
+            "tenth_cents_a_mile": 700
+          }
         },
         "payee": "Home Depot",
         "date": null,
@@ -121,7 +124,7 @@ fn a_new_book_starts_empty_and_writes_no_book_file() {
 }
 
 #[test]
-fn every_change_is_written_in_the_version_2_form() {
+fn every_change_is_written_in_the_version_3_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().to_owned()).unwrap();
     let labor = add_heading(&mut store, "Labor", Colour::Red, Drawing::Hammer);
@@ -153,7 +156,10 @@ fn every_change_is_written_in_the_version_2_form() {
         ),
         (
             materials,
-            Amount::Miles(Miles::from_tenths(125)),
+            Amount::Miles(Trip {
+                miles: Miles::from_tenths(125),
+                rate: Rate::from_tenth_cents(700).unwrap(),
+            }),
             "Home Depot",
             None,
             "",
@@ -174,7 +180,7 @@ fn every_change_is_written_in_the_version_2_form() {
     }
     assert_eq!(
         fs::read_to_string(book_file(dir.path())).unwrap(),
-        VERSION_2_BOOK
+        VERSION_3_BOOK
     );
     assert!(!dir.path().join("ledger.json.tmp").exists());
 }
@@ -182,21 +188,21 @@ fn every_change_is_written_in_the_version_2_form() {
 #[test]
 fn a_version_2_book_loads_with_its_totals() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(book_file(dir.path()), VERSION_2_BOOK).unwrap();
+    let written = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 2");
+    fs::write(book_file(dir.path()), written).unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     let houses = store.houses_by_recency();
     assert_eq!(houses.len(), 1);
     let (id, house) = houses[0];
     assert_eq!(house.name, "15 Willow Lane");
     let totals = store.ledger().totals(&Filter::house(id));
-    assert_eq!(totals.basis().to_string(), "$19,974.50");
-    assert_eq!(totals.miles().to_string(), "12.5 mi");
+    assert_eq!(totals.basis().to_string(), "$19,983.25");
     let (materials, _) = store
         .ledger()
         .headings()
         .find(|(_, heading)| heading.name == "Materials")
         .unwrap();
-    assert_eq!(totals.heading(materials).money.to_string(), "Credit $25.50");
+    assert_eq!(totals.heading(materials).money.to_string(), "Credit $16.75");
 }
 
 #[test]
@@ -297,15 +303,15 @@ fn a_second_copy_cannot_open_the_book_until_the_first_closes() {
 
 #[test]
 fn a_book_from_a_newer_app_is_refused_and_left_alone() {
-    let newer = VERSION_2_BOOK.replace("\"version\": 2", "\"version\": 3");
+    let newer = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 4");
     let dir = tempfile::tempdir().unwrap();
     fs::write(book_file(dir.path()), &newer).unwrap();
     assert!(matches!(
         Store::open(dir.path().to_owned()),
         Err(OpenError::BadBook {
             source: DecodeError::NewerVersion {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             },
             ..
         })
@@ -483,4 +489,18 @@ fn a_change_whose_folder_cannot_be_flushed_is_made_and_worried_about() {
         .collect();
         assert!(worries.contains(&true), "{worries:?}");
     }
+}
+
+#[test]
+fn miles_written_before_there_were_rates_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let written = VERSION_3_BOOK.replace("\"version\": 3", "\"version\": 2").replace(
+        "\"miles\": {\n            \"tenth_miles\": 125,\n            \"tenth_cents_a_mile\": 700\n          }",
+        "\"tenth_miles\": 125",
+    );
+    assert!(!written.contains("a_mile"));
+    fs::write(book_file(dir.path()), written).unwrap();
+    let store = Store::open(dir.path().to_owned()).unwrap();
+    let (_, line) = store.ledger().lines(&Filter::default()).last().unwrap();
+    assert_eq!(line.amount.to_string(), "12.5 mi · no rate");
 }

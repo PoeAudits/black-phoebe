@@ -33,6 +33,7 @@ pub enum Drawing {
     Papers,
     Coins,
     Bulb,
+    Car,
 }
 
 impl Colour {
@@ -51,7 +52,7 @@ impl Colour {
 }
 
 impl Drawing {
-    pub const ALL: [Drawing; 8] = [
+    pub const ALL: [Drawing; 9] = [
         Drawing::Keys,
         Drawing::Hammer,
         Drawing::Bank,
@@ -60,6 +61,7 @@ impl Drawing {
         Drawing::Papers,
         Drawing::Coins,
         Drawing::Bulb,
+        Drawing::Car,
     ];
 }
 

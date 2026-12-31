@@ -34,6 +34,7 @@ pub(super) fn view(state: &State, store: &Store) -> El {
             let id = *id;
             continue_pill(id, &house.name)
         }));
+    let sorting = super::sort_out::banner(store);
     let body = if houses.is_empty() {
         empty()
     } else {
@@ -53,7 +54,11 @@ pub(super) fn view(state: &State, store: &Store) -> El {
             .children(cards)
             .child(add_card())
     };
-    parts::screen(state, header, body)
+    parts::screen(
+        state,
+        header,
+        col().w_full().gap(28.0).children(sorting).child(body),
+    )
 }
 
 fn continue_pill(id: HouseId, name: &str) -> El {

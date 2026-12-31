@@ -5,8 +5,9 @@ use proptest::prelude::{Just, any, prop_assert_eq, prop_oneof, proptest};
 
 use super::{
     Amount, Draft, HeadingId, HouseId, Kind, Line, LineDraft, LineDraftError, Miles, Money, TagId,
+    Unit,
 };
-use crate::ledger::{Action, Applied, Colour, Drawing, Heading, House, Ledger, Tag};
+use crate::ledger::{Action, Applied, Colour, Drawing, Heading, House, Ledger, Rate, Tag, Trip};
 
 fn house_and_heading() -> (HouseId, HeadingId) {
     let mut ledger = Ledger::default();
@@ -75,14 +76,17 @@ fn a_line_comes_back_as_the_draft_it_was_made_from() {
     let line = Line {
         house,
         heading,
-        amount: Amount::Miles(Miles::from_tenths(125)),
+        amount: Amount::Miles(Trip {
+            miles: Miles::from_tenths(125),
+            rate: Rate::from_tenth_cents(725).unwrap(),
+        }),
         payee: "Ollie Pratt".to_owned(),
         date: None,
         note: "Gutters".to_owned(),
         tags: BTreeSet::from([tag_id()]),
     };
     let draft = LineDraft::from_line(&line);
-    assert_eq!(draft.kind(), Kind::Miles);
+    assert_eq!(draft.kind(), Kind::Mileage(Unit::Miles));
     assert_eq!(draft.made(), Ok(line));
 }
 

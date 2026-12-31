@@ -6,7 +6,7 @@ use proptest::{prop_assert, prop_assert_eq, proptest};
 use super::{
     Action, ActionError, Amount, Applied, CheckError, Colour, Date, DateError, Drawing, Filter,
     Heading, HeadingId, House, HouseId, Ledger, Line, Miles, MilesError, Money, MoneyError, Paid,
-    Rest, Split, Tag, TagId, TypedDateError, person,
+    Rate, RateError, Rest, Split, Tag, TagId, Trip, TypedDateError, person,
 };
 
 fn four_digit_year_date() -> impl Strategy<Value = Date> {
@@ -302,8 +302,42 @@ fn a_line_needs_its_house_and_heading() {
     assert_eq!(ledger, before);
 }
 
+fn driven(tenths: u32) -> Amount {
+    Amount::Miles(Trip {
+        miles: Miles::from_tenths(tenths),
+        rate: Rate::from_tenth_cents(700).unwrap(),
+    })
+}
+
 #[test]
-fn a_credit_subtracts_and_miles_never_count_in_the_basis() {
+fn a_rate_is_typed_in_dollars_a_mile() {
+    let rate = |tenth_cents| Rate::from_tenth_cents(tenth_cents).unwrap();
+    assert_eq!(Rate::parse(" 0.725 "), Ok(rate(725)));
+    assert_eq!(Rate::parse("$.7"), Ok(rate(700)));
+    assert_eq!(Rate::parse("1"), Ok(rate(1_000)));
+    assert_eq!(Rate::parse(""), Err(RateError::Empty));
+    assert_eq!(Rate::parse("0"), Err(RateError::Empty));
+    assert_eq!(Rate::parse("seventy"), Err(RateError::NotANumber));
+    assert_eq!(Rate::parse("0.7255"), Err(RateError::TooManyDigits));
+    assert_eq!(Rate::parse("72.5"), Err(RateError::TooMuch));
+    assert_eq!(rate(725).to_string(), "0.725");
+}
+
+#[test]
+fn miles_are_worth_their_rate_to_the_nearest_cent() {
+    let trip = |tenths, rate| Trip {
+        miles: Miles::from_tenths(tenths),
+        rate: Rate::from_tenth_cents(rate).unwrap(),
+    };
+    assert_eq!(trip(125, 725).worth(), money(906));
+    assert_eq!(trip(125, 725).to_string(), "12.5 mi · $9.06");
+    assert_eq!(trip(125, 0).worth(), Money::default());
+    assert_eq!(trip(125, 0).to_string(), "12.5 mi · no rate");
+    assert!(trip(u32::MAX, Rate::LIMIT - 1).worth().is_expense());
+}
+
+#[test]
+fn a_credit_subtracts_and_mileage_counts_in_the_basis() {
     let mut ledger = Ledger::default();
     let house = add_house(&mut ledger, "15 Willow Lane");
     let labor = add_heading(&mut ledger, "Labor");
@@ -313,18 +347,17 @@ fn a_credit_subtracts_and_miles_never_count_in_the_basis() {
         (labor, Amount::Money(money(2_000_000))),
         (materials, Amount::Money(money(10_000))),
         (materials, Amount::Money(money(-2_550))),
-        (trips, Amount::Miles(Miles::from_tenths(125))),
-        (trips, Amount::Miles(Miles::from_tenths(40))),
+        (trips, driven(125)),
+        (trips, driven(40)),
+        (trips, Amount::Mileage(money(136_710))),
     ] {
         add_line(&mut ledger, line(house, heading, amount, "Marco"));
     }
     let totals = ledger.totals(&Filter::house(house));
     assert_eq!(totals.heading(labor).money, money(2_000_000));
     assert_eq!(totals.heading(materials).money, money(7_450));
-    assert_eq!(totals.heading(trips).money, Money::default());
-    assert_eq!(totals.heading(trips).miles, Miles::from_tenths(165));
-    assert_eq!(totals.basis(), money(2_007_450));
-    assert_eq!(totals.miles().to_string(), "16.5 mi");
+    assert_eq!(totals.heading(trips).money, money(137_865));
+    assert_eq!(totals.basis(), money(2_145_315));
 }
 
 #[test]
@@ -662,19 +695,20 @@ fn dates_know_their_months() {
 }
 
 #[test]
-fn paid_joins_spellings_of_one_payee_and_leaves_miles_out() {
+fn paid_joins_spellings_of_one_payee_and_counts_mileage() {
     let mut ledger = Ledger::default();
     let house = add_house(&mut ledger, "15 Willow Lane");
     let labor = add_heading(&mut ledger, "Labor");
     for (payee, amount) in [
         ("Home  Depot", Amount::Money(money(1_000))),
         ("home depot ", Amount::Money(money(250))),
-        ("Me", Amount::Miles(Miles::from_tenths(40))),
+        ("Me", driven(40)),
     ] {
         add_line(&mut ledger, line(house, labor, amount, payee));
     }
     let paid = ledger.paid(&Filter::house(house));
-    assert_eq!(paid.len(), 1);
+    assert_eq!(paid.len(), 2);
+    assert_eq!((paid[1].name.as_str(), paid[1].paid), ("Me", money(280)));
     assert_eq!(paid[0].name, "home depot");
     assert_eq!(paid[0].paid, money(1_250));
     assert_eq!(paid[0].credit, Money::default());
@@ -696,7 +730,7 @@ proptest! {
             let cents = if *credit { -size } else { *size };
             let (at, amount) = match kind {
                 0 => (house, Amount::Money(money(cents))),
-                1 => (house, Amount::Miles(Miles::from_tenths(u32::try_from(*size).unwrap()))),
+                1 => (house, driven(u32::try_from(*size).unwrap())),
                 _ => (other, Amount::Money(money(cents))),
             };
             add_line(&mut ledger, line(at, headings[*h], amount, spellings[*who]));
@@ -705,10 +739,7 @@ proptest! {
         let paid = ledger.paid(&filter);
         let money_lines: Vec<(HeadingId, String, Money)> = ledger
             .lines(&filter)
-            .filter_map(|(_, l)| match l.amount {
-                Amount::Money(m) => Some((l.heading, person(&l.payee), m)),
-                Amount::Miles(_) => None,
-            })
+            .map(|(_, l)| (l.heading, person(&l.payee), l.amount.money()))
             .collect();
         prop_assert_eq!(paid.iter().map(Paid::net).sum::<Money>(), ledger.totals(&filter).basis());
         prop_assert_eq!(paid.iter().map(|p| p.lines).sum::<usize>(), money_lines.len());
@@ -874,7 +905,7 @@ fn a_search_finds_a_line_by_anything_it_shows() {
     add_line(&mut ledger, nails.clone());
     let refund = Amount::Money(money(-8_412));
     add_line(&mut ledger, line(house, labor, refund, "Marco"));
-    let drive = Amount::Miles(Miles::from_tenths(184));
+    let drive = driven(184);
     add_line(&mut ledger, line(house, labor, drive, "Dana"));
     let found = |words: &str| {
         let filter = Filter {
@@ -907,7 +938,7 @@ fn a_search_finds_a_line_by_anything_it_shows() {
     assert_eq!(found("credit"), ["Marco"]);
     assert_eq!(found("credit $84.12"), ["Marco"]);
     assert_eq!(found("18.4 mi"), ["Dana"]);
-    assert_eq!(found("3/9/2026"), ["Marco", "Dana"]);
+    assert_eq!(found("3/9/2026"), Vec::<String>::new());
     assert_eq!(found("labor"), ["Marco", "Dana"]);
     assert_eq!(found("hilltop marco"), Vec::<String>::new());
 }

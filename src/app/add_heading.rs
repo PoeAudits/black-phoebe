@@ -163,7 +163,7 @@ pub(super) fn view(state: &State, store: &Store, form: &Form<HeadingDraft>) -> E
             .checked(picked)
             .focusable(true)
             .w_full()
-            .h(112.0)
+            .h(100.0)
             .radius(22.0)
             .center()
             .hover_border(tones.soft.color())
@@ -198,7 +198,7 @@ pub(super) fn view(state: &State, store: &Store, form: &Form<HeadingDraft>) -> E
             .child(parts::labelled(
                 parts::label("Drawing"),
                 el().w_full()
-                    .equal_columns(4)
+                    .equal_columns(5)
                     .gaps(12.0, 12.0)
                     .children(tiles),
             )),

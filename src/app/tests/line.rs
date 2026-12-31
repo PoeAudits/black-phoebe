@@ -551,15 +551,35 @@ fn save_is_in_reach_on_every_line_form_in_the_smallest_window() {
 }
 
 #[test]
-fn the_last_field_is_reached_above_save_with_every_tag_shown() {
-    let mut rt = scene_at("tags-open", (1180.0, 760.0));
-    let [x, y, w, h] = rect(&rt, "fields");
-    rt.wheel(x + w / 2.0, y + h / 2.0, -100_000.0);
-    settle(&mut rt);
-    let [_, last, _, tall] = rect(&rt, "edit-tags");
-    assert!(last >= y && last + tall <= y + h);
+fn every_tag_shows_without_scrolling_in_the_smallest_window() {
+    let mut rt = scene_at("tags-few", (1180.0, 760.0));
+    for id in every_tag(&rt) {
+        let [_, y, _, h] = rect(&rt, &words::key("tag", id));
+        assert!(y + h <= 760.0, "{id} ends at {}", y + h);
+    }
+    let [_, y, _, h] = rect(&rt, "new-tag");
+    assert!(y + h <= 760.0);
     tap(&mut rt, "edit-tags");
     assert!(matches!(rt.state.page, Page::Tags));
+}
+
+#[test]
+fn heading_cards_stay_inside_the_window() {
+    for (size, columns) in [((1180.0, 760.0), 1), ((1440.0, 900.0), 2)] {
+        let (mut rt, _, made) = bare_book(&["Permits/Fees/Taxes", "Subcontractors/Trades"]);
+        rt.set_viewport(size, 1.0);
+        settle(&mut rt);
+        tap(&mut rt, "add-line");
+        let cards: Vec<[f32; 4]> = made
+            .iter()
+            .map(|id| rect(&rt, &words::key("pick", *id)))
+            .collect();
+        for [x, _, w, _] in &cards {
+            assert!(x + w <= size.0 - 32.0, "{size:?}: a card ends at {}", x + w);
+        }
+        let beside = cards[0][1] == cards[1][1];
+        assert_eq!(beside, columns == 2, "{size:?}");
+    }
 }
 
 #[test]

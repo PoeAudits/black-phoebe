@@ -130,10 +130,7 @@ fn top(store: &Store, house: HouseId, open: Option<&Part>) -> El {
             (
                 ring_disc(part.heading, 46.0),
                 part.heading.name.clone(),
-                match part.sub.miles.tenths() {
-                    0 => format!("{lines} · newest first"),
-                    _ => words::with_miles(lines, part.sub.miles),
-                },
+                format!("{lines} · newest first"),
                 Some(part.sub.money.to_string()),
             )
         }

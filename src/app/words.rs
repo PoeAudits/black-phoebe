@@ -3,10 +3,13 @@ use std::path::Path;
 use crate::format::DecodeError;
 use crate::ledger::{
     ActionError, CheckError, Colour, Date, Drawing, Join, Ledger, Line, Miles, MilesError, Money,
-    MoneyError, Share, Tagged, TypedDateError, Wanted,
+    MoneyError, RateError, Share, Tagged, TypedDateError, Wanted,
 };
 use crate::location::LocationError;
-use crate::store::{ApplyError, BackupError, OpenError, SettingsError, Worry};
+use crate::sorting::ReplyError;
+use crate::store::{
+    ApplyError, BackupError, OpenError, SaveError, SettingsError, SettleError, Worry,
+};
 
 pub fn whole(money: Money) -> String {
     let dollars = money.rounded_dollars();
@@ -48,13 +51,6 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn lines(n: usize) -> String {
     count(n, "line", "lines")
-}
-
-pub fn with_miles(said: String, miles: Miles) -> String {
-    match miles.tenths() {
-        0 => said,
-        _ => format!("{said} · {miles} kept apart"),
-    }
 }
 
 pub fn total_of(shown: usize) -> String {
@@ -157,6 +153,15 @@ pub fn miles_problem(error: &MilesError) -> &'static str {
     }
 }
 
+pub fn rate_problem(error: &RateError) -> &'static str {
+    match error {
+        RateError::Empty => "Type how much each mile is worth, like 0.70.",
+        RateError::NotANumber => "Type the dollars for each mile as a number, like 0.70.",
+        RateError::TooManyDigits => "Use at most three numbers after the dot, like 0.725.",
+        RateError::TooMuch => "That is a lot for one mile. Type 70 cents as 0.70.",
+    }
+}
+
 fn named(line: &Line, blank: &str) -> String {
     match line.payee.as_str() {
         "" => blank.to_owned(),
@@ -198,6 +203,29 @@ pub fn missing_heading() -> String {
 
 pub fn missing_tag() -> String {
     "That tag is not in the book any more, so nothing was changed.".to_owned()
+}
+
+pub fn missing_payee() -> String {
+    "No line has that name any more, so nothing was changed.".to_owned()
+}
+
+pub fn renaming(count: usize, houses: usize) -> String {
+    format!(
+        "This changes {} in {}.",
+        lines(count),
+        self::count(houses, "house", "houses")
+    )
+}
+
+pub fn joining(name: &str, count: usize) -> String {
+    format!(
+        "{name} is already in the book, on {}. The two become one name.",
+        lines(count)
+    )
+}
+
+pub fn renamed(from: &str, to: &str, count: usize) -> String {
+    format!("{from} is now {to}, on {}.", lines(count))
 }
 
 pub fn delete_tag_question(name: &str, tagged: usize) -> String {
@@ -255,6 +283,9 @@ pub fn worry(worry: &Worry) -> &'static str {
         Worry::Settings(SettingsError::Encode(_) | SettingsError::Write(_)) => {
             "The order of recent houses could not be saved. Your work is still saved."
         }
+        Worry::Sorting(_) => {
+            "The list of lines to sort out could not be read, so it is not shown. Your book is safe."
+        }
     }
 }
 
@@ -272,20 +303,66 @@ pub fn money_problem(error: &MoneyError) -> &'static str {
 
 pub fn apply_problem(error: &ApplyError) -> String {
     match error {
-        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
-        ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
-        ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
-        ApplyError::Rejected(ActionError::ZeroAmount) => ABOVE_ZERO.to_owned(),
-        ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
-        ApplyError::NotSaved(save) => format!(
-            "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
-        ),
+        ApplyError::Rejected(rejected) => rejected_problem(rejected),
+        ApplyError::NotSaved(save) => not_saved(save),
     }
 }
 
+fn rejected_problem(error: &ActionError) -> String {
+    match error {
+        ActionError::NoSuchHeading(_) => missing_heading(),
+        ActionError::NoSuchTag(_) => missing_tag(),
+        ActionError::NoSuchLine(_) => missing_line(),
+        ActionError::NoSuchPayee(_) => missing_payee(),
+        ActionError::BlankPayee => NAME_THE_PAYEE.to_owned(),
+        ActionError::ZeroAmount => ABOVE_ZERO.to_owned(),
+        ActionError::Breaks(check) => check_problem(check).to_owned(),
+    }
+}
+
+fn not_saved(error: &SaveError) -> String {
+    format!("That could not be saved, so nothing was changed. Try again in a moment. ({error})")
+}
+
+pub fn settle_problem(error: &SettleError) -> String {
+    match error {
+        SettleError::Reply(reply) => reply_problem(reply),
+        SettleError::NoSuchHouse(name) => {
+            format!("No house in the book is called {name}, so nothing was added.")
+        }
+        SettleError::NoSuchHeading(name) => {
+            format!("No heading in the book is called {name}, so nothing was added.")
+        }
+        SettleError::NoSuchTag(name) => {
+            format!("No tag in the book is called {name}, so nothing was added.")
+        }
+        SettleError::ChangedSince => {
+            "The lines from this answer were changed in the book since, so change them there instead."
+                .to_owned()
+        }
+        SettleError::Rejected(rejected) => rejected_problem(rejected),
+        SettleError::NotSaved(save) => not_saved(save),
+    }
+}
+
+pub fn reply_problem(error: &ReplyError) -> String {
+    match error {
+        ReplyError::NoSuchQuestion | ReplyError::NoSuchChoice | ReplyError::NotOneLine => {
+            "That question is not in the list any more, so nothing was changed.".to_owned()
+        }
+        ReplyError::UnfinishedSplit => "Type a name and an amount for each person.".to_owned(),
+        ReplyError::DoesNotAddUp(whole) => format!("The parts need to add up to {whole}."),
+        ReplyError::NoWords => "Write your answer first.".to_owned(),
+    }
+}
+
+pub const NO_PAGE_PICTURE: &str =
+    "The picture of the whole page could not be opened. Look for the line in your Word document.";
+pub const PICK_AN_ANSWER: &str = "Tick an answer first.";
 pub const ABOVE_ZERO: &str = "Type an amount above zero.";
 pub const NAME_THE_HOUSE: &str = "Give the house a name.";
 pub const NAME_THE_HEADING: &str = "Give the heading a name.";
+pub const NAME_THE_PAYEE: &str = "Type a name.";
 pub const NAME_THE_TAG: &str = "Give the tag a name.";
 
 fn check_problem(error: &CheckError) -> &'static str {
@@ -390,6 +467,7 @@ pub fn drawing(drawing: Drawing) -> &'static str {
         Drawing::Papers => "Papers",
         Drawing::Coins => "Coins",
         Drawing::Bulb => "Bulb",
+        Drawing::Car => "Car",
     }
 }
 
