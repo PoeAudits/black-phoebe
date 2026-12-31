@@ -19,6 +19,7 @@ const ABOVE: f32 = 220.0;
 #[derive(Default)]
 pub(super) struct Album {
     images: BTreeMap<String, Image>,
+    whole: Option<(String, Image)>,
     open: Option<(Place, usize)>,
 }
 
@@ -35,35 +36,32 @@ impl State {
             .into_iter()
             .flat_map(|topic| &topic.items)
             .flat_map(|item| &item.pictures)
-            .map(|picture| picture.clip.file.clone())
-            .collect();
-        self.load_pictures(files);
+            .map(|picture| &picture.clip.file)
+            .filter(|file| !page.album.images.contains_key(*file));
+        let loaded = self.pictures(files);
+        if let Page::Sort(page) = &mut self.page {
+            page.album.images.extend(loaded);
+        }
     }
 
-    fn load_pictures(&mut self, files: Vec<String>) {
+    fn pictures<'a>(&self, files: impl Iterator<Item = &'a String>) -> Vec<(String, Image)> {
         let Some(store) = self.store() else {
-            return;
+            return Vec::new();
         };
         let cache = ImageCache::new(Arc::new(|| {}));
-        let loaded: Vec<(String, Image)> = files
-            .into_iter()
+        let mut loading: Vec<(String, Image)> = files
             .filter_map(|file| {
-                let image = cache.load(store.picture(&file).ok()?);
-                Some((file, image))
+                let image = cache.load(store.picture(file).ok()?);
+                Some((file.clone(), image))
             })
             .collect();
-        if let Page::Sort(page) = &mut self.page {
-            page.album
-                .images
-                .extend(loaded.into_iter().filter(|(_, image)| image.wait().is_ok()));
-        }
+        loading.retain(|(_, image)| image.wait().is_ok());
+        loading
     }
 
     fn open_whole(&mut self, place: Place, at: usize, tx: &mut Tx) {
         let Some(shot) = self
-            .store()
-            .and_then(Store::sorting)
-            .and_then(|sorting| sorting.item(place))
+            .question(place)
             .and_then(|item| item.pictures.get(at))
             .map(|picture| picture.whole.clone())
         else {
@@ -72,15 +70,19 @@ impl State {
         let down = shot.marks.first().map_or(0.0, |[_, top, _, _]| {
             *top as f32 * PAGE_WIDTH / shot.size[0].max(1) as f32
         });
-        self.load_pictures(vec![shot.file.clone()]);
-        let Page::Sort(page) = &mut self.page else {
+        let held = match &self.page {
+            Page::Sort(page) => page.album.whole.clone(),
+            _ => None,
+        };
+        let held = held.filter(|(file, _)| *file == shot.file);
+        let Some(whole) = held.or_else(|| self.pictures([&shot.file].into_iter()).pop()) else {
+            self.refuse(words::NO_PAGE_PICTURE.to_owned());
             return;
         };
-        if page.album.images.contains_key(&shot.file) {
+        if let Page::Sort(page) = &mut self.page {
+            page.album.whole = Some(whole);
             page.album.open = Some((place, at));
             tx.scroll_to_instant(PAGE_KEY, 0.0, (down - ABOVE).max(0.0));
-        } else {
-            self.refuse(words::NO_PAGE_PICTURE.to_owned());
         }
     }
 
@@ -104,7 +106,8 @@ pub(super) fn clips(place: Place, item: &Item, album: &Album) -> Option<El> {
     for (at, picture, image) in shown {
         let here = (&picture.house, picture.page, &picture.under);
         if last != Some(here) {
-            parts.push(title(picture));
+            let named = last.is_none_or(|(house, ..)| house != &picture.house);
+            parts.push(source(&picture.house, picture.page, &picture.under, named).pt(4.0));
         }
         last = Some(here);
         parts.push(clip(place, at, picture, image));
@@ -119,7 +122,7 @@ pub(super) fn clips(place: Place, item: &Item, album: &Album) -> Option<El> {
     )
 }
 
-fn sum(item: &Item) -> Option<El> {
+pub(super) fn sum(item: &Item) -> Option<El> {
     (item.lines.len() > 1).then(|| {
         text(super::sort_out::in_all(item))
             .font(look::SMALL_STRONG)
@@ -127,22 +130,23 @@ fn sum(item: &Item) -> Option<El> {
     })
 }
 
-fn title(picture: &Picture) -> El {
-    col()
-        .gap(2.0)
-        .pt(4.0)
-        .child(
-            text(format!("Your {} document", picture.house))
-                .font(look::DETAIL)
-                .color(INK_2.color())
-                .wrap(),
-        )
-        .child(
-            text(super::sort_out::page_words(picture.page, &picture.under))
-                .font(look::SMALL_STRONG)
-                .color(ACCENT.color())
-                .wrap(),
-        )
+pub(super) fn source(house: &str, page: u32, under: &str, named: bool) -> El {
+    let page = match under.is_empty() {
+        true => format!("Page {page}"),
+        false => format!("Page {page}, under {under}"),
+    };
+    let house = named.then(|| {
+        text(format!("Your {house} document"))
+            .font(look::DETAIL)
+            .color(INK_2.color())
+            .wrap()
+    });
+    col().gap(2.0).children(house).child(
+        text(page)
+            .font(look::SMALL_STRONG)
+            .color(ACCENT.color())
+            .wrap(),
+    )
 }
 
 fn clip(place: Place, at: usize, picture: &Picture, image: &Image) -> El {
@@ -193,7 +197,7 @@ fn outlines(marks: &[[u32; 4]], scale: f32) -> Shape {
 pub(super) fn whole_page(sorting: &Sorting, album: &Album) -> Option<El> {
     let (place, at) = album.open?;
     let picture = sorting.item(place)?.pictures.get(at)?;
-    let image = album.images.get(&picture.whole.file)?;
+    let (_, image) = album.whole.as_ref()?;
     let bar = row()
         .w_full()
         .pl(28.0)

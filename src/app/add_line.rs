@@ -454,9 +454,7 @@ fn unit_choice(unit: Unit) -> El {
                     .press_scale(0.97)
                     .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                         s.edit(|line: &mut LineDraft| line.choose(Kind::Mileage(side)));
-                        if s.amount_is_empty() {
-                            tx.focus("amount", true);
-                        }
+                        s.point_at_empty_amount(tx);
                     })
                     .child(text(words).font(look::BUTTON).color(ink))
             }),
@@ -488,9 +486,7 @@ fn kind_option(key: &str, words: &str, chosen: bool, choose: fn(&mut State)) -> 
         .press_scale(0.97)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             choose(s);
-            if s.amount_is_empty() {
-                tx.focus("amount", true);
-            }
+            s.point_at_empty_amount(tx);
         })
         .child(
             el().size(26.0, 26.0)

@@ -2,8 +2,7 @@ use rune::{El, ScrollSpec, col, el, row, text};
 
 use super::super::super::words::{self, shown_name};
 use super::{Group, amount, detail, editable, pencil, swatch};
-use crate::ledger::blank;
-use crate::look::{self, INK};
+use crate::look::{self, INK, INK_3};
 
 const TALLEST: f32 = 288.0;
 
@@ -14,10 +13,6 @@ pub(super) fn view(groups: &[Group]) -> El {
         let share = group.share;
         let line = row()
             .key(format!("all-payee/{}", at + 1))
-            .label(match blank(&group.paid.name) {
-                true => format!("{name}, {money}"),
-                false => format!("{name}, {money}. Edit the name"),
-            })
             .w_full()
             .h(46.0)
             .gap(14.0)
@@ -26,7 +21,7 @@ pub(super) fn view(groups: &[Group]) -> El {
             .child(right(30.0, detail((at + 1).to_string())))
             .child(swatch(None, el().fill(group.fill.color()), INK, 18.0))
             .child(
-                text(name)
+                text(name.clone())
                     .key("name")
                     .font(look::ROW)
                     .color(INK.color())
@@ -42,8 +37,8 @@ pub(super) fn view(groups: &[Group]) -> El {
                     .children((!share.is_none()).then(|| detail(words::percent(share)))),
             )
             .child(row().min_w(140.0).justify_end().child(amount(money)))
-            .child(pencil(&group.paid.name));
-        editable(line, &group.paid.name)
+            .child(pencil(&group.paid.name, INK_3));
+        editable(line, &group.paid.name, format!("{name}, {money}"))
     });
     col()
         .key("all-payees")

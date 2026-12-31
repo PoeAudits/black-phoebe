@@ -2,12 +2,12 @@ use std::collections::BTreeSet;
 
 use rune::{El, TextEdit, col, el, row, text};
 
-use super::form::{Draft, Form, focused};
+use super::form::{Draft, Form, focused, named};
 use super::page::Page;
 use super::parts;
 use super::state::{Message, State};
 use super::words;
-use crate::ledger::{Action, Applied, Filter, Ledger, blank, person};
+use crate::ledger::{Action, Applied, Filter, Ledger, person};
 use crate::look::{self, INK, INK_2, INK_3, SAND};
 use crate::store::Store;
 
@@ -31,11 +31,7 @@ impl Draft for PayeeDraft {
     }
 
     fn made(&self) -> Result<String, &'static str> {
-        let name = self.value();
-        match blank(&name) {
-            true => Err(words::NAME_THE_PAYEE),
-            false => Ok(name),
-        }
+        named(self.value(), String::as_str, words::NAME_THE_PAYEE)
     }
 
     fn form(page: &mut Page) -> Option<&mut Form<PayeeDraft>> {

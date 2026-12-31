@@ -129,9 +129,8 @@ fn legend_row(at: usize, drawn: bool, group: &Group) -> El {
         text(name.clone()).key("name").w_full().truncate(),
         words::lines(group.paid.lines),
         amount(money),
-    )
-    .label(format!("{name}, {money}. Edit the name"));
-    editable(line, &group.paid.name)
+    );
+    editable(line, &group.paid.name, format!("{name}, {money}"))
 }
 
 fn everyone_else(fill: El, rest: Rest) -> El {

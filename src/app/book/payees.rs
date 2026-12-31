@@ -2,7 +2,7 @@ use rune::{Cx, El, LineCap, Shape, canvas_with, col, el, row, text};
 
 use super::super::page::{BookPage, Payees};
 use super::super::state::State;
-use super::super::words::{self, shown_name};
+use super::super::words;
 use super::{Part, parts};
 use crate::art::{self, Icon};
 use crate::ledger::{Filter, Ledger, Money, Paid, Recipients, Share, blank};
@@ -123,27 +123,21 @@ fn counted(people: usize, lines: usize) -> String {
     format!("{} · {}", words::payees(people), words::lines(lines))
 }
 
-fn editable(row: El, name: &str) -> El {
+fn editable(row: El, name: &str, said: String) -> El {
     if blank(name) {
-        return row;
+        return row.label(said);
     }
     let owned = name.to_owned();
-    row.role("button")
+    row.label(format!("{said}. Edit the name"))
+        .role("button")
         .focusable(true)
         .hover_fill(INK.alpha(0.04))
         .on_press(move |s: &mut State| s.start_payee(&owned))
 }
 
-fn edit_label(name: &str) -> String {
-    match blank(name) {
-        true => shown_name(name),
-        false => format!("{name}. Edit the name"),
-    }
-}
-
-fn pencil(name: &str) -> El {
+fn pencil(name: &str, ink: Srgb) -> El {
     el().size(18.0, 18.0)
-        .children((!blank(name)).then(|| art::icon(Icon::Edit, INK_3.color()).size(18.0, 18.0)))
+        .children((!blank(name)).then(|| art::icon(Icon::Edit, ink.color()).size(18.0, 18.0)))
 }
 
 fn switch(key: &str, words: &str, to: Payees) -> El {

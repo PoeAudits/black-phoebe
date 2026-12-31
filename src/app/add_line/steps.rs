@@ -1,3 +1,5 @@
+use rune::Tx;
+
 use super::super::form::Form;
 use super::super::page::{Back, Page};
 use super::super::state::{Message, State};
@@ -24,8 +26,10 @@ impl State {
         self.show_line(LineDraft::from_line(&line), LineTarget::Stored { id, from });
     }
 
-    pub(super) fn amount_is_empty(&self) -> bool {
-        matches!(&self.page, Page::Line(form) if form.draft.amount.text.trim().is_empty())
+    pub(super) fn point_at_empty_amount(&self, tx: &mut Tx) {
+        if matches!(&self.page, Page::Line(form) if form.draft.amount.text.trim().is_empty()) {
+            tx.focus("amount", true);
+        }
     }
 
     pub(in crate::app) fn choose_mileage(&mut self) {

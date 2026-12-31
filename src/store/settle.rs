@@ -57,7 +57,7 @@ impl Store {
             }
         }
         let next = sorting.answered(place, Some(Answer { reply, lines }));
-        self.keep_both(ledger, next.ok_or(ReplyError::NoSuchQuestion)?)
+        Ok(self.save_both(ledger, next.ok_or(ReplyError::NoSuchQuestion)?)?)
     }
 
     pub fn can_change(&self, place: Place) -> Result<(), SettleError> {
@@ -69,22 +69,23 @@ impl Store {
     pub fn take_apart(&mut self, place: Place) -> Result<(), SettleError> {
         let sorting = self.sorting.as_ref().ok_or(ReplyError::NoSuchQuestion)?;
         let next = sorting.parted(place).ok_or(ReplyError::NoSuchQuestion)?;
-        self.keep_both(self.ledger.clone(), next)
+        self.write_sorting(&next)?;
+        self.sorting = Some(next);
+        Ok(())
     }
 
-    fn keep_both(&mut self, ledger: Ledger, sorting: Sorting) -> Result<(), SettleError> {
-        Ok(self.save_both(ledger, sorting)?)
+    fn write_sorting(&self, sorting: &Sorting) -> Result<(), SaveError> {
+        let text = serde_json::to_string_pretty(sorting).map_err(SaveError::Encode)?;
+        write(&self.dir, SORTING, &text)
     }
 
     pub(super) fn save_both(&mut self, ledger: Ledger, sorting: Sorting) -> Result<(), SaveError> {
-        let text =
-            |sorting: &Sorting| serde_json::to_string_pretty(sorting).map_err(SaveError::Encode);
-        write(&self.dir, SORTING, &text(&sorting)?)?;
+        self.write_sorting(&sorting)?;
         if ledger != self.ledger
             && let Err(error) = self.save(ledger)
         {
             if let Some(before) = &self.sorting {
-                write(&self.dir, SORTING, &text(before)?)?;
+                self.write_sorting(before)?;
             }
             return Err(error);
         }

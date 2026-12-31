@@ -7,7 +7,9 @@ use crate::ledger::{
 };
 use crate::location::LocationError;
 use crate::sorting::ReplyError;
-use crate::store::{ApplyError, BackupError, OpenError, SettingsError, SettleError, Worry};
+use crate::store::{
+    ApplyError, BackupError, OpenError, SaveError, SettingsError, SettleError, Worry,
+};
 
 pub fn whole(money: Money) -> String {
     let dollars = money.rounded_dollars();
@@ -301,17 +303,25 @@ pub fn money_problem(error: &MoneyError) -> &'static str {
 
 pub fn apply_problem(error: &ApplyError) -> String {
     match error {
-        ApplyError::Rejected(ActionError::NoSuchHeading(_)) => missing_heading(),
-        ApplyError::Rejected(ActionError::NoSuchTag(_)) => missing_tag(),
-        ApplyError::Rejected(ActionError::NoSuchLine(_)) => missing_line(),
-        ApplyError::Rejected(ActionError::NoSuchPayee(_)) => missing_payee(),
-        ApplyError::Rejected(ActionError::BlankPayee) => NAME_THE_PAYEE.to_owned(),
-        ApplyError::Rejected(ActionError::ZeroAmount) => ABOVE_ZERO.to_owned(),
-        ApplyError::Rejected(ActionError::Breaks(check)) => check_problem(check).to_owned(),
-        ApplyError::NotSaved(save) => format!(
-            "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
-        ),
+        ApplyError::Rejected(rejected) => rejected_problem(rejected),
+        ApplyError::NotSaved(save) => not_saved(save),
     }
+}
+
+fn rejected_problem(error: &ActionError) -> String {
+    match error {
+        ActionError::NoSuchHeading(_) => missing_heading(),
+        ActionError::NoSuchTag(_) => missing_tag(),
+        ActionError::NoSuchLine(_) => missing_line(),
+        ActionError::NoSuchPayee(_) => missing_payee(),
+        ActionError::BlankPayee => NAME_THE_PAYEE.to_owned(),
+        ActionError::ZeroAmount => ABOVE_ZERO.to_owned(),
+        ActionError::Breaks(check) => check_problem(check).to_owned(),
+    }
+}
+
+fn not_saved(error: &SaveError) -> String {
+    format!("That could not be saved, so nothing was changed. Try again in a moment. ({error})")
 }
 
 pub fn settle_problem(error: &SettleError) -> String {
@@ -330,12 +340,8 @@ pub fn settle_problem(error: &SettleError) -> String {
             "The lines from this answer were changed in the book since, so change them there instead."
                 .to_owned()
         }
-        SettleError::Rejected(_) => {
-            "Something in the book did not add up, so nothing was saved.".to_owned()
-        }
-        SettleError::NotSaved(save) => format!(
-            "That could not be saved, so nothing was changed. Try again in a moment. ({save})"
-        ),
+        SettleError::Rejected(rejected) => rejected_problem(rejected),
+        SettleError::NotSaved(save) => not_saved(save),
     }
 }
 

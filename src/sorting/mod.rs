@@ -363,13 +363,13 @@ impl Sorting {
         waiting
     }
 
-    pub fn first_open(&self, house: Option<&str>) -> usize {
+    pub fn first_open(&self, house: Option<&str>) -> Option<usize> {
         let open = |topic: &Topic| {
             (topic.items.iter()).any(|item| {
                 item.answer.is_none() && item.lines.iter().any(|line| line.is_for(house))
             })
         };
-        self.topics.iter().position(open).unwrap_or(0)
+        self.topics.iter().position(open)
     }
 
     pub fn renamed(&self, change: &Renaming) -> Sorting {

@@ -11,7 +11,7 @@ pub enum Amount {
     Money(Money),
     #[serde(rename = "mileage_cents")]
     Mileage(Money),
-    #[serde(rename = "miles", alias = "tenth_miles")]
+    #[serde(rename = "miles")]
     Miles(Trip),
 }
 
@@ -101,37 +101,11 @@ impl fmt::Display for Amount {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(from = "SavedTrip")]
 pub struct Trip {
     #[serde(rename = "tenth_miles")]
     pub miles: Miles,
     #[serde(rename = "tenth_cents_a_mile")]
     pub rate: Rate,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SavedTrip {
-    WithoutRate(Miles),
-    WithRate {
-        tenth_miles: Miles,
-        tenth_cents_a_mile: Rate,
-    },
-}
-
-impl From<SavedTrip> for Trip {
-    fn from(saved: SavedTrip) -> Trip {
-        match saved {
-            SavedTrip::WithoutRate(miles) => Trip {
-                miles,
-                rate: Rate::default(),
-            },
-            SavedTrip::WithRate {
-                tenth_miles: miles,
-                tenth_cents_a_mile: rate,
-            } => Trip { miles, rate },
-        }
-    }
 }
 
 impl Trip {

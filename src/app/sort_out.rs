@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rune::{Align, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
 use super::form::{Ask, Editing};
-use super::his_pages::{Album, clips, whole_page};
+use super::his_pages::{Album, clips, source, sum, whole_page};
 use super::page::Page;
 use super::parts::{self, BOTTOM, SIDE};
 use super::state::State;
@@ -148,7 +148,7 @@ impl State {
         let Some(sorting) = self.store().and_then(Store::sorting) else {
             return;
         };
-        let topic = sorting.first_open(house);
+        let topic = sorting.first_open(house).unwrap_or(0);
         self.cover(Page::Sort(Box::new(SortPage {
             topic,
             drafts: BTreeMap::new(),
@@ -156,6 +156,10 @@ impl State {
             album: Album::default(),
         })));
         self.load_clips();
+    }
+
+    pub(super) fn question(&self, place: Place) -> Option<&Item> {
+        self.store()?.sorting()?.item(place)
     }
 
     pub(super) fn show_topic(&mut self, topic: usize) {
@@ -166,8 +170,7 @@ impl State {
     }
 
     pub(super) fn pick_answer(&mut self, place: Place, pick: Pick) {
-        let item = self.store().and_then(Store::sorting);
-        let Some(item) = item.and_then(|sorting| sorting.item(place)).cloned() else {
+        let Some(item) = self.question(place).cloned() else {
             return;
         };
         if let Page::Sort(page) = &mut self.page {
@@ -210,6 +213,9 @@ impl State {
             self.refuse(words::no_today());
             return;
         };
+        let Some(item) = self.question(place).cloned() else {
+            return;
+        };
         let Page::Sort(page) = &mut self.page else {
             return;
         };
@@ -219,14 +225,7 @@ impl State {
             return;
         };
         draft.tried = true;
-        let item = self.store().and_then(Store::sorting);
-        let Some(item) = item.and_then(|sorting| sorting.item(place)).cloned() else {
-            return;
-        };
-        let Page::Sort(page) = &self.page else {
-            return;
-        };
-        let Some(Ok(reply)) = page.drafts.get(&place).map(|draft| draft.reply(&item)) else {
+        let Ok(reply) = draft.reply(&item) else {
             return;
         };
         if self.settling(|store| store.settle(place, reply, added)) {
@@ -238,9 +237,7 @@ impl State {
         if !self.settling(|store| store.can_change(place)) {
             return;
         }
-        let item = self.store().and_then(Store::sorting);
-        let item = item.and_then(|sorting| sorting.item(place));
-        let Some(draft) = item.and_then(AnswerDraft::of_answer) else {
+        let Some(draft) = self.question(place).and_then(AnswerDraft::of_answer) else {
             return;
         };
         if let Page::Sort(page) = &mut self.page {
@@ -250,30 +247,21 @@ impl State {
 
     pub(super) fn part_lines(&mut self, place: Place) {
         let more = self
-            .store()
-            .and_then(Store::sorting)
-            .and_then(|sorting| sorting.item(place))
+            .question(place)
             .map_or(0, |item| item.lines.len().saturating_sub(1));
         if !self.settling(|store| store.take_apart(place)) {
             return;
         }
         self.load_clips();
-        self.forget_draft(place);
         if let Page::Sort(page) = &mut self.page {
             page.drafts = std::mem::take(&mut page.drafts)
                 .into_iter()
-                .map(
-                    |(at, draft)| match at.topic == place.topic && at.item > place.item {
-                        true => (
-                            Place {
-                                item: at.item + more,
-                                ..at
-                            },
-                            draft,
-                        ),
-                        false => (at, draft),
-                    },
-                )
+                .map(|(mut at, draft)| {
+                    if at.topic == place.topic && at.item > place.item {
+                        at.item += more;
+                    }
+                    (at, draft)
+                })
                 .collect();
         }
     }
@@ -534,7 +522,7 @@ fn topic_page(store: &Store, sorting: &Sorting, page: &SortPage, topic: &Topic) 
     });
     let next = (topic.answered() == topic.items.len())
         .then(|| sorting.first_open(None))
-        .filter(|next| sorting.topics[*next].answered() < sorting.topics[*next].items.len());
+        .flatten();
     col()
         .gap(20.0)
         .child(
@@ -813,13 +801,6 @@ pub(super) fn in_all(item: &Item) -> String {
     )
 }
 
-pub(super) fn page_words(page: u32, under: &str) -> String {
-    match under.is_empty() {
-        true => format!("Page {page}"),
-        false => format!("Page {page}, under {under}"),
-    }
-}
-
 fn paper(item: &Item) -> El {
     let single = item.lines.len() == 1;
     let mut groups: Vec<(&str, u32, &str, Vec<&Written>)> = Vec::new();
@@ -834,11 +815,6 @@ fn paper(item: &Item) -> El {
         }
     }
     let mut last = None;
-    let total = (!single).then(|| {
-        text(in_all(item))
-            .font(look::SMALL_STRONG)
-            .color(INK.color())
-    });
     col()
         .gap(18.0)
         .padding(22.0)
@@ -847,31 +823,18 @@ fn paper(item: &Item) -> El {
         .border(1.0, INK.alpha(0.12))
         .shadow(10.0, 3.0, INK.alpha(0.08))
         .children(groups.into_iter().map(|(house, page, under, lines)| {
-            let named = (last != Some(house)).then(|| {
-                text(format!("Your {house} document"))
-                    .font(look::DETAIL)
-                    .color(INK_3.color())
-                    .wrap()
-            });
+            let named = last != Some(house);
             last = Some(house);
-            let place = page_words(page, under);
             col()
                 .w_full()
                 .gap(if single { 6.0 } else { 14.0 })
-                .child(
-                    col().gap(2.0).pb(6.0).children(named).child(
-                        text(place)
-                            .font(look::SMALL_STRONG)
-                            .color(ACCENT.color())
-                            .wrap(),
-                    ),
-                )
+                .child(source(house, page, under, named).pb(6.0))
                 .children(lines.into_iter().map(|line| match single {
                     true => excerpt(line),
                     false => listed(line),
                 }))
         }))
-        .children(total)
+        .children(sum(item))
 }
 
 fn his(line: &Written) -> El {
@@ -930,9 +893,8 @@ fn answered(place: Place, item: &Item, reply: &Reply, standing: Standing) -> El 
     let what = match item.lines.as_slice() {
         [line] => format!("{} (page {})", line.text, line.page),
         lines => format!(
-            "{}, {} in all, starting with {}",
-            words::lines(lines.len()),
-            item.money(),
+            "{}, starting with {}",
+            in_all(item),
             lines.first().map_or("", |line| line.text.as_str()),
         ),
     };
