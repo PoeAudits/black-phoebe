@@ -502,5 +502,5 @@ fn miles_written_before_there_were_rates_still_open() {
     fs::write(book_file(dir.path()), written).unwrap();
     let store = Store::open(dir.path().to_owned()).unwrap();
     let (_, line) = store.ledger().lines(&Filter::default()).last().unwrap();
-    assert_eq!(line.amount.to_string(), "12.5 mi");
+    assert_eq!(line.amount.to_string(), "12.5 mi · no rate");
 }

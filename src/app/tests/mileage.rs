@@ -140,3 +140,17 @@ fn the_tags_and_headings_stay_inside_the_smallest_window() {
         assert!(x + w <= 1180.0 - 24.0, "{key} ends at {}", x + w);
     }
 }
+
+#[test]
+fn going_back_to_an_expense_goes_back_to_its_heading() {
+    let (mut rt, house, headings) = bare_book(&["Trips", "Repairs"]);
+    rt.update(|s, _| s.start_line(house, Some(headings[0])));
+    drive(&mut rt, "dollars", "548");
+    tap(&mut rt, "save");
+    rt.update(|s, _| s.start_line(house, Some(headings[1])));
+    settle(&mut rt);
+    tap(&mut rt, "mileage");
+    assert_eq!(line_form(&rt).draft.heading, Some(headings[0]));
+    tap(&mut rt, "expense");
+    assert_eq!(line_form(&rt).draft.heading, Some(headings[1]));
+}

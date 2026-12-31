@@ -46,13 +46,14 @@ impl State {
         if let (LineTarget::New, Some((_, heading))) = (form.target, last)
             && form.draft.heading == form.start.heading()
         {
-            form.draft.heading = Some(heading);
+            form.draft.lend_heading(heading);
         }
     }
 
-    fn show_line(&mut self, mut draft: LineDraft, target: LineTarget) {
-        draft.offer_rate(self.store().and_then(|store| store.ledger().last_rate()));
+    fn show_line(&mut self, draft: LineDraft, target: LineTarget) {
+        let rate = self.store().and_then(|store| store.ledger().last_rate());
         let mut form = Form::new(draft, target);
+        form.draft.offer_rate(rate);
         form.draft.focus_amount();
         self.cover(Page::Line(form));
     }

@@ -138,7 +138,7 @@ pub(super) fn view(state: &State, store: &Store, form: &Form<PayeeDraft>) -> El 
 fn effect(ledger: &Ledger, draft: &PayeeDraft, typed: &str) -> El {
     let mine: Vec<_> = ledger.lines(&Filter::payee(&draft.from)).collect();
     let houses: BTreeSet<_> = mine.iter().map(|(_, line)| line.house).collect();
-    let joined = (*typed != person(&draft.from)).then(|| {
+    let joined = (!typed.is_empty() && *typed != person(&draft.from)).then(|| {
         let theirs = Filter::payee(typed);
         let (_, line) = ledger.lines(&theirs).last()?;
         Some(words::joining(&line.payee, ledger.lines(&theirs).count()))

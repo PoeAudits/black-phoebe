@@ -48,7 +48,13 @@ pub(in crate::app) struct LineDraft {
     pub(in crate::app) date: TextEdit,
     pub(in crate::app) note: TextEdit,
     pub(in crate::app) heading: Option<HeadingId>,
+    lent: Option<Lent>,
     pub(in crate::app) tags: BTreeSet<TagId>,
+}
+
+struct Lent {
+    before: Option<HeadingId>,
+    heading: HeadingId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +107,7 @@ impl LineDraft {
             date: TextEdit::default(),
             note: TextEdit::default(),
             heading,
+            lent: None,
             tags: BTreeSet::new(),
         }
     }
@@ -190,8 +197,21 @@ impl LineDraft {
         }
     }
 
+    pub(super) fn lend_heading(&mut self, heading: HeadingId) {
+        self.lent = Some(Lent {
+            before: self.heading.replace(heading),
+            heading,
+        });
+    }
+
     pub(in crate::app) fn choose(&mut self, kind: Kind) {
         self.kind = kind;
+        if !matches!(kind, Kind::Mileage(_))
+            && let Some(lent) = self.lent.take()
+            && self.heading == Some(lent.heading)
+        {
+            self.heading = lent.before;
+        }
         if kind == Kind::Expense
             && let Some(credit) = self.typed_credit()
         {

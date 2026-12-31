@@ -2,6 +2,7 @@ use rune::{El, ScrollSpec, col, el, row, text};
 
 use super::super::super::words::{self, shown_name};
 use super::{Group, amount, detail, editable, pencil, swatch};
+use crate::ledger::blank;
 use crate::look::{self, INK};
 
 const TALLEST: f32 = 288.0;
@@ -13,7 +14,10 @@ pub(super) fn view(groups: &[Group]) -> El {
         let share = group.share;
         let line = row()
             .key(format!("all-payee/{}", at + 1))
-            .label(format!("{name}, {money}. Edit the name"))
+            .label(match blank(&group.paid.name) {
+                true => format!("{name}, {money}"),
+                false => format!("{name}, {money}. Edit the name"),
+            })
             .w_full()
             .h(46.0)
             .gap(14.0)

@@ -3,8 +3,9 @@ use rune::{Cx, El, Span, col, el, rich, row, text};
 use super::super::super::state::State;
 use super::super::super::words::{self, shown_name};
 use super::super::{Part, parts, widths};
-use super::{Group, detail, room, strip};
-use crate::ledger::{Line, Money};
+use super::{Group, detail, edit_label, editable, room, strip};
+use crate::art::{self, Icon};
+use crate::ledger::{Line, Money, blank};
 use crate::look::{self, INK, INK_2, OUTLINE, PAPER};
 
 pub(super) fn view(
@@ -30,7 +31,11 @@ fn slab(open: Option<&Part>, group: &Group) -> El {
         }
         false => (PAPER, INK, group.paid.net().to_string(), look::CREDIT),
     };
+    let name = &group.paid.name;
+    let pencil = (!blank(name)).then(|| art::icon(Icon::Edit, ink.color()).size(18.0, 18.0));
     let face = row()
+        .key("only-payee")
+        .label(edit_label(name))
         .w_full()
         .h(56.0)
         .pl(10.0)
@@ -52,7 +57,8 @@ fn slab(open: Option<&Part>, group: &Group) -> El {
             text(share)
                 .font(look::SMALL_STRONG)
                 .color(share_ink.color()),
-        );
+        )
+        .children(pencil);
     col()
         .key("single-payee")
         .w_full()
@@ -61,7 +67,7 @@ fn slab(open: Option<&Part>, group: &Group) -> El {
         .border(2.5, OUTLINE.color())
         .padding(2.5)
         .fill(OUTLINE.color())
-        .child(face)
+        .child(editable(face, name))
         .child(
             el().w_full()
                 .h(12.0)
@@ -87,7 +93,12 @@ fn sentence(open: Option<&Part>, group: &Group) -> El {
             paid,
             format!(" paid, and {credit} came back."),
         ),
-        (false, _) => (
+        (false, false) => (
+            format!("The only lines {under} are for "),
+            paid,
+            " in all.".to_owned(),
+        ),
+        (false, true) => (
             format!("Nothing was paid {under}. Money came back from "),
             credit,
             " in all.".to_owned(),

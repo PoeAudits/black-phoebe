@@ -170,7 +170,10 @@ fn a_ticked_answer_goes_in_the_book_and_can_be_changed() {
     let mut rt = sorting_page(folder.path());
     assert_eq!(shown_text(&rt, "said/0/0").as_deref(), Some("Half each"));
     tap(&mut rt, "change/0/0");
-    assert!(lines(&rt).is_empty());
+    assert_eq!(paid(&rt), halves);
+    tap(&mut rt, "never-mind/0/0");
+    assert_eq!(paid(&rt), halves);
+    tap(&mut rt, "change/0/0");
     tap(&mut rt, "choice-1/0/0");
     tap(&mut rt, "save-answer/0/0");
     assert!(lines(&rt).is_empty());
@@ -321,4 +324,132 @@ fn a_missing_picture_falls_back_to_his_words() {
     let rt = sorting_page(folder.path());
     assert!(rt.find("clip-0/0/0").is_none());
     worded(&rt, "$800.01 – Marco/Dana");
+}
+
+fn act(rt: &mut Runtime<State>, action: Action) {
+    rt.update(|s, _| {
+        s.store_mut().unwrap().apply(action).unwrap();
+    });
+    settle(rt);
+}
+
+#[test]
+fn changing_a_written_answer_starts_from_what_he_wrote() {
+    let folder = folder(&["Repairs"]);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-words/0/1");
+    type_words(&mut rt, "Ask Marco");
+    tap(&mut rt, "save-answer/0/1");
+    tap(&mut rt, "change/0/1");
+    type_words(&mut rt, " or Dana");
+    drop(rt);
+    let mut rt = sorting_page(folder.path());
+    assert_eq!(shown_text(&rt, "said/0/1").as_deref(), Some("“Ask Marco”"));
+    tap(&mut rt, "change/0/1");
+    type_words(&mut rt, " or Dana");
+    tap(&mut rt, "save-answer/0/1");
+    assert_eq!(
+        shown_text(&rt, "said/0/1").as_deref(),
+        Some("“Ask Marco or Dana”")
+    );
+}
+
+#[test]
+fn an_answer_whose_lines_were_edited_in_the_book_is_not_replaced() {
+    let folder = folder(&["Repairs"]);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-0/0/1");
+    tap(&mut rt, "save-answer/0/1");
+    let ledger = rt.state.store().unwrap().ledger();
+    let (id, line) = ledger.lines(&Filter::default()).next().unwrap();
+    let edited = Line {
+        note: "Paid by check".to_owned(),
+        ..line.clone()
+    };
+    act(&mut rt, Action::EditLine(id, edited));
+    tap(&mut rt, "change/0/1");
+    assert!(problem_shown(&rt));
+    assert!(rt.find("said/0/1").is_some());
+    assert_eq!(lines(&rt).len(), 2);
+}
+
+#[test]
+fn an_answer_whose_lines_are_gone_waits_again() {
+    let folder = folder(&["Repairs"]);
+    let empty = std::fs::read(folder.path().join("ledger.json")).unwrap();
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-0/0/1");
+    tap(&mut rt, "save-answer/0/1");
+    let waiting = |rt: &Runtime<State>| rt.state.store().unwrap().waiting(None).unwrap().lines;
+    assert_eq!(waiting(&rt), 3);
+    drop(rt);
+    std::fs::write(folder.path().join("ledger.json"), empty).unwrap();
+    let mut rt = sorting_page(folder.path());
+    assert_eq!(waiting(&rt), 4);
+    assert_eq!(
+        shown_text(&rt, "result/0/1").as_deref(),
+        Some("Its lines are no longer in the book")
+    );
+    tap(&mut rt, "change/0/1");
+    tap(&mut rt, "save-answer/0/1");
+    assert_eq!(paid(&rt), pairs(&[("Marco", "$70.00"), ("Dana", "$70.00")]));
+}
+
+#[test]
+fn new_names_in_the_book_reach_the_lines_still_waiting() {
+    let folder = folder(&["Repairs"]);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-0/0/1");
+    tap(&mut rt, "save-answer/0/1");
+    let (id, heading) = heading_named(&rt, "Repairs");
+    let fixes = Heading {
+        name: "Fixes".to_owned(),
+        ..heading
+    };
+    act(&mut rt, Action::EditHeading(id, fixes));
+    let (from, to) = ("Marco".to_owned(), "Marco Bell".to_owned());
+    act(&mut rt, Action::RenamePayee { from, to });
+    drop(rt);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "topic/1");
+    tap(&mut rt, "choice-0/1/0");
+    tap(&mut rt, "save-answer/1/0");
+    tap(&mut rt, "topic/0");
+    tap(&mut rt, "change/0/1");
+    tap(&mut rt, "choice-1/0/1");
+    tap(&mut rt, "save-answer/0/1");
+    assert_eq!(
+        paid(&rt),
+        pairs(&[("Marco Bell", "$45.00"), ("Dana", "$45.00")])
+    );
+}
+
+#[test]
+fn saving_an_answer_ends_the_question_about_leaving() {
+    let folder = folder(&["Repairs"]);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-0/0/1");
+    tap(&mut rt, "back");
+    assert!(rt.find("leave-question").is_some());
+    tap(&mut rt, "save-answer/0/1");
+    assert!(rt.find("leave-question").is_none());
+}
+
+#[test]
+fn a_started_answer_is_not_dropped_by_answering_one_at_a_time() {
+    let folder = folder(&["Repairs"]);
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "choice-words/0/0");
+    assert!(rt.find("part/0/0").is_none());
+    tap(&mut rt, "never-mind/0/0");
+    assert!(rt.find("part/0/0").is_some());
+}
+
+#[test]
+fn a_missing_whole_page_says_so() {
+    let folder = pictured();
+    std::fs::remove_file(folder.path().join(PICTURES).join("page.svg")).unwrap();
+    let mut rt = sorting_page(folder.path());
+    tap(&mut rt, "clip-0/0/0");
+    assert!(problem_shown(&rt));
 }

@@ -147,7 +147,7 @@ impl Trip {
 impl fmt::Display for Trip {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.rate.is_none() {
-            true => self.miles.fmt(f),
+            true => write!(f, "{} · no rate", self.miles),
             false => write!(f, "{} · {}", self.miles, self.worth()),
         }
     }

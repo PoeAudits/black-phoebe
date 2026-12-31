@@ -232,3 +232,23 @@ fn a_payee_is_edited_from_the_full_list_too() {
     tap(&mut rt, "all-payee/2");
     payee_form(&rt);
 }
+
+#[test]
+fn the_only_payee_can_be_renamed() {
+    let (mut rt, house, made) = bare_book(&["Repairs"]);
+    add_money(&mut rt, house, made[0], "Marco", 5_000);
+    tap(&mut rt, "only-payee");
+    assert_eq!(payee_form(&rt).draft.name.text, "Marco");
+}
+
+#[test]
+fn an_empty_name_is_not_joined_with_lines_that_have_none() {
+    let (mut rt, house, made) = bare_book(&["Repairs"]);
+    add_money(&mut rt, house, made[0], "", 5_000);
+    add_money(&mut rt, house, made[0], "Marco", 9_000);
+    tap(&mut rt, "payee/1");
+    assert_eq!(payee_form(&rt).draft.name.text, "Marco");
+    rt.update(|s, _| s.edit(|draft: &mut PayeeDraft| draft.name.replace_text(" ")));
+    settle(&mut rt);
+    assert!(rt.find("joining").is_none());
+}

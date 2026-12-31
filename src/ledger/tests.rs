@@ -332,7 +332,7 @@ fn miles_are_worth_their_rate_to_the_nearest_cent() {
     assert_eq!(trip(125, 725).worth(), money(906));
     assert_eq!(trip(125, 725).to_string(), "12.5 mi · $9.06");
     assert_eq!(trip(125, 0).worth(), Money::default());
-    assert_eq!(trip(125, 0).to_string(), "12.5 mi");
+    assert_eq!(trip(125, 0).to_string(), "12.5 mi · no rate");
     assert!(trip(u32::MAX, Rate::LIMIT - 1).worth().is_expense());
 }
 
