@@ -169,9 +169,12 @@ impl Store {
     }
 
     pub fn apply(&mut self, action: Action) -> Result<Applied, ApplyError> {
+        let sorting = self.sorting_after(&action);
         let (next, applied) = self.ledger.applied(action)?;
-        if next != self.ledger {
-            self.save(next)?;
+        match sorting {
+            Some(sorting) => self.save_both(next, sorting)?,
+            None if next != self.ledger => self.save(next)?,
+            None => {}
         }
         if let Applied::HouseAdded(id) = applied {
             self.note_opened(id);

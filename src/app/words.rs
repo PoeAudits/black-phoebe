@@ -323,6 +323,13 @@ pub fn settle_problem(error: &SettleError) -> String {
         SettleError::NoSuchHeading(name) => {
             format!("No heading in the book is called {name}, so nothing was added.")
         }
+        SettleError::NoSuchTag(name) => {
+            format!("No tag in the book is called {name}, so nothing was added.")
+        }
+        SettleError::ChangedSince => {
+            "The lines from this answer were changed in the book since, so change them there instead."
+                .to_owned()
+        }
         SettleError::Rejected(_) => {
             "Something in the book did not add up, so nothing was saved.".to_owned()
         }
@@ -343,6 +350,8 @@ pub fn reply_problem(error: &ReplyError) -> String {
     }
 }
 
+pub const NO_PAGE_PICTURE: &str =
+    "The picture of the whole page could not be opened. Look for the line in your Word document.";
 pub const PICK_AN_ANSWER: &str = "Tick an answer first.";
 pub const ABOVE_ZERO: &str = "Type an amount above zero.";
 pub const NAME_THE_HOUSE: &str = "Give the house a name.";

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ledger::{Colour, LineId, Money};
+use crate::ledger::{Colour, LineId, Money, person};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sorting {
@@ -135,10 +135,27 @@ pub struct NewLine {
     pub tags: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Unanswered,
+    Written,
+    LeftOut,
+    InBook,
+    Gone,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Waiting {
     pub lines: usize,
+    pub unanswered: usize,
     pub money: Money,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renaming {
+    Heading { from: String, to: String },
+    Tag { from: String, to: Option<String> },
+    Payee { from: String, to: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -158,6 +175,10 @@ pub enum ReplyError {
 }
 
 impl Written {
+    fn is_for(&self, house: Option<&str>) -> bool {
+        house.is_none_or(|house| self.house == house)
+    }
+
     fn put(&self, put: &Put) -> NewLine {
         let whole = self.money.cents();
         let half = whole / 2;
@@ -180,22 +201,65 @@ impl Written {
 }
 
 impl Item {
+    fn rename(&mut self, change: &Renaming) {
+        let puts = self.choices.iter_mut().flat_map(|choice| &mut choice.adds);
+        match change {
+            Renaming::Heading { from, to } => {
+                let lines = self.lines.iter_mut().map(|line| &mut line.heading);
+                let puts = puts.filter_map(|put| put.heading.as_mut());
+                replace(lines.chain(puts), from, to);
+            }
+            Renaming::Payee { from, to } => {
+                let lines = self.lines.iter_mut().map(|line| &mut line.payee);
+                let puts = puts.filter_map(|put| put.payee.as_mut());
+                let split = match &mut self.answer {
+                    Some(Answer {
+                        reply: Reply::Split(payments),
+                        ..
+                    }) => payments.as_mut_slice(),
+                    _ => &mut [],
+                };
+                let split = split.iter_mut().map(|payment| &mut payment.payee);
+                replace(
+                    lines.chain(puts).chain(split).chain(&mut self.people),
+                    from,
+                    to,
+                );
+            }
+            Renaming::Tag { from, to: Some(to) } => {
+                replace(
+                    self.lines.iter_mut().flat_map(|line| &mut line.tags),
+                    from,
+                    to,
+                );
+            }
+            Renaming::Tag { from, to: None } => {
+                for line in &mut self.lines {
+                    line.tags.retain(|tag| person(tag) != person(from));
+                }
+            }
+        }
+    }
+
     pub fn money(&self) -> Money {
         self.lines.iter().map(|line| line.money).sum()
     }
 
     pub fn can_split(&self) -> bool {
-        self.lines.len() == 1 && !self.people.is_empty()
+        self.lines.len() == 1 && self.money().is_expense() && !self.people.is_empty()
     }
 
     pub fn can_part(&self) -> bool {
         self.apart && self.lines.len() > 1 && self.answer.is_none()
     }
 
-    pub fn settled(&self) -> bool {
+    pub fn standing(&self, in_book: impl Fn(LineId) -> bool) -> Standing {
         match &self.answer {
-            None => false,
-            Some(answer) => !matches!(answer.reply, Reply::Words(_)),
+            None => Standing::Unanswered,
+            Some(answer) if matches!(answer.reply, Reply::Words(_)) => Standing::Written,
+            Some(answer) if answer.lines.is_empty() => Standing::LeftOut,
+            Some(answer) if answer.lines.iter().any(|id| in_book(*id)) => Standing::InBook,
+            Some(_) => Standing::Gone,
         }
     }
 
@@ -240,6 +304,13 @@ impl Item {
     }
 }
 
+fn replace<'a>(names: impl Iterator<Item = &'a mut String>, from: &str, to: &str) {
+    let from = person(from);
+    for name in names.filter(|name| person(name) == from) {
+        to.clone_into(name);
+    }
+}
+
 impl Topic {
     pub fn answered(&self) -> usize {
         self.items.iter().filter(|i| i.answer.is_some()).count()
@@ -275,27 +346,38 @@ impl Sorting {
         Some(next)
     }
 
-    pub fn waiting(&self, house: Option<&str>) -> Waiting {
+    pub fn waiting(&self, house: Option<&str>, in_book: impl Fn(LineId) -> bool) -> Waiting {
         let mut waiting = Waiting::default();
-        for line in self
-            .topics
-            .iter()
-            .flat_map(|topic| &topic.items)
-            .filter(|item| !item.settled())
-            .flat_map(|item| &item.lines)
-            .filter(|line| house.is_none_or(|house| line.house == house))
-        {
-            waiting.lines += 1;
-            waiting.money = waiting.money + line.money;
+        for item in self.topics.iter().flat_map(|topic| &topic.items) {
+            let unanswered = match item.standing(&in_book) {
+                Standing::Unanswered | Standing::Gone => true,
+                Standing::Written => false,
+                Standing::LeftOut | Standing::InBook => continue,
+            };
+            for line in item.lines.iter().filter(|line| line.is_for(house)) {
+                waiting.lines += 1;
+                waiting.unanswered += usize::from(unanswered);
+                waiting.money = waiting.money + line.money;
+            }
         }
         waiting
     }
 
-    pub fn first_open(&self) -> usize {
-        self.topics
-            .iter()
-            .position(|topic| topic.answered() < topic.items.len())
-            .unwrap_or(0)
+    pub fn first_open(&self, house: Option<&str>) -> usize {
+        let open = |topic: &Topic| {
+            (topic.items.iter()).any(|item| {
+                item.answer.is_none() && item.lines.iter().any(|line| line.is_for(house))
+            })
+        };
+        self.topics.iter().position(open).unwrap_or(0)
+    }
+
+    pub fn renamed(&self, change: &Renaming) -> Sorting {
+        let mut next = self.clone();
+        for item in next.topics.iter_mut().flat_map(|topic| &mut topic.items) {
+            item.rename(change);
+        }
+        next
     }
 }
 

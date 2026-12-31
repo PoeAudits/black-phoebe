@@ -7,6 +7,7 @@ use super::page::Page;
 use super::parts;
 use super::sort_out::item_key;
 use super::state::State;
+use super::words;
 use crate::look::{self, ACCENT, INK, INK_2, INK_3, PAPER, WHITE};
 use crate::sorting::{Item, Picture, Place, Shot, Sorting};
 use crate::store::Store;
@@ -71,10 +72,15 @@ impl State {
         let down = shot.marks.first().map_or(0.0, |[_, top, _, _]| {
             *top as f32 * PAGE_WIDTH / shot.size[0].max(1) as f32
         });
-        self.load_pictures(vec![shot.file]);
-        if let Page::Sort(page) = &mut self.page {
+        self.load_pictures(vec![shot.file.clone()]);
+        let Page::Sort(page) = &mut self.page else {
+            return;
+        };
+        if page.album.images.contains_key(&shot.file) {
             page.album.open = Some((place, at));
             tx.scroll_to_instant(PAGE_KEY, 0.0, (down - ABOVE).max(0.0));
+        } else {
+            self.refuse(words::NO_PAGE_PICTURE.to_owned());
         }
     }
 
@@ -96,7 +102,7 @@ pub(super) fn clips(place: Place, item: &Item, album: &Album) -> Option<El> {
     let mut last = None;
     let mut parts = Vec::new();
     for (at, picture, image) in shown {
-        let here = (picture.house.as_str(), picture.page);
+        let here = (&picture.house, picture.page, &picture.under);
         if last != Some(here) {
             parts.push(title(picture));
         }

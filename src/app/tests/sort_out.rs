@@ -218,8 +218,8 @@ fn a_written_answer_is_kept_and_adds_nothing() {
     drop(rt);
     let rt = sorting_page(folder.path());
     assert_eq!(shown_text(&rt, "said/0/1").as_deref(), Some("“Ask Marco”"));
-    let sorting = rt.state.store().unwrap().sorting().unwrap();
-    assert_eq!(sorting.waiting(None).lines, 4);
+    let store = rt.state.store().unwrap();
+    assert_eq!(store.waiting(None).unwrap().lines, 4);
 }
 
 #[test]
@@ -244,8 +244,8 @@ fn an_answer_for_a_missing_heading_changes_nothing() {
     tap(&mut rt, "save-answer/0/0");
     assert!(problem_shown(&rt));
     assert!(lines(&rt).is_empty());
-    let sorting = rt.state.store().unwrap().sorting().unwrap();
-    assert_eq!(sorting.waiting(None).lines, 4);
+    let store = rt.state.store().unwrap();
+    assert_eq!(store.waiting(None).unwrap().lines, 4);
 }
 
 #[test]

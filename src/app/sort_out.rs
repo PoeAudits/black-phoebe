@@ -11,7 +11,9 @@ use super::words;
 use crate::art::{self, Icon};
 use crate::ledger::{HouseId, Money};
 use crate::look::{self, ACCENT, ACCENT_SOFT, CREAM, INK, INK_2, INK_3, PAPER, WHITE};
-use crate::sorting::{Item, Payment, Place, Reply, ReplyError, Sorting, Topic, Written};
+use crate::sorting::{
+    Item, Payment, Place, Reply, ReplyError, Sorting, Standing, Topic, Waiting, Written,
+};
 use crate::store::{SettleError, Store};
 
 const RAIL: f32 = 300.0;
@@ -67,6 +69,28 @@ impl Editing for SortPage {
 }
 
 impl AnswerDraft {
+    fn of_answer(item: &Item) -> Option<AnswerDraft> {
+        let mut draft = AnswerDraft::new(item);
+        match &item.answer.as_ref()?.reply {
+            Reply::Choice(at) => draft.pick = Pick::Choice(*at),
+            Reply::Words(words) => {
+                draft.words.replace_text(words.as_str());
+                draft.words.focused = true;
+            }
+            Reply::Split(payments) => {
+                draft.pick = Pick::Split;
+                draft.people = payments
+                    .iter()
+                    .map(|payment| Person {
+                        name: TextEdit::new(payment.payee.clone()),
+                        amount: TextEdit::new(words::typed_money(payment.money)),
+                    })
+                    .collect();
+            }
+        }
+        Some(draft)
+    }
+
     fn new(item: &Item) -> AnswerDraft {
         AnswerDraft {
             pick: Pick::Words,
@@ -74,13 +98,9 @@ impl AnswerDraft {
             people: item
                 .people
                 .iter()
-                .map(|name| {
-                    let mut edit = TextEdit::default();
-                    edit.replace_text(name.as_str());
-                    Person {
-                        name: edit,
-                        amount: TextEdit::default(),
-                    }
+                .map(|name| Person {
+                    name: TextEdit::new(name.clone()),
+                    amount: TextEdit::default(),
                 })
                 .collect(),
             tried: false,
@@ -124,11 +144,11 @@ impl AnswerDraft {
 }
 
 impl State {
-    pub(super) fn start_sorting(&mut self) {
+    pub(super) fn start_sorting(&mut self, house: Option<&str>) {
         let Some(sorting) = self.store().and_then(Store::sorting) else {
             return;
         };
-        let topic = sorting.first_open();
+        let topic = sorting.first_open(house);
         self.cover(Page::Sort(Box::new(SortPage {
             topic,
             drafts: BTreeMap::new(),
@@ -190,10 +210,10 @@ impl State {
             self.refuse(words::no_today());
             return;
         };
-        let State { book: _, page, .. } = self;
-        let Page::Sort(page) = page else {
+        let Page::Sort(page) = &mut self.page else {
             return;
         };
+        page.ask = Ask::Nothing;
         let Some(draft) = page.drafts.get_mut(&place) else {
             self.refuse(words::PICK_AN_ANSWER.to_owned());
             return;
@@ -215,7 +235,17 @@ impl State {
     }
 
     pub(super) fn change_answer(&mut self, place: Place) {
-        self.settling(|store| store.reopen(place));
+        if !self.settling(|store| store.can_change(place)) {
+            return;
+        }
+        let item = self.store().and_then(Store::sorting);
+        let item = item.and_then(|sorting| sorting.item(place));
+        let Some(draft) = item.and_then(AnswerDraft::of_answer) else {
+            return;
+        };
+        if let Page::Sort(page) = &mut self.page {
+            page.drafts.insert(place, draft);
+        }
     }
 
     pub(super) fn part_lines(&mut self, place: Place) {
@@ -248,7 +278,7 @@ impl State {
         }
     }
 
-    fn forget_draft(&mut self, place: Place) {
+    pub(super) fn forget_draft(&mut self, place: Place) {
         if let Page::Sort(page) = &mut self.page {
             page.drafts.remove(&place);
         }
@@ -268,23 +298,33 @@ impl State {
 }
 
 pub(super) fn banner(store: &Store) -> Option<El> {
-    let waiting = store.sorting()?.waiting(None);
+    let waiting = store.waiting(None)?;
     if waiting.lines == 0 {
         return None;
     }
+    let (title, rest) = match waiting.unanswered {
+        0 => (
+            format!("{} answered in your words", words::lines(waiting.lines)),
+            "You’ve answered every question.",
+        ),
+        n => (
+            format!("{} to sort out", words::lines(n)),
+            "Each line needs an answer from you.",
+        ),
+    };
     let words = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
         .child(
-            text(format!("{} to sort out", words::lines(waiting.lines)))
+            text(title)
                 .key("sort-out-title")
                 .font(look::TILE)
                 .color(INK.color()),
         )
         .child(
             text(format!(
-                "{} from your Word documents isn’t in the book yet. Each line needs an answer from you.",
+                "{} from your Word documents isn’t in the book yet. {rest}",
                 waiting.money
             ))
             .key("sort-out-money")
@@ -307,7 +347,7 @@ pub(super) fn banner(store: &Store) -> Option<El> {
             .border(1.5, ACCENT.alpha(0.35))
             .hover_border(ACCENT.color())
             .press_scale(0.99)
-            .on_press(|s: &mut State| s.start_sorting())
+            .on_press(|s: &mut State| s.start_sorting(None))
             .child(art::receipt().size(64.0, 64.0))
             .child(words)
             .child(parts::icon_disc(Icon::Go, 48.0, INK, CREAM)),
@@ -316,7 +356,7 @@ pub(super) fn banner(store: &Store) -> Option<El> {
 
 pub(super) fn reminder(store: &Store, house: HouseId) -> Option<El> {
     let name = &store.ledger().house(house)?.name;
-    let waiting = store.sorting()?.waiting(Some(name));
+    let waiting = store.waiting(Some(name))?;
     if waiting.lines == 0 {
         return None;
     }
@@ -325,6 +365,7 @@ pub(super) fn reminder(store: &Store, house: HouseId) -> Option<El> {
         words::lines(waiting.lines),
         waiting.money
     );
+    let name = name.clone();
     Some(
         row()
             .key("sort-out")
@@ -338,7 +379,7 @@ pub(super) fn reminder(store: &Store, house: HouseId) -> Option<El> {
             .center_y()
             .fill(ACCENT_SOFT.color())
             .hover_fill(ACCENT.alpha(0.25))
-            .on_press(|s: &mut State| s.start_sorting())
+            .on_press(move |s: &mut State| s.start_sorting(Some(&name)))
             .child(
                 text(words)
                     .font(look::SMALL_STRONG)
@@ -363,7 +404,7 @@ pub(super) fn view(state: &State, store: &Store, page: &SortPage) -> El {
                 .enumerate()
                 .map(|(at, topic)| topic_tile(at, topic, at == page.topic)),
         )
-        .child(progress(sorting));
+        .children(store.waiting(None).map(progress));
     let main = sorting.topics.get(page.topic).map(|topic| {
         col()
             .key(words::key("sort", page.topic as u64))
@@ -371,7 +412,7 @@ pub(super) fn view(state: &State, store: &Store, page: &SortPage) -> El {
             .min_w(0.0)
             .h_full()
             .scroll(ScrollSpec::default())
-            .child(topic_page(sorting, page, topic).w_full().pb(BOTTOM))
+            .child(topic_page(store, sorting, page, topic).w_full().pb(BOTTOM))
     });
     let middle = col()
         .px(SIDE)
@@ -394,9 +435,13 @@ pub(super) fn view(state: &State, store: &Store, page: &SortPage) -> El {
     }
 }
 
-fn progress(sorting: &Sorting) -> El {
-    let waiting = sorting.waiting(None);
+fn progress(waiting: Waiting) -> El {
     let words = match waiting.lines {
+        n if n > 0 && waiting.unanswered == 0 => format!(
+            "Every question is answered. {}, {} in all, still need to be added from your written answers.",
+            words::lines(n),
+            waiting.money
+        ),
         0 => "Every line is settled. Thank you!".to_owned(),
         n => format!(
             "{} still to settle, {} in all. You can stop and come back any time.",
@@ -473,19 +518,22 @@ fn topic_tile(at: usize, topic: &Topic, open: bool) -> El {
         )
 }
 
-fn topic_page(sorting: &Sorting, page: &SortPage, topic: &Topic) -> El {
+fn topic_page(store: &Store, sorting: &Sorting, page: &SortPage, topic: &Topic) -> El {
     let cards = topic.items.iter().enumerate().map(|(at, item)| {
         let place = Place {
             topic: page.topic,
             item: at,
         };
         match &item.answer {
-            Some(answer) => answered(place, item, &answer.reply),
-            None => question(place, item, page),
+            Some(answer) if !page.drafts.contains_key(&place) => {
+                let standing = item.standing(|id| store.ledger().line(id).is_some());
+                answered(place, item, &answer.reply, standing)
+            }
+            _ => question(place, item, page),
         }
     });
     let next = (topic.answered() == topic.items.len())
-        .then(|| sorting.first_open())
+        .then(|| sorting.first_open(None))
         .filter(|next| sorting.topics[*next].answered() < sorting.topics[*next].items.len());
     col()
         .gap(20.0)
@@ -550,7 +598,7 @@ fn question(place: Place, item: &Item, page: &SortPage) -> El {
     let words_field = draft
         .filter(|draft| draft.pick == Pick::Words)
         .map(|draft| words_field(place, draft));
-    let part = item.can_part().then(|| {
+    let part = (item.can_part() && draft.is_none()).then(|| {
         row().pt(4.0).child(parts::outline_button(
             &item_key("part", place),
             "Answer them one at a time",
@@ -596,15 +644,26 @@ fn question(place: Place, item: &Item, page: &SortPage) -> El {
         .children(words_field)
         .children(problem.map(|why| parts::problem(&why)))
         .children(draft.map(|_| {
-            row().pt(8.0).child(
-                parts::save_button(
-                    &item_key("save-answer", place),
-                    save,
-                    ready,
-                    move |s: &mut State| s.save_answer(place),
+            row()
+                .pt(8.0)
+                .flex_wrap()
+                .gaps(12.0, 12.0)
+                .center_y()
+                .child(
+                    parts::save_button(
+                        &item_key("save-answer", place),
+                        save,
+                        ready,
+                        move |s: &mut State| s.save_answer(place),
+                    )
+                    .h(56.0),
                 )
-                .h(56.0),
-            )
+                .child(parts::outline_button(
+                    &item_key("never-mind", place),
+                    "Never mind",
+                    None,
+                    move |s: &mut State| s.forget_draft(place),
+                ))
         }))
         .children(part);
     card(place).padding(24.0).child(
@@ -763,13 +822,15 @@ pub(super) fn page_words(page: u32, under: &str) -> String {
 
 fn paper(item: &Item) -> El {
     let single = item.lines.len() == 1;
-    let mut groups: Vec<(&str, u32, Vec<&Written>)> = Vec::new();
+    let mut groups: Vec<(&str, u32, &str, Vec<&Written>)> = Vec::new();
     for line in &item.lines {
         match groups.last_mut() {
-            Some((house, page, lines)) if *house == line.house && *page == line.page => {
+            Some((house, page, under, lines))
+                if (*house, *page, *under) == (&line.house, line.page, &line.under) =>
+            {
                 lines.push(line);
             }
-            _ => groups.push((&line.house, line.page, vec![line])),
+            _ => groups.push((&line.house, line.page, &line.under, vec![line])),
         }
     }
     let mut last = None;
@@ -785,7 +846,7 @@ fn paper(item: &Item) -> El {
         .fill(WHITE.color())
         .border(1.0, INK.alpha(0.12))
         .shadow(10.0, 3.0, INK.alpha(0.08))
-        .children(groups.into_iter().map(|(house, page, lines)| {
+        .children(groups.into_iter().map(|(house, page, under, lines)| {
             let named = (last != Some(house)).then(|| {
                 text(format!("Your {house} document"))
                     .font(look::DETAIL)
@@ -793,7 +854,6 @@ fn paper(item: &Item) -> El {
                     .wrap()
             });
             last = Some(house);
-            let under = &lines[0].under;
             let place = page_words(page, under);
             col()
                 .w_full()
@@ -866,7 +926,7 @@ fn listed(line: &Written) -> El {
         .children(near.map(|near| text(near).font(look::DETAIL).color(INK_3.color()).wrap()))
 }
 
-fn answered(place: Place, item: &Item, reply: &Reply) -> El {
+fn answered(place: Place, item: &Item, reply: &Reply, standing: Standing) -> El {
     let what = match item.lines.as_slice() {
         [line] => format!("{} (page {})", line.text, line.page),
         lines => format!(
@@ -888,12 +948,13 @@ fn answered(place: Place, item: &Item, reply: &Reply) -> El {
             .join(", "),
         Reply::Words(words) => format!("“{words}”"),
     };
-    let state = match (item.new_lines(reply), reply) {
-        (_, Reply::Words(_)) => "Answer saved, not in the book yet",
-        (Ok(lines), _) if lines.is_empty() => "Left out of the book",
-        _ => "In the book",
+    let state = match standing {
+        Standing::Unanswered | Standing::Written => "Answer saved, not in the book yet",
+        Standing::LeftOut => "Left out of the book",
+        Standing::InBook => "In the book",
+        Standing::Gone => "Its lines are no longer in the book",
     };
-    let waiting = matches!(reply, Reply::Words(_));
+    let waiting = !matches!(standing, Standing::LeftOut | Standing::InBook);
     card(place).px(24.0).py(18.0).child(
         row()
             .w_full()

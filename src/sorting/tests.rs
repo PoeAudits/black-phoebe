@@ -110,6 +110,9 @@ fn lines_taken_apart_stand_where_they_stood_together() {
         .map(|item| item.money().cents())
         .collect();
     assert_eq!(left, [1, 2, 3, 4]);
-    assert_eq!(parted.waiting(None), sorting.waiting(None));
+    assert_eq!(
+        parted.waiting(None, |_| true),
+        sorting.waiting(None, |_| true)
+    );
     assert!(sorting.parted(Place { topic: 0, item: 0 }).is_none());
 }
